@@ -17,6 +17,10 @@ export function scrollToHeadingWithRetry(
 
   const targetTop = () =>
     element.getBoundingClientRect().top + window.scrollY - offset;
+  const prefersReducedMotion =
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const behavior: ScrollBehavior = prefersReducedMotion ? "instant" : "smooth";
 
   const finish = () => {
     finished = true;
@@ -35,12 +39,12 @@ export function scrollToHeadingWithRetry(
       return;
     }
     attempts++;
-    window.scrollTo({ top: targetTop(), behavior: "smooth" });
+    window.scrollTo({ top: targetTop(), behavior });
     timer = window.setTimeout(check, 900);
   };
 
   window.addEventListener("wheel", finish, { passive: true });
   window.addEventListener("touchstart", finish, { passive: true });
-  window.scrollTo({ top: targetTop(), behavior: "smooth" });
+  window.scrollTo({ top: targetTop(), behavior });
   timer = window.setTimeout(check, 700);
 }

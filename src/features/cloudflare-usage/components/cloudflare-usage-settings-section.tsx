@@ -18,13 +18,15 @@ import {
   testCloudflareAlertWebhookFn,
   testCloudflareConnectionFn,
 } from "@/features/cloudflare-usage/api/cloudflare-usage.api";
+import type { CfService } from "@/features/cloudflare-usage/cloudflare-usage.schema";
 import {
-  CF_SERVICE_DESCRIPTIONS,
-  type CfService,
-} from "@/features/cloudflare-usage/cloudflare-usage.schema";
+  getCloudflareServiceDescription,
+  getCloudflareServiceLabel,
+} from "@/features/cloudflare-usage/cloudflare-usage.ui";
 import type { SystemConfig } from "@/features/config/config.schema";
 import { isFuwari } from "@/lib/theme-mode";
 import { cn } from "@/lib/utils";
+import { m } from "@/paraglide/messages";
 
 type ConnectionStatus = "idle" | "testing" | "success" | "error";
 
@@ -43,29 +45,25 @@ type ThresholdFieldName =
 /** 告警阈值字段 → 服务 ID（与 thresholdForService 的映射保持一致） */
 const THRESHOLD_FIELDS: Array<{
   name: ThresholdFieldName;
-  label: string;
   serviceId: CfService;
 }> = [
   {
     name: "workersRequestsPct",
-    label: "Workers Requests",
     serviceId: "workers",
   },
-  { name: "d1RowsReadPct", label: "D1 Rows Read", serviceId: "d1" },
-  { name: "r2StoragePct", label: "R2 Storage", serviceId: "r2" },
-  { name: "kvReadPct", label: "KV Reads", serviceId: "kv" },
-  { name: "kvWritePct", label: "KV Writes", serviceId: "kvWrites" },
-  { name: "kvStoragePct", label: "KV Storage", serviceId: "kvStorage" },
-  { name: "queuesMessagesPct", label: "Queues Messages", serviceId: "queues" },
+  { name: "d1RowsReadPct", serviceId: "d1" },
+  { name: "r2StoragePct", serviceId: "r2" },
+  { name: "kvReadPct", serviceId: "kv" },
+  { name: "kvWritePct", serviceId: "kvWrites" },
+  { name: "kvStoragePct", serviceId: "kvStorage" },
+  { name: "queuesMessagesPct", serviceId: "queues" },
   {
     name: "workflowsInvocationsPct",
-    label: "Workflows Invocations",
     serviceId: "workflows",
   },
-  { name: "workersAiPct", label: "Workers AI", serviceId: "workersAi" },
+  { name: "workersAiPct", serviceId: "workersAi" },
   {
     name: "durableObjectsRequestsPct",
-    label: "Durable Objects",
     serviceId: "durableObjects",
   },
 ];
@@ -113,7 +111,7 @@ export function CloudflareAnalyticsSettingsSection() {
         setConnectionError(result.error);
       } else {
         setConnectionStatus("success");
-        toast.success("Cloudflare Analytics API 连接成功");
+        toast.success(m.settings_cloudflare_toast_connected());
       }
     },
     onError: (error: unknown) => {
@@ -128,13 +126,15 @@ export function CloudflareAnalyticsSettingsSection() {
     mutationFn: () => testCloudflareAlertEmailFn({ data: undefined }),
     onSuccess: (result: { success: boolean; error?: string }) => {
       if (result.success) {
-        toast.success("测试邮件已发送，请检查收件箱");
+        toast.success(m.settings_cloudflare_toast_email_sent());
       } else {
-        toast.error("邮件发送失败", { description: result.error });
+        toast.error(m.settings_cloudflare_toast_email_failed(), {
+          description: result.error,
+        });
       }
     },
     onError: (error: unknown) => {
-      toast.error("邮件发送失败", {
+      toast.error(m.settings_cloudflare_toast_email_failed(), {
         description: error instanceof Error ? error.message : String(error),
       });
     },
@@ -148,22 +148,31 @@ export function CloudflareAnalyticsSettingsSection() {
       results?: Array<{ name: string; success: boolean; error?: string }>;
     }) => {
       if (result.success) {
-        toast.success("Webhook 测试消息已发送");
+        toast.success(m.settings_cloudflare_toast_webhook_sent());
       } else if (result.results) {
         const failed = result.results.filter((r) => !r.success);
         if (failed.length > 0) {
-          toast.error(`${failed.length} 个 Webhook 发送失败`, {
-            description: failed.map((r) => `${r.name}: ${r.error}`).join("\n"),
-          });
+          toast.error(
+            m.settings_cloudflare_toast_webhook_partial_failed({
+              count: failed.length,
+            }),
+            {
+              description: failed
+                .map((r) => `${r.name}: ${r.error}`)
+                .join("\n"),
+            },
+          );
         } else {
-          toast.success("Webhook 测试消息已发送");
+          toast.success(m.settings_cloudflare_toast_webhook_sent());
         }
       } else {
-        toast.error("Webhook 测试失败", { description: result.error });
+        toast.error(m.settings_cloudflare_toast_webhook_failed(), {
+          description: result.error,
+        });
       }
     },
     onError: (error: unknown) => {
-      toast.error("Webhook 测试失败", {
+      toast.error(m.settings_cloudflare_toast_webhook_failed(), {
         description: error instanceof Error ? error.message : String(error),
       });
     },
@@ -207,21 +216,19 @@ export function CloudflareAnalyticsSettingsSection() {
           </div>
           <div className="space-y-1">
             <h5 className="text-sm font-medium text-foreground">
-              Cloudflare Analytics API 配置
+              {m.settings_cloudflare_api_title()}
             </h5>
             <p className="text-xs text-muted-foreground">
-              用于查询 Cloudflare 账户用量数据，需要 Account Analytics 读取权限
+              {m.settings_cloudflare_api_desc()}
             </p>
           </div>
         </div>
 
         <div className="space-y-2 rounded-none border border-border/20 bg-muted/20 p-4">
           <p className="text-xs text-muted-foreground">
-            Account ID 已从 GitHub Secrets 的{" "}
-            <code className="font-mono text-foreground/80">
-              CLOUDFLARE_ACCOUNT_ID
-            </code>{" "}
-            自动读取，无需在此重复填写
+            {m.settings_cloudflare_account_id_note({
+              variable: "CLOUDFLARE_ACCOUNT_ID",
+            })}
           </p>
         </div>
 
@@ -230,13 +237,13 @@ export function CloudflareAnalyticsSettingsSection() {
             htmlFor="cf-analytics-api-token"
             className="text-sm text-muted-foreground"
           >
-            API Token
+            {m.settings_cloudflare_api_token_label()}
           </label>
           <div className="relative group/input">
             <Input
               id="cf-analytics-api-token"
               type="password"
-              placeholder="xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+              placeholder={m.settings_cloudflare_api_token_ph()}
               {...register("cloudflareAnalytics.apiToken")}
               className={inputClassName}
             />
@@ -246,7 +253,7 @@ export function CloudflareAnalyticsSettingsSection() {
             />
           </div>
           <p className="text-xs text-muted-foreground">
-            需要 Account → Account Analytics → Read 权限
+            {m.settings_cloudflare_api_token_desc()}
           </p>
         </div>
 
@@ -263,23 +270,23 @@ export function CloudflareAnalyticsSettingsSection() {
             {connectionStatus === "testing" ? (
               <>
                 <Loader2 size={12} className="animate-spin mr-2" />
-                测试中...
+                {m.settings_cloudflare_test_testing()}
               </>
             ) : (
-              "测试连接"
+              m.settings_cloudflare_test_btn()
             )}
           </Button>
 
           {connectionStatus === "success" && (
             <div className="flex items-center gap-2 text-xs text-green-600">
               <CheckCircle2 size={12} />
-              连接成功
+              {m.settings_cloudflare_test_success()}
             </div>
           )}
           {connectionStatus === "error" && (
             <div className="flex items-center gap-2 text-xs text-red-500">
               <XCircle size={12} />
-              {connectionError ?? "连接失败"}
+              {connectionError ?? m.settings_cloudflare_test_error()}
             </div>
           )}
         </div>
@@ -292,9 +299,11 @@ export function CloudflareAnalyticsSettingsSection() {
             <CheckCircle2 size={16} className="text-muted-foreground" />
           </div>
           <div className="space-y-1">
-            <h5 className="text-sm font-medium text-foreground">告警通知</h5>
+            <h5 className="text-sm font-medium text-foreground">
+              {m.settings_cloudflare_alert_title()}
+            </h5>
             <p className="text-xs text-muted-foreground">
-              当用量超过阈值时发送邮件和 Webhook 通知
+              {m.settings_cloudflare_alert_desc()}
             </p>
           </div>
         </div>
@@ -306,7 +315,9 @@ export function CloudflareAnalyticsSettingsSection() {
               {...register("cloudflareAnalytics.alert.enabled")}
               className="rounded-none border-border/30"
             />
-            <span className="text-sm text-foreground">启用用量告警</span>
+            <span className="text-sm text-foreground">
+              {m.settings_cloudflare_alert_enabled()}
+            </span>
           </label>
         </div>
 
@@ -322,11 +333,13 @@ export function CloudflareAnalyticsSettingsSection() {
                 disabled={!isEmailConfigured}
                 className="rounded-none border-border/30"
               />
-              <span className="text-sm text-muted-foreground">邮件通知</span>
+              <span className="text-sm text-muted-foreground">
+                {m.settings_cloudflare_alert_email()}
+              </span>
             </label>
             {!isEmailConfigured && (
               <p className="text-[10px] text-muted-foreground pl-6">
-                需先在「邮件服务」中配置 SMTP
+                {m.settings_cloudflare_alert_email_required()}
               </p>
             )}
             <div className="pl-6">
@@ -343,7 +356,7 @@ export function CloudflareAnalyticsSettingsSection() {
                 ) : (
                   <Mail size={10} className="mr-1" />
                 )}
-                发送测试邮件
+                {m.settings_cloudflare_alert_email_test()}
               </Button>
             </div>
           </div>
@@ -360,12 +373,12 @@ export function CloudflareAnalyticsSettingsSection() {
                 className="rounded-none border-border/30"
               />
               <span className="text-sm text-muted-foreground">
-                Webhook 通知
+                {m.settings_cloudflare_alert_webhook()}
               </span>
             </label>
             {!hasEnabledWebhook && (
               <p className="text-[10px] text-muted-foreground pl-6">
-                需先在「通知」中配置 Webhook 端点
+                {m.settings_cloudflare_alert_webhook_required()}
               </p>
             )}
             <div className="pl-6">
@@ -382,7 +395,7 @@ export function CloudflareAnalyticsSettingsSection() {
                 ) : (
                   <Send size={10} className="mr-1" />
                 )}
-                测试 Webhook
+                {m.settings_cloudflare_alert_webhook_test()}
               </Button>
             </div>
           </div>
@@ -391,10 +404,10 @@ export function CloudflareAnalyticsSettingsSection() {
         {/* Threshold Settings */}
         <div className="space-y-4 pt-4 border-t border-border/20">
           <p className="text-xs text-muted-foreground">
-            各服务告警阈值（默认 80%，用量达到该比例时触发通知）
+            {m.settings_cloudflare_thresholds_desc()}
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3">
-            {THRESHOLD_FIELDS.map(({ name, label, serviceId }) => {
+            {THRESHOLD_FIELDS.map(({ name, serviceId }) => {
               const fieldPath: `cloudflareAnalytics.alert.thresholds.${ThresholdFieldName}` = `cloudflareAnalytics.alert.thresholds.${name}`;
               return (
                 <div
@@ -403,9 +416,9 @@ export function CloudflareAnalyticsSettingsSection() {
                 >
                   <label
                     className="text-xs text-muted-foreground cursor-help"
-                    title={CF_SERVICE_DESCRIPTIONS[serviceId]}
+                    title={getCloudflareServiceDescription(serviceId)}
                   >
-                    {label}
+                    {getCloudflareServiceLabel(serviceId)}
                   </label>
                   <div className="flex items-center gap-1">
                     <input
@@ -423,16 +436,16 @@ export function CloudflareAnalyticsSettingsSection() {
             })}
           </div>
           <div className="space-y-1 pt-1">
-            {THRESHOLD_FIELDS.map(({ label, serviceId }) => (
+            {THRESHOLD_FIELDS.map(({ serviceId }) => (
               <p
                 key={serviceId}
                 className="text-[10px] leading-relaxed text-muted-foreground"
               >
                 <span className="font-mono uppercase tracking-wider">
-                  {label}
+                  {getCloudflareServiceLabel(serviceId)}
                 </span>
                 {" · "}
-                {CF_SERVICE_DESCRIPTIONS[serviceId]}
+                {getCloudflareServiceDescription(serviceId)}
               </p>
             ))}
           </div>
@@ -440,12 +453,14 @@ export function CloudflareAnalyticsSettingsSection() {
       </div>
       <div className="space-y-3 p-8">
         <div className="flex items-center gap-3">
-          <h5 className="text-sm font-medium text-foreground">配置说明</h5>
+          <h5 className="text-sm font-medium text-foreground">
+            {m.settings_cloudflare_doc_title()}
+          </h5>
           <ExternalLink size={12} className="text-muted-foreground" />
         </div>
         <div className="text-sm text-muted-foreground leading-relaxed space-y-2">
           <p>
-            1. 前往{" "}
+            {m.settings_cloudflare_doc_step1_before_link()}{" "}
             <a
               href="https://dash.cloudflare.com/profile/api-tokens"
               target="_blank"
@@ -454,21 +469,15 @@ export function CloudflareAnalyticsSettingsSection() {
             >
               Cloudflare API Tokens
             </a>{" "}
-            创建 Token
+            {m.settings_cloudflare_doc_step1_after_link()}
           </p>
+          <p>{m.settings_cloudflare_doc_step2()}</p>
           <p>
-            2. 选择 <strong className="text-foreground/80">Custom token</strong>
-            ，权限设置为 Account → Account Analytics → Read（注意是 "Account
-            Analytics" 不是 "Analytics"）
+            {m.settings_cloudflare_doc_step3({
+              variable: "CLOUDFLARE_ACCOUNT_ID",
+            })}
           </p>
-          <p>
-            3. Account ID 已由{" "}
-            <code className="font-mono text-foreground/80">
-              CLOUDFLARE_ACCOUNT_ID
-            </code>{" "}
-            环境变量提供，无需额外配置
-          </p>
-          <p>4. 数据有 10-30 分钟延迟，每小时缓存一次</p>
+          <p>{m.settings_cloudflare_doc_step4()}</p>
         </div>
       </div>
     </div>
@@ -514,31 +523,31 @@ function FuwariCloudflareAnalyticsSettingsSection({
           </div>
           <div className="space-y-0.5">
             <h5 className="text-base font-bold fuwari-text-90">
-              Cloudflare Analytics API 配置
+              {m.settings_cloudflare_api_title()}
             </h5>
             <p className="text-xs sm:text-sm fuwari-text-50">
-              用于查询 Cloudflare 账户用量数据，需要 Account Analytics 读取权限
+              {m.settings_cloudflare_api_desc()}
             </p>
           </div>
         </div>
 
         <div className="mb-5 rounded-xl bg-(--fuwari-btn-regular-bg) p-4">
           <p className="text-xs sm:text-sm fuwari-text-50">
-            Account ID 已从 GitHub Secrets 的{" "}
-            <code className="fuwari-text-30">CLOUDFLARE_ACCOUNT_ID</code>{" "}
-            自动读取，无需在此重复填写
+            {m.settings_cloudflare_account_id_note({
+              variable: "CLOUDFLARE_ACCOUNT_ID",
+            })}
           </p>
         </div>
 
         <label className="block space-y-2">
           <span className="block text-sm font-bold fuwari-text-75">
-            API Token
+            {m.settings_cloudflare_api_token_label()}
           </span>
           <div className="relative">
             <Input
               id="cf-analytics-api-token"
               type="password"
-              placeholder="xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+              placeholder={m.settings_cloudflare_api_token_ph()}
               {...register("cloudflareAnalytics.apiToken")}
               className="pr-10"
             />
@@ -548,7 +557,7 @@ function FuwariCloudflareAnalyticsSettingsSection({
             />
           </div>
           <span className="block text-xs sm:text-sm fuwari-text-50">
-            需要 Account → Account Analytics → Read 权限
+            {m.settings_cloudflare_api_token_desc()}
           </span>
         </label>
 
@@ -565,23 +574,23 @@ function FuwariCloudflareAnalyticsSettingsSection({
             {isTesting ? (
               <>
                 <Loader2 size={12} className="animate-spin mr-2" />
-                测试中...
+                {m.settings_cloudflare_test_testing()}
               </>
             ) : (
-              "测试连接"
+              m.settings_cloudflare_test_btn()
             )}
           </Button>
 
           {connectionStatus === "success" && (
             <div className="flex items-center gap-2 text-xs font-medium text-green-600">
               <CheckCircle2 size={12} />
-              连接成功
+              {m.settings_cloudflare_test_success()}
             </div>
           )}
           {connectionStatus === "error" && (
             <div className="flex items-center gap-2 text-xs font-medium text-red-500">
               <XCircle size={12} />
-              {connectionError ?? "连接失败"}
+              {connectionError ?? m.settings_cloudflare_test_error()}
             </div>
           )}
         </div>
@@ -594,9 +603,11 @@ function FuwariCloudflareAnalyticsSettingsSection({
             <CheckCircle2 size={18} className="fuwari-text-50" />
           </div>
           <div className="space-y-0.5">
-            <h5 className="text-base font-bold fuwari-text-90">告警通知</h5>
+            <h5 className="text-base font-bold fuwari-text-90">
+              {m.settings_cloudflare_alert_title()}
+            </h5>
             <p className="text-xs sm:text-sm fuwari-text-50">
-              当用量超过阈值时发送邮件和 Webhook 通知
+              {m.settings_cloudflare_alert_desc()}
             </p>
           </div>
         </div>
@@ -607,7 +618,9 @@ function FuwariCloudflareAnalyticsSettingsSection({
             {...register("cloudflareAnalytics.alert.enabled")}
             className="h-4 w-4 rounded accent-(--fuwari-primary)"
           />
-          <span className="text-sm font-bold fuwari-text-90">启用用量告警</span>
+          <span className="text-sm font-bold fuwari-text-90">
+            {m.settings_cloudflare_alert_enabled()}
+          </span>
         </label>
 
         <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -627,11 +640,13 @@ function FuwariCloudflareAnalyticsSettingsSection({
                 disabled={!isEmailConfigured}
                 className="h-4 w-4 rounded accent-(--fuwari-primary)"
               />
-              <span className="text-sm font-bold fuwari-text-75">邮件通知</span>
+              <span className="text-sm font-bold fuwari-text-75">
+                {m.settings_cloudflare_alert_email()}
+              </span>
             </label>
             {!isEmailConfigured && (
               <p className="mt-1 text-xs fuwari-text-50">
-                需先在「邮件服务」中配置 SMTP
+                {m.settings_cloudflare_alert_email_required()}
               </p>
             )}
             <div className="mt-3">
@@ -648,7 +663,7 @@ function FuwariCloudflareAnalyticsSettingsSection({
                 ) : (
                   <Mail size={10} className="mr-1" />
                 )}
-                发送测试邮件
+                {m.settings_cloudflare_alert_email_test()}
               </Button>
             </div>
           </div>
@@ -670,12 +685,12 @@ function FuwariCloudflareAnalyticsSettingsSection({
                 className="h-4 w-4 rounded accent-(--fuwari-primary)"
               />
               <span className="text-sm font-bold fuwari-text-75">
-                Webhook 通知
+                {m.settings_cloudflare_alert_webhook()}
               </span>
             </label>
             {!hasEnabledWebhook && (
               <p className="mt-1 text-xs fuwari-text-50">
-                需先在「通知」中配置 Webhook 端点
+                {m.settings_cloudflare_alert_webhook_required()}
               </p>
             )}
             <div className="mt-3">
@@ -692,7 +707,7 @@ function FuwariCloudflareAnalyticsSettingsSection({
                 ) : (
                   <Send size={10} className="mr-1" />
                 )}
-                测试 Webhook
+                {m.settings_cloudflare_alert_webhook_test()}
               </Button>
             </div>
           </div>
@@ -701,10 +716,10 @@ function FuwariCloudflareAnalyticsSettingsSection({
         {/* Threshold Settings */}
         <div className="mt-5 pt-5 border-t border-(--fuwari-input-border)">
           <p className="text-xs sm:text-sm fuwari-text-50 mb-4">
-            各服务告警阈值（默认 80%，用量达到该比例时触发通知）
+            {m.settings_cloudflare_thresholds_desc()}
           </p>
           <div className="grid grid-cols-1 gap-y-3 sm:grid-cols-2 sm:gap-x-6">
-            {THRESHOLD_FIELDS.map(({ name, label, serviceId }) => {
+            {THRESHOLD_FIELDS.map(({ name, serviceId }) => {
               const fieldPath: `cloudflareAnalytics.alert.thresholds.${ThresholdFieldName}` = `cloudflareAnalytics.alert.thresholds.${name}`;
               return (
                 <div
@@ -713,9 +728,9 @@ function FuwariCloudflareAnalyticsSettingsSection({
                 >
                   <label
                     className="text-xs sm:text-sm fuwari-text-50 cursor-help"
-                    title={CF_SERVICE_DESCRIPTIONS[serviceId]}
+                    title={getCloudflareServiceDescription(serviceId)}
                   >
-                    {label}
+                    {getCloudflareServiceLabel(serviceId)}
                   </label>
                   <div className="flex items-center gap-1">
                     <input
@@ -733,14 +748,16 @@ function FuwariCloudflareAnalyticsSettingsSection({
             })}
           </div>
           <div className="mt-4 space-y-1 pt-1">
-            {THRESHOLD_FIELDS.map(({ label, serviceId }) => (
+            {THRESHOLD_FIELDS.map(({ serviceId }) => (
               <p
                 key={serviceId}
                 className="text-xs leading-relaxed fuwari-text-30"
               >
-                <span className="fuwari-text-50">{label}</span>
+                <span className="fuwari-text-50">
+                  {getCloudflareServiceLabel(serviceId)}
+                </span>
                 {" · "}
-                {CF_SERVICE_DESCRIPTIONS[serviceId]}
+                {getCloudflareServiceDescription(serviceId)}
               </p>
             ))}
           </div>
@@ -750,12 +767,14 @@ function FuwariCloudflareAnalyticsSettingsSection({
       {/* 配置说明 */}
       <div className="fuwari-card-base p-4 sm:p-5 md:p-6 fuwari-onload-animation">
         <div className="flex items-center gap-3">
-          <h5 className="text-sm font-bold fuwari-text-75">配置说明</h5>
+          <h5 className="text-sm font-bold fuwari-text-75">
+            {m.settings_cloudflare_doc_title()}
+          </h5>
           <ExternalLink size={12} className="fuwari-text-30" />
         </div>
         <div className="mt-3 space-y-2 text-xs sm:text-sm fuwari-text-50 leading-relaxed">
           <p>
-            1. 前往{" "}
+            {m.settings_cloudflare_doc_step1_before_link()}{" "}
             <a
               href="https://dash.cloudflare.com/profile/api-tokens"
               target="_blank"
@@ -764,19 +783,15 @@ function FuwariCloudflareAnalyticsSettingsSection({
             >
               Cloudflare API Tokens
             </a>{" "}
-            创建 Token
+            {m.settings_cloudflare_doc_step1_after_link()}
           </p>
+          <p>{m.settings_cloudflare_doc_step2()}</p>
           <p>
-            2. 选择 <strong className="fuwari-text-75">Custom token</strong>
-            ，权限设置为 Account → Account Analytics → Read（注意是 "Account
-            Analytics" 不是 "Analytics"）
+            {m.settings_cloudflare_doc_step3({
+              variable: "CLOUDFLARE_ACCOUNT_ID",
+            })}
           </p>
-          <p>
-            3. Account ID 已由{" "}
-            <code className="fuwari-text-30">CLOUDFLARE_ACCOUNT_ID</code>{" "}
-            环境变量提供，无需额外配置
-          </p>
-          <p>4. 数据有 10-30 分钟延迟，每小时缓存一次</p>
+          <p>{m.settings_cloudflare_doc_step4()}</p>
         </div>
       </div>
     </div>

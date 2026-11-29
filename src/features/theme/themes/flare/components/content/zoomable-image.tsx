@@ -1,8 +1,7 @@
 import { ClientOnly } from "@tanstack/react-router";
-import { X } from "lucide-react";
 import type React from "react";
 import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { FlareDialog } from "@/components/ui/flare-dialog";
 import { cn } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
 
@@ -29,72 +28,27 @@ function Lightbox({
   isOpen: boolean;
   onClose: () => void;
 }) {
-  useEffect(() => {
-    if (isOpen) {
-      document.body.style.overflow = "hidden";
-    } else {
-      document.body.style.overflow = "";
-    }
-    return () => {
-      document.body.style.overflow = "";
-    };
-  }, [isOpen]);
-
-  useEffect(() => {
-    const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", handleEsc);
-    return () => window.removeEventListener("keydown", handleEsc);
-  }, [onClose]);
-
-  return createPortal(
-    <div
-      className={`fixed inset-0 z-200 flex items-center justify-center transition-all duration-500 ease-[cubic-bezier(0.23,1,0.32,1)] ${
-        isOpen
-          ? "opacity-100 pointer-events-auto"
-          : "opacity-0 pointer-events-none"
-      }`}
+  return (
+    <FlareDialog
+      open={isOpen}
+      onClose={onClose}
+      title={m.common_image_preview()}
+      description={alt || m.common_untitled()}
+      className="h-dvh max-h-dvh max-w-none rounded-none border-0 bg-transparent text-white shadow-none"
+      classNames={{
+        overlay: "z-200 bg-black/90 p-0 backdrop-blur-xl sm:p-0",
+        header: "items-start border-0 p-6 sm:p-8",
+        title: "text-xs font-mono font-medium leading-normal tracking-widest uppercase",
+        description: "text-[10px] font-mono leading-normal text-white/70 tracking-wider",
+        closeButton: "size-12 rounded-full border-2 border-white bg-white text-black shadow-[0_4px_24px_rgba(0,0,0,0.65)] ring-4 ring-black/40 transition-transform hover:scale-105 hover:bg-zinc-100 hover:text-black focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white/70",
+        content: "flex-1 overflow-hidden p-0 pb-0 sm:p-0",
+      }}
     >
-      {/* Backdrop */}
       <div
-        className="absolute inset-0 bg-black/90 backdrop-blur-xl"
-        onClick={onClose}
-      />
-
-      {/* Controls */}
-      <div
-        className={`absolute top-0 left-0 right-0 p-8 flex justify-between items-start z-210 transition-all duration-500 ease-[cubic-bezier(0.23,1,0.32,1)] ${
-          isOpen ? "opacity-100 translate-y-0" : "opacity-0 -translate-y-4"
-        }`}
-      >
-        <div className="flex flex-col gap-1">
-          <span className="text-xs font-mono font-medium text-white tracking-widest uppercase">
-            {m.common_image_preview()}
-          </span>
-          <span className="text-[10px] font-mono text-white/70 tracking-wider">
-            {alt || m.common_untitled()}
-          </span>
-        </div>
-
-        <div className="flex items-center">
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={m.common_close()}
-            title={m.common_close()}
-            className="inline-flex size-12 items-center justify-center rounded-full border-2 border-white bg-white text-black shadow-[0_4px_24px_rgba(0,0,0,0.65)] ring-4 ring-black/40 transition-transform hover:scale-105 hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white/70"
-          >
-            <X size={24} strokeWidth={2.75} aria-hidden="true" />
-          </button>
-        </div>
-      </div>
-
-      {/* Image */}
-      <div
-        className={`relative z-205 p-6 md:p-12 w-full h-full flex items-center justify-center transition-all duration-700 delay-100 ease-[cubic-bezier(0.23,1,0.32,1)] ${
-          isOpen ? "scale-100 opacity-100" : "scale-[0.98] opacity-0"
-        }`}
+        className="flex h-full min-h-0 w-full items-center justify-center p-6 pt-0 md:p-12 md:pt-0"
+        onClick={(event) => {
+          if (event.target === event.currentTarget) onClose();
+        }}
       >
         <img
           src={src}
@@ -102,11 +56,10 @@ function Lightbox({
           loading="eager"
           draggable={false}
           onContextMenu={(event) => event.preventDefault()}
-          className="max-w-full max-h-full object-contain shadow-none"
+          className="block max-h-full max-w-full object-contain shadow-none"
         />
       </div>
-    </div>,
-    document.body,
+    </FlareDialog>
   );
 }
 
@@ -117,17 +70,17 @@ export default function ZoomableImage({
   showHint = false,
   width,
   height,
+  onLoad,
+  onError,
   ...props
 }: ZoomableImageProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [isLoaded, setIsLoaded] = useState(false);
   const imgRef = useRef<HTMLImageElement>(null);
 
-  // 处理 SSR hydration 时图片已加载的情况
+  // Handle images already loaded before SSR hydration.
   useEffect(() => {
-    if (imgRef.current?.complete) {
-      setIsLoaded(true);
-    }
+    if (imgRef.current?.complete) setIsLoaded(true);
   }, []);
 
   const isPortrait = !!(width && height && height > width);
@@ -136,9 +89,13 @@ export default function ZoomableImage({
 
   return (
     <>
-      <div
+      <button
+        type="button"
+        aria-label={alt ? m.common_view_full_image() + ": " + alt : m.common_view_full_image()}
+        aria-haspopup="dialog"
+        aria-expanded={isOpen}
         className={cn(
-          "relative group cursor-zoom-in block overflow-hidden bg-muted/20",
+          "relative group cursor-zoom-in block overflow-hidden border-0 bg-muted/20 p-0 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
           isPortrait
             ? "flex items-center justify-center w-full max-h-[70vh]"
             : "w-full max-h-[80vh]",
@@ -146,40 +103,44 @@ export default function ZoomableImage({
         )}
         style={{
           aspectRatio:
-            !isPortrait && width && height ? `${width} / ${height}` : "auto",
+            !isPortrait && width && height ? width + " / " + height : "auto",
         }}
         onClick={() => setIsOpen(true)}
       >
         <img
+          {...props}
           ref={imgRef}
           src={src}
           alt={alt}
           loading="lazy"
           decoding="async"
-          onLoad={() => setIsLoaded(true)}
-          onError={() => setIsLoaded(true)}
+          onLoad={(event) => {
+            setIsLoaded(true);
+            onLoad?.(event);
+          }}
+          onError={(event) => {
+            setIsLoaded(true);
+            onError?.(event);
+          }}
           className={cn(
             className,
             "transition-all duration-500",
             isPortrait && "h-auto w-auto max-h-[70vh] max-w-full mx-auto block",
             isLoaded ? "opacity-100" : "opacity-0",
           )}
-          {...props}
         />
 
-        {/* Hover Hint Overlay - Minimalist */}
         {showHint && (
-          <div className="absolute inset-0 bg-black/0 group-hover:bg-black/2 transition-colors flex items-center justify-center opacity-0 group-hover:opacity-100 pointer-events-none">
-            <div className="bg-background/80 backdrop-blur-sm px-3 py-1.5 rounded-full border border-border/20 transform scale-95 group-hover:scale-100 transition-all duration-500">
+          <span aria-hidden="true" className="absolute inset-0 bg-black/0 group-hover:bg-black/2 transition-colors flex items-center justify-center opacity-0 group-hover:opacity-100 pointer-events-none">
+            <span className="bg-background/80 backdrop-blur-sm px-3 py-1.5 rounded-full border border-border/20 transform scale-95 group-hover:scale-100 transition-all duration-500">
               <span className="text-[10px] font-mono uppercase tracking-widest text-foreground/70">
                 {m.common_view_full_image()}
               </span>
-            </div>
-          </div>
+            </span>
+          </span>
         )}
-      </div>
+      </button>
 
-      {/* Lightbox Portal - Client Only */}
       <ClientOnly>
         <Lightbox
           src={src}

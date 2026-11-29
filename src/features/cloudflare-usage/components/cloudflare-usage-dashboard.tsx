@@ -5,9 +5,10 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { refreshCloudflareUsageFn } from "@/features/cloudflare-usage/api/cloudflare-usage.api";
 import {
-  CF_SERVICE_DESCRIPTIONS,
-  type CfService,
-} from "@/features/cloudflare-usage/cloudflare-usage.schema";
+  formatCloudflareUpdatedAt,
+  getCloudflareServiceDescription,
+  getCloudflareServiceLabel,
+} from "@/features/cloudflare-usage/cloudflare-usage.ui";
 import {
   CF_USAGE_KEYS,
   cloudflareAlertQuery,
@@ -19,6 +20,7 @@ import {
 } from "@/features/cloudflare-usage/service/cloudflare-usage.service";
 import { isFuwari } from "@/lib/theme-mode";
 import { cn } from "@/lib/utils";
+import { m } from "@/paraglide/messages";
 
 function getPercentageColor(pct: number) {
   if (pct >= 90) return "text-red-500";
@@ -84,11 +86,13 @@ function ServiceCard({
       >
         <div className="flex items-center justify-between">
           <span className="text-xs font-mono uppercase tracking-wider text-muted-foreground">
-            {service.displayName}
+            {getCloudflareServiceLabel(service.service, service.displayName)}
           </span>
           <AlertTriangle size={12} className="text-red-500" />
         </div>
-        <div className="text-sm font-serif text-red-500">数据获取失败</div>
+        <div className="text-sm font-serif text-red-500">
+          {m.cloudflare_usage_fetch_failed()}
+        </div>
         <p className="text-[10px] text-muted-foreground line-clamp-2 break-all">
           {service.error}
         </p>
@@ -96,8 +100,7 @@ function ServiceCard({
     );
   }
 
-  const description =
-    CF_SERVICE_DESCRIPTIONS[service.service as CfService] ?? "";
+  const description = getCloudflareServiceDescription(service.service);
 
   return (
     <div
@@ -106,7 +109,7 @@ function ServiceCard({
     >
       <div className="flex items-center justify-between">
         <span className="text-xs font-mono uppercase tracking-wider text-muted-foreground">
-          {service.displayName}
+          {getCloudflareServiceLabel(service.service, service.displayName)}
         </span>
         <span
           className={cn(
@@ -190,10 +193,10 @@ export function CloudflareUsageDashboard() {
       <div className="flex items-center justify-center p-12 border border-border/20 bg-muted/10">
         <div className="text-center space-y-2">
           <p className="text-sm text-muted-foreground">
-            Cloudflare Analytics API 未配置或无数据
+            {m.cloudflare_usage_empty()}
           </p>
           <p className="text-xs text-muted-foreground">
-            请在设置页面配置 Account ID 和 API Token
+            {m.cloudflare_usage_setup_hint()}
           </p>
         </div>
       </div>
@@ -206,14 +209,14 @@ export function CloudflareUsageDashboard() {
       <div className="flex items-center justify-between">
         <div className="space-y-1">
           <h3 className="text-lg font-serif font-medium text-foreground">
-            Cloudflare 用量概览
+            {m.cloudflare_usage_title()}
           </h3>
           <p className="text-xs text-muted-foreground">
-            数据周期：今日（与 Cloudflare 告警邮件同口径，分析数据有数分钟延迟）
-            · 更新时间：
-            {data?.fetchedAt
-              ? new Date(data.fetchedAt).toLocaleString("zh-CN")
-              : "未知"}
+            {m.cloudflare_usage_period()}
+            {" · "}
+            {m.cloudflare_usage_updated_at({
+              time: formatCloudflareUpdatedAt(data?.fetchedAt),
+            })}
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -221,7 +224,7 @@ export function CloudflareUsageDashboard() {
             <div className="flex items-center gap-2 px-3 py-1.5 border border-amber-500/30 bg-amber-500/10">
               <AlertTriangle size={12} className="text-amber-500" />
               <span className="text-xs text-amber-500 font-mono">
-                {alertsCount} 项超阈值
+                {m.cloudflare_usage_above_threshold({ count: alertsCount })}
               </span>
             </div>
           )}
@@ -236,7 +239,7 @@ export function CloudflareUsageDashboard() {
               size={12}
               className={cn("mr-2", isRefreshing && "animate-spin")}
             />
-            刷新
+            {m.cloudflare_usage_refresh()}
           </Button>
         </div>
       </div>
@@ -252,13 +255,13 @@ export function CloudflareUsageDashboard() {
       {services.length > 0 && (
         <div className="border border-border/20 bg-muted/10 p-6">
           <h4 className="text-sm font-medium text-foreground mb-4">
-            用量百分比对比
+            {m.cloudflare_usage_comparison()}
           </h4>
           <div className="h-48">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart
                 data={services.map((s) => ({
-                  name: s.displayName,
+                  name: getCloudflareServiceLabel(s.service, s.displayName),
                   value: s.percentage,
                 }))}
               >
@@ -381,11 +384,13 @@ function FuwariServiceCard({ service }: { service: FuwariService }) {
       <div className="fuwari-card-base p-4 space-y-3" title={service.error}>
         <div className="flex items-center justify-between">
           <span className="text-sm font-bold fuwari-text-75">
-            {service.displayName}
+            {getCloudflareServiceLabel(service.service, service.displayName)}
           </span>
           <AlertTriangle size={14} strokeWidth={1.5} className="text-red-600" />
         </div>
-        <div className="text-sm font-bold text-red-600">数据获取失败</div>
+        <div className="text-sm font-bold text-red-600">
+          {m.cloudflare_usage_fetch_failed()}
+        </div>
         <p className="text-xs fuwari-text-50 leading-relaxed line-clamp-2 break-all">
           {service.error}
         </p>
@@ -393,14 +398,13 @@ function FuwariServiceCard({ service }: { service: FuwariService }) {
     );
   }
 
-  const description =
-    CF_SERVICE_DESCRIPTIONS[service.service as CfService] ?? "";
+  const description = getCloudflareServiceDescription(service.service);
 
   return (
     <div className="fuwari-card-base p-4 space-y-3" title={description}>
       <div className="flex items-center justify-between gap-2">
         <span className="text-sm font-bold fuwari-text-75 truncate">
-          {service.displayName}
+          {getCloudflareServiceLabel(service.service, service.displayName)}
         </span>
         <span
           className={cn(
@@ -480,10 +484,10 @@ function FuwariCloudflareUsageDashboard({
       <div className="fuwari-card-base p-8 sm:p-12 flex items-center justify-center fuwari-onload-animation">
         <div className="text-center space-y-2">
           <p className="text-sm sm:text-base font-medium fuwari-text-75">
-            Cloudflare Analytics API 未配置或无数据
+            {m.cloudflare_usage_empty()}
           </p>
           <p className="text-xs fuwari-text-30">
-            请在设置页面配置 Account ID 和 API Token
+            {m.cloudflare_usage_setup_hint()}
           </p>
         </div>
       </div>
@@ -499,19 +503,23 @@ function FuwariCloudflareUsageDashboard({
       >
         <div className="min-w-0">
           <h3 className="text-lg sm:text-xl font-bold fuwari-text-90">
-            Cloudflare 用量概览
+            {m.cloudflare_usage_title()}
           </h3>
           <p className="text-xs sm:text-sm fuwari-text-50 mt-1">
-            数据周期：今日（与 Cloudflare 告警邮件同口径，分析数据有数分钟延迟）
-            · 更新时间：
-            {fetchedAt ? new Date(fetchedAt).toLocaleString("zh-CN") : "未知"}
+            {m.cloudflare_usage_period()}
+            {" · "}
+            {m.cloudflare_usage_updated_at({
+              time: formatCloudflareUpdatedAt(fetchedAt),
+            })}
           </p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
           {alertsCount > 0 && (
             <div className="flex items-center gap-1.5 px-3 h-9 rounded-lg bg-amber-500/10 text-amber-600">
               <AlertTriangle size={14} strokeWidth={1.5} />
-              <span className="text-xs font-bold">{alertsCount} 项超阈值</span>
+              <span className="text-xs font-bold">
+                {m.cloudflare_usage_above_threshold({ count: alertsCount })}
+              </span>
             </div>
           )}
           <Button
@@ -526,7 +534,7 @@ function FuwariCloudflareUsageDashboard({
               strokeWidth={1.5}
               className={cn(isRefreshing && "animate-spin")}
             />
-            刷新
+            {m.cloudflare_usage_refresh()}
           </Button>
         </div>
       </div>
@@ -553,13 +561,13 @@ function FuwariCloudflareUsageDashboard({
         style={{ animationDelay: "400ms" }}
       >
         <h4 className="text-sm sm:text-base font-bold fuwari-text-90 mb-4">
-          用量百分比对比
+          {m.cloudflare_usage_comparison()}
         </h4>
         <div className="h-48">
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart
               data={services.map((s) => ({
-                name: s.displayName,
+                name: getCloudflareServiceLabel(s.service, s.displayName),
                 value: s.percentage,
               }))}
             >

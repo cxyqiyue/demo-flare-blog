@@ -46,16 +46,21 @@ export default function TableOfContents({
           container.scrollTop + (linkRect.top - containerRect.top);
         const linkBottom = linkTop + linkRect.height;
         const padding = 40; // Minimum distance from container top/bottom
+        const behavior: ScrollBehavior =
+          typeof window.matchMedia === "function" &&
+          window.matchMedia("(prefers-reduced-motion: reduce)").matches
+            ? "instant"
+            : "smooth";
 
         if (linkBottom > container.scrollTop + containerRect.height - padding) {
           container.scrollTo({
             top: linkBottom - containerRect.height + padding,
-            behavior: "smooth",
+            behavior,
           });
         } else if (linkTop < container.scrollTop + padding) {
           container.scrollTo({
             top: Math.max(0, linkTop - padding),
-            behavior: "smooth",
+            behavior,
           });
         }
       }
@@ -68,12 +73,13 @@ export default function TableOfContents({
     <nav
       ref={navRef}
       className={cn(
-        "sticky top-28 self-start block w-60 animate-in fade-in duration-500 max-h-[calc(100vh-8rem)] overflow-y-auto overflow-x-hidden custom-scrollbar flare-surface-soft p-3",
+        "sticky top-28 self-start block w-60 animate-in fade-in duration-500 motion-reduce:animate-none motion-reduce:duration-0 max-h-[calc(100vh-8rem)] overflow-y-auto overflow-x-hidden custom-scrollbar flare-surface-soft p-3",
         className,
       )}
+      aria-label={m.post_toc()}
     >
       <div className="mb-2 px-1 text-xs font-medium text-muted-foreground">
-        {m.post_toc?.() ?? "TOC"}
+        {m.post_toc()}
       </div>
       <div className="relative toc-root">
         <ul className="space-y-1.5 list-none m-0 p-0">
@@ -81,6 +87,7 @@ export default function TableOfContents({
             <li key={node.id}>
               <a
                 href={`#${node.id}`}
+                aria-current={activeId === node.id ? "location" : undefined}
                 onClick={(e) => {
                   e.preventDefault();
                   const element = document.getElementById(node.id);

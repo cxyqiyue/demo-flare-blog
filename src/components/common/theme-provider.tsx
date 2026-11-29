@@ -15,13 +15,21 @@ const themeStorageKey = "ui-theme";
 const getStoredUserTheme = createIsomorphicFn()
   .server((): UserTheme => "system")
   .client((): UserTheme => {
-    const stored = localStorage.getItem(themeStorageKey);
-    return UserThemeSchema.parse(stored);
+    try {
+      const stored = localStorage.getItem(themeStorageKey);
+      return UserThemeSchema.parse(stored);
+    } catch {
+      return "system";
+    }
   });
 
 const setStoredTheme = createClientOnlyFn((theme: UserTheme) => {
   const validatedTheme = UserThemeSchema.parse(theme);
-  localStorage.setItem(themeStorageKey, validatedTheme);
+  try {
+    localStorage.setItem(themeStorageKey, validatedTheme);
+  } catch {
+    // Theme changes still apply for this session when storage is unavailable.
+  }
 });
 
 const getSystemTheme = createIsomorphicFn()

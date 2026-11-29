@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { resolveSystemConfig } from "./service/config.service";
+import {
+  mergeEmailNotificationSettings,
+  resolveSystemConfig,
+} from "./service/config.service";
 
 const moderation = {
   channel: "workers-ai" as const,
@@ -19,6 +22,26 @@ const imageProcessing = {
   compressThresholdMb: 2,
   compressTargetMb: 1,
 };
+
+describe("email notification section merge", () => {
+  it("updates email flags while preserving webhook settings and endpoints", () => {
+    const current = {
+      admin: { channels: { email: true, webhook: false } },
+      user: { emailEnabled: true },
+      webhooks: [{ id: "existing", name: "Existing", url: "https://hooks.example.com", enabled: true, events: [], secret: "test-only-secret" }],
+    };
+    const merged = mergeEmailNotificationSettings(current, {
+      admin: { channels: { email: false } },
+      user: { emailEnabled: false },
+    });
+
+    expect(merged).toEqual({
+      admin: { channels: { email: false, webhook: false } },
+      user: { emailEnabled: false },
+      webhooks: current.webhooks,
+    });
+  });
+});
 
 describe("resolveSystemConfig imageHosting migration", () => {
   it("preserves moderation/linkAccess/imageProcessing for new-format config", () => {

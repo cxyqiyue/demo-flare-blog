@@ -4,6 +4,7 @@ import { scrollToHeadingWithRetry } from "@/features/posts/utils/scroll-to-headi
 type StubWindow = {
   scrollY: number;
   scrollTo: ReturnType<typeof vi.fn>;
+  matchMedia: ReturnType<typeof vi.fn>;
   addEventListener: ReturnType<typeof vi.fn>;
   removeEventListener: ReturnType<typeof vi.fn>;
   setTimeout: typeof setTimeout;
@@ -16,6 +17,7 @@ function stubWindow(initialY: number) {
     scrollTo: vi.fn((opts: ScrollToOptions) => {
       if (typeof opts.top === "number") win.scrollY = opts.top;
     }),
+    matchMedia: vi.fn().mockReturnValue({ matches: false }),
     addEventListener: vi.fn(),
     removeEventListener: vi.fn(),
     setTimeout: ((...args: Parameters<typeof setTimeout>) =>
@@ -64,6 +66,32 @@ describe("scrollToHeadingWithRetry", () => {
 
     vi.advanceTimersByTime(3000);
     expect(win.scrollTo).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses reduced motion for the initial scroll and every retry", () => {
+    vi.useFakeTimers();
+    const win = stubWindow(0);
+    win.matchMedia.mockReturnValue({ matches: true });
+    win.scrollTo = vi.fn();
+    const el = makeElement(() => 5000);
+
+    scrollToHeadingWithRetry(el, 80);
+    vi.runAllTimers();
+
+    expect(win.matchMedia).toHaveBeenCalledWith(
+      "(prefers-reduced-motion: reduce)",
+    );
+    expect(win.scrollTo).toHaveBeenCalledTimes(5);
+    for (const [options] of win.scrollTo.mock.calls) {
+      expect(options).toEqual({ top: 4920, behavior: "instant" });
+    }
+  });
+
+  it("keeps smooth scrolling when the preference is not reduced", () => {
+    vi.useFakeTimers();
+    const win = stubWindow(0);
+    scrollToHeadingWithRetry(makeElement(() => 5000), 80);
+    expect(win.scrollTo).toHaveBeenCalledWith({ top: 4920, behavior: "smooth" });
   });
 
   it("retries when layout growth interrupts the smooth scroll", () => {
