@@ -19,6 +19,7 @@ function isFocusedPath(pathname: string) {
     pathname.startsWith("/login") ||
     pathname.startsWith("/register") ||
     pathname.startsWith("/forgot-password") ||
+    pathname.startsWith("/reset-link") ||
     pathname.startsWith("/reset-password") ||
     pathname.startsWith("/verify-email") ||
     pathname.startsWith("/unsubscribe")
@@ -87,7 +88,7 @@ export function PublicLayout({
       <section
         className="flare-banner"
         style={{ height: `${bannerHeightVh}svh` }}
-        aria-label={isHome ? "Hero banner" : undefined}
+        aria-hidden="true"
       >
         {bannerImage ? (
           <img

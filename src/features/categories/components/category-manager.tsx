@@ -3,7 +3,9 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import ConfirmationModal from "@/components/ui/confirmation-modal";
 import { Input } from "@/components/ui/input";
+import { m } from "@/paraglide/messages";
 import { createCategoryFn, deleteCategoryFn, updateCategoryFn } from "../api";
+import { CATEGORY_DUPLICATE_NAME } from "../category-errors";
 import { categoriesQueryOptions } from "../queries";
 
 export function CategoryManager() {
@@ -33,9 +35,9 @@ export function CategoryManager() {
   });
   return (
     <section className="space-y-4 rounded-2xl border border-border/60 bg-card p-5 md:p-6">
-      <h2 className="text-xl font-semibold">分类管理</h2>
+      <h2 className="text-xl font-semibold">{m.admin_categories_title()}</h2>
       <p className="text-sm text-muted-foreground">
-        每篇文章最多选择一个分类，标签可以多选。
+        {m.admin_categories_description()}
       </p>
       <form
         className="flex flex-wrap items-end gap-3"
@@ -45,7 +47,7 @@ export function CategoryManager() {
         }}
       >
         <label className="min-w-0 flex-1 space-y-2 text-sm">
-          <span>分类名称</span>
+          <span>{m.admin_categories_name_label()}</span>
           <Input
             value={name}
             maxLength={80}
@@ -54,7 +56,7 @@ export function CategoryManager() {
           />
         </label>
         <Button type="submit" disabled={mutation.isPending || !name.trim()}>
-          {editing ? "保存分类" : "新增分类"}
+          {editing ? m.admin_categories_save() : m.admin_categories_create()}
         </Button>
         {editing ? (
           <Button
@@ -65,18 +67,20 @@ export function CategoryManager() {
               setName("");
             }}
           >
-            取消
+            {m.common_cancel()}
           </Button>
         ) : null}
       </form>
       {mutation.isError ? (
         <p role="alert" className="text-sm text-destructive">
-          {mutation.error.message}
+          {mutation.error.message === CATEGORY_DUPLICATE_NAME
+            ? m.admin_categories_duplicate_name()
+            : mutation.error.message}
         </p>
       ) : null}
       {query.isError ? (
         <Button variant="outline" onClick={() => query.refetch()}>
-          加载失败，重试
+          {m.admin_categories_load_failed()}
         </Button>
       ) : (
         <ul className="divide-y divide-border/50">
@@ -88,7 +92,9 @@ export function CategoryManager() {
               <span className="min-w-0 flex-1 break-words">
                 {category.name}{" "}
                 <span className="text-xs text-muted-foreground">
-                  {category.postCount} 篇公开文章
+                  {m.admin_categories_public_post_count({
+                    count: category.postCount,
+                  })}
                 </span>
               </span>
               <Button
@@ -101,7 +107,7 @@ export function CategoryManager() {
                   setName(category.name);
                 }}
               >
-                重命名
+                {m.admin_categories_rename()}
               </Button>
               <Button
                 type="button"
@@ -111,7 +117,7 @@ export function CategoryManager() {
                 disabled={mutation.isPending}
                 onClick={() => setDeleting(category)}
               >
-                删除
+                {m.admin_categories_delete()}
               </Button>
             </li>
           ))}
@@ -123,9 +129,12 @@ export function CategoryManager() {
         onConfirm={async () => {
           await mutation.mutateAsync("delete");
         }}
-        title="删除分类"
-        message={`删除“${deleting?.name ?? ""}”后，${deleting?.postCount ?? 0} 篇公开文章将失去该分类，文章内容仍会保留。`}
-        confirmLabel="删除分类"
+        title={m.admin_categories_delete_title()}
+        message={m.admin_categories_delete_message({
+          name: deleting?.name ?? "",
+          count: deleting?.postCount ?? 0,
+        })}
+        confirmLabel={m.admin_categories_delete_confirm()}
         isLoading={mutation.isPending}
       />
     </section>

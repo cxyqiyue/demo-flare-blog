@@ -5,6 +5,7 @@ import { disableKv, enableKv } from "@/features/cache/kv-write-guard";
 import type {
   AiProviderInstance,
   ChallengeProvider,
+  EmailNotificationSettings,
   SiteConfig,
   SystemConfig,
   UpdateSystemConfigSectionInput,
@@ -564,6 +565,28 @@ export async function updateSystemConfig(
   return { success: true };
 }
 
+export function mergeEmailNotificationSettings(
+  notification: SystemConfig["notification"],
+  updates: EmailNotificationSettings | undefined,
+) {
+  if (!updates) return notification;
+  return {
+    ...notification,
+    admin: {
+      ...notification?.admin,
+      ...updates.admin,
+      channels: {
+        ...notification?.admin?.channels,
+        ...updates.admin.channels,
+      },
+    },
+    user: {
+      ...notification?.user,
+      ...updates.user,
+    },
+  };
+}
+
 export async function updateSystemConfigSection(
   context: DbContext & { executionCtx: ExecutionContext },
   input: UpdateSystemConfigSectionInput,
@@ -574,6 +597,14 @@ export async function updateSystemConfigSection(
   const nextConfig = resolveSystemConfig({
     ...currentConfig,
     [input.section]: input.data,
+    ...(input.section === "email" && input.emailNotifications
+      ? {
+          notification: mergeEmailNotificationSettings(
+            currentConfig.notification,
+            input.emailNotifications,
+          ),
+        }
+      : {}),
   });
 
   await ConfigRepo.upsertSystemConfig(context.db, nextConfig);

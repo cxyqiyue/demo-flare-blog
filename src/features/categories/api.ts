@@ -14,6 +14,7 @@ import {
   dbMiddleware,
   superAdminMiddleware,
 } from "@/lib/middlewares";
+import { CATEGORY_DUPLICATE_NAME } from "./category-errors";
 
 export const getCategoriesFn = createServerFn()
   .middleware([dbMiddleware])
@@ -75,7 +76,9 @@ export const updateCategoryFn = createServerFn({ method: "POST" })
       .from(CategoriesTable)
       .where(eq(CategoriesTable.name, data.name))
       .get();
-    if (existing && existing.id !== data.id) throw new Error("分类名称已存在");
+    if (existing && existing.id !== data.id) {
+      throw new Error(CATEGORY_DUPLICATE_NAME);
+    }
     await context.db
       .update(CategoriesTable)
       .set({ name: data.name })

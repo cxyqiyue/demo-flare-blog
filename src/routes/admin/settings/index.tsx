@@ -63,6 +63,11 @@ import { isFlare, isFuwari } from "@/lib/theme-mode";
 import { cn } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
 
+const EMAIL_NOTIFICATION_SAVED_PATHS = [
+  "notification.admin.channels.email",
+  "notification.user.emailEnabled",
+] as const;
+
 export const Route = createFileRoute("/admin/settings/")({
   ssr: false,
   beforeLoad: requireSuperAdminRoute,
@@ -128,12 +133,12 @@ function RouteComponent() {
     {
       value: "cloudflare",
       icon: Cloud,
-      label: "Cloudflare",
+      label: m.settings_tab_cloudflare(),
     },
     {
       value: "storage",
       icon: Database,
-      label: "存储",
+      label: m.settings_tab_storage(),
     },
     {
       value: "maintenance",
@@ -252,6 +257,20 @@ function RouteComponent() {
         data: {
           section,
           data: data[section],
+          ...(section === "email"
+            ? {
+                emailNotifications: {
+                  admin: {
+                    channels: {
+                      email: data.notification?.admin?.channels?.email ?? true,
+                    },
+                  },
+                  user: {
+                    emailEnabled: data.notification?.user?.emailEnabled ?? true,
+                  },
+                },
+              }
+            : {}),
         } as UpdateSystemConfigSectionInput,
       });
       toast.success(m.settings_toast_save_success());
@@ -263,6 +282,7 @@ function RouteComponent() {
           data,
           getValues(),
           section,
+          section === "email" ? EMAIL_NOTIFICATION_SAVED_PATHS : [],
         );
         reset(state.defaults);
         for (const [key, value] of state.edits) {
@@ -392,15 +412,15 @@ function RouteComponent() {
       {
         value: "cloudflare",
         icon: Cloud,
-        title: "Cloudflare 用量监控",
-        desc: "监控 Cloudflare 免费额度使用情况，支持告警通知",
+        title: m.settings_cloudflare_title(),
+        desc: m.settings_cloudflare_desc(),
         children: <CloudflareAnalyticsSettingsSection />,
       },
       {
         value: "storage",
         icon: Database,
-        title: "存储管理",
-        desc: "管理 KV 与 D1 存储后端，KV 达到限额时自动降级到 D1",
+        title: m.settings_storage_title(),
+        desc: m.settings_storage_desc(),
         children: <StorageSettingsSection />,
       },
       {
@@ -854,10 +874,10 @@ function RouteComponent() {
             <TabsContent value="cloudflare" className="mt-0 space-y-10">
               <div className="space-y-2 pb-6 border-b border-border/30">
                 <h2 className="text-2xl font-serif font-medium tracking-tight">
-                  Cloudflare 用量监控
+                  {m.settings_cloudflare_title()}
                 </h2>
                 <p className="text-sm text-muted-foreground">
-                  监控 Cloudflare 免费额度使用情况，支持告警通知
+                  {m.settings_cloudflare_desc()}
                 </p>
               </div>
               <CloudflareAnalyticsSettingsSection />
@@ -878,10 +898,10 @@ function RouteComponent() {
             <TabsContent value="storage" className="mt-0 space-y-10">
               <div className="space-y-2 pb-6 border-b border-border/30">
                 <h2 className="text-2xl font-serif font-medium tracking-tight">
-                  存储管理
+                  {m.settings_storage_title()}
                 </h2>
                 <p className="text-sm text-muted-foreground">
-                  管理 KV 与 D1 存储后端，KV 达到限额时自动降级到 D1
+                  {m.settings_storage_desc()}
                 </p>
               </div>
               <StorageSettingsSection />

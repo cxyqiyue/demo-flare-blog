@@ -32,6 +32,14 @@ export const EmailConfigSchema = z.object({
   senderAddress: z.union([z.email(), z.literal("")]).optional(),
 });
 
+export const EmailNotificationSettingsSchema = z.object({
+  admin: z.object({ channels: z.object({ email: z.boolean() }) }),
+  user: z.object({ emailEnabled: z.boolean() }),
+});
+export type EmailNotificationSettings = z.infer<
+  typeof EmailNotificationSettingsSchema
+>;
+
 export const NotificationConfigSchema = z.object({
   admin: z
     .object({
@@ -320,7 +328,11 @@ export type ConfigSection = (typeof CONFIG_SECTIONS)[number];
 export const UpdateSystemConfigSectionInputSchema = z.discriminatedUnion(
   "section",
   [
-    z.object({ section: z.literal("email"), data: EmailConfigSchema }),
+    z.object({
+      section: z.literal("email"),
+      data: EmailConfigSchema,
+      emailNotifications: EmailNotificationSettingsSchema.optional(),
+    }),
     z.object({
       section: z.literal("notification"),
       data: NotificationConfigSchema,
