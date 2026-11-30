@@ -60,6 +60,11 @@ export async function checkForUpdate(
             checkedAt: Date.now(),
           };
         }
+      } else if (tagsResponse.status !== 404) {
+        const body = await tagsResponse.text().catch(() => "");
+        throw new Error(
+          `GitHub tags API error: ${tagsResponse.status} ${tagsResponse.statusText}${body ? ` - ${body.slice(0, 500)}` : ""}`,
+        );
       }
 
       // 既没有 Release 也没有 tag：视为当前已是最新。
