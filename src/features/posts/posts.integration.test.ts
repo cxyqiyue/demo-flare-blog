@@ -80,6 +80,13 @@ describe("Posts Integration", () => {
           },
         },
       });
+      unwrap(
+        await PostService.startPostProcessWorkflow(adminContext, {
+          id,
+          status: "published",
+          clientToday: new Date().toISOString().slice(0, 10),
+        }),
+      );
       await waitForBackgroundTasks(adminContext.executionCtx);
       const result = await PostService.getPublicPostsPage(createTestContext(), {
         limit: 12,
@@ -151,7 +158,7 @@ describe("Posts Integration", () => {
       expect(post?.title).toBe("Public Post");
     });
 
-    it("should backfill publicContentJson for legacy published posts on read", async () => {
+    it("does not expose editable content when a published snapshot is missing", async () => {
       const publicContext = createTestContext();
       const { id } = await PostService.createEmptyPost(adminContext);
       await updatePost({
@@ -187,7 +194,8 @@ describe("Posts Integration", () => {
       const storedPost = await adminContext.db.query.PostsTable.findFirst({
         where: eq(PostsTable.id, id),
       });
-      expect(storedPost?.publicContentJson).toBeTruthy();
+      expect(post?.contentJson).toBeNull();
+      expect(storedPost?.publicContentJson).toBeNull();
       expect(storedPost?.updatedAt?.getTime()).toBe(
         beforeRead?.updatedAt?.getTime(),
       );
@@ -369,7 +377,10 @@ describe("Posts Integration", () => {
       );
 
       expect(emptyTagList.items.map((post) => post.slug)).toEqual(["new-post"]);
-      const unfiltered = await PostService.getPostsCursor(createTestContext(), {});
+      const unfiltered = await PostService.getPostsCursor(
+        createTestContext(),
+        {},
+      );
       expect(emptyTagList.items).toEqual(unfiltered.items);
     });
 
@@ -973,6 +984,7 @@ describe("Posts Integration", () => {
           isPublished: true,
           publishedAt: expect.any(String),
           isFuturePost: false,
+          generation: expect.any(Number),
         },
       });
     });
@@ -1583,7 +1595,7 @@ describe("Posts Integration", () => {
       await seedUser(adminContext.db, adminContext.session.user);
     });
 
-    it("rebuilds missing public content even when the sync hash matches", async () => {
+    it("does not derive a missing public snapshot from legacy editable content", async () => {
       const { id } = await PostService.createEmptyPost(adminContext);
       unwrap(
         await PostService.updatePost(adminContext, {
@@ -1620,6 +1632,11 @@ describe("Posts Integration", () => {
       });
       expect(post).not.toBeNull();
       const updatedAtBeforeRun = post!.updatedAt;
+      // This fixture represents a pre-generation published row and event.
+      await adminContext.db
+        .update(PostsTable)
+        .set({ publicationGeneration: 0, updatedAt: updatedAtBeforeRun })
+        .where(eq(PostsTable.id, id));
 
       await CacheService.set(
         { env: adminContext.env },
@@ -1658,7 +1675,8 @@ describe("Posts Integration", () => {
         where: eq(PostsTable.id, id),
       });
 
-      expect(updatedPost?.publicContentJson).toBeTruthy();
+      expect(updatedPost?.publicContentJson).toBeNull();
+      expect(updatedPost?.contentJson).toEqual(post!.contentJson);
       expect(updatedPost?.updatedAt?.getTime()).toBe(
         updatedAtBeforeRun.getTime(),
       );

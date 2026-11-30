@@ -52,7 +52,7 @@ import {
   highlightCodeBlocks,
   slugify,
 } from "@/features/posts/utils/content";
-import { isFuturePublishDate } from "@/features/posts/utils/date";
+import { isPublishDateDue } from "@/features/posts/utils/date";
 import {
   decryptPassword,
   encryptPassword,
@@ -65,6 +65,7 @@ import * as SearchService from "@/features/search/service/search.service";
 import { isSuperAdmin } from "@/lib/auth/access";
 import { CategoriesTable, PostCategoriesTable } from "@/lib/db/schema";
 import { err, ok } from "@/lib/errors";
+import { createAuthError } from "@/lib/errors/request-errors";
 import { purgePostCDNCache } from "@/lib/invalidate";
 
 function stripPublicContentJson<T extends { publicContentJson?: unknown }>(
@@ -74,30 +75,31 @@ function stripPublicContentJson<T extends { publicContentJson?: unknown }>(
   return rest;
 }
 
-/**
- * 文章归属（owner）作用域所需的最小上下文。
- * - Web 管理后台经 adminMiddleware 注入 session → 按归属/超管判定。
- * - MCP 工具没有 session（凭 OAuth scope 鉴权，历史上即全量可见）→ 视为全量管理员。
- */
+/** Web and OAuth requests carry a current user session. Internal workflows use DbContext. */
 interface OwnerContext {
   db: DB;
   env: Env;
   session?: Session | null;
+  principal?: { subject: string | null };
 }
 
-/** 是否全量权限：无 session（MCP / 无会话）或超级管理员。 */
 function isFullAccessOwner(context: OwnerContext) {
-  return !context.session || isSuperAdmin(context.session.user, context.env);
+  if (context.principal && !context.session) throw createAuthError();
+  if (context.session) return isSuperAdmin(context.session.user, context.env);
+  return !context.principal;
 }
 
-/** 普通管理员是否可访问某篇由其 authorId 归属的文章（无会话或超级管理员视为全量）。 */
 function isPostOwner(context: OwnerContext, authorId: string | null) {
-  return isFullAccessOwner(context) || context.session!.user.id === authorId;
+  return (
+    isFullAccessOwner(context) ||
+    (!!context.session && context.session.user.id === authorId)
+  );
 }
 
-/** 列表/计数过滤：普通管理员只看自己的文章，其余全量。 */
 function authorScopeFilter(context: OwnerContext) {
-  return isFullAccessOwner(context) ? undefined : context.session!.user.id;
+  return isFullAccessOwner(context)
+    ? undefined
+    : (context.session?.user.id ?? "");
 }
 
 /**
@@ -191,14 +193,9 @@ export async function findPostBySlug(
       return currentGate ? buildGatedShell(currentGate) : null;
     }
 
-    let contentJson = post.publicContentJson ?? post.contentJson;
+    // A missing/empty public snapshot is not permission to expose later edits.
+    let contentJson = post.publicContentJson;
     let needsUpdate = false;
-
-    // Backward-compatible fallback for posts that haven't been reprocessed yet.
-    if (!post.publicContentJson && contentJson) {
-      contentJson = await highlightCodeBlocks(contentJson);
-      needsUpdate = true;
-    }
 
     // 懒加载重新渲染：当渲染管线变更（POST_RENDER_VERSION 递增）时，
     // 重新对 contentJson 应用 Shiki 高亮并更新 D1 缓存。
@@ -218,6 +215,7 @@ export async function findPostBySlug(
           post.id,
           contentJson,
           POST_RENDER_VERSION,
+          { generation: post.publicationGeneration },
         ).then(() => undefined),
       );
     }
@@ -243,13 +241,20 @@ export async function findPostBySlug(
     const post = await EdgeCacheService.getVersionedJson(
       context,
       "posts:detail",
-      (version) => POSTS_CACHE_KEYS.detail(version, data.slug),
+      (version) =>
+        POSTS_CACHE_KEYS.detail(
+          `${version}:g${gateMeta.publicationGeneration}`,
+          data.slug,
+        ),
       PostWithTocSchema,
       fetchContent,
       { ttl: "7d" },
     );
     return post && !post.gate
-      ? { ...post, contentJson: await rewritePostMediaUrls(context, post.contentJson) }
+      ? {
+          ...post,
+          contentJson: await rewritePostMediaUrls(context, post.contentJson),
+        }
       : post;
   }
 
@@ -258,7 +263,10 @@ export async function findPostBySlug(
   if (await canReadPost(context.env, gateMeta, viewer)) {
     const post = await fetchContent();
     return post && !post.gate
-      ? { ...post, contentJson: await rewritePostMediaUrls(context, post.contentJson) }
+      ? {
+          ...post,
+          contentJson: await rewritePostMediaUrls(context, post.contentJson),
+        }
       : post;
   }
   return buildGatedShell(gateMeta);
@@ -282,6 +290,7 @@ function buildGatedShell(
     passwordChannel: isPrivate ? null : gateMeta.passwordChannel,
     passwordHint: isPrivate ? null : gateMeta.passwordHint,
     publishedAt: gateMeta.publishedAt,
+    publicationGeneration: gateMeta.publicationGeneration,
     pinnedAt: gateMeta.pinnedAt,
     createdAt: gateMeta.createdAt,
     updatedAt: gateMeta.updatedAt,
@@ -411,9 +420,11 @@ export async function findAdjacentPosts(
 export async function generateSummaryByPostId({
   context,
   postId,
+  generation,
 }: {
   context: DbContext & { executionCtx: ExecutionContext };
   postId: number;
+  generation?: number;
 }) {
   const post = await PostRepo.findPostById(context.db, postId);
 
@@ -424,16 +435,30 @@ export async function generateSummaryByPostId({
   // 如果已经存在摘要，则直接返回
   if (post.summary && post.summary.trim().length > 0) return ok(post);
 
-  const plainText = convertToPlainText(post.contentJson);
+  if (
+    generation !== undefined &&
+    (post.status !== "published" || post.publicationGeneration !== generation)
+  ) {
+    return err({ reason: "POST_STATE_CHANGED" });
+  }
+  const sourceContent = post.contentJson;
+  const plainText = convertToPlainText(
+    generation !== undefined ? post.publicContentJson : post.contentJson,
+  );
   if (plainText.length < 100) {
     return ok(post);
   }
 
   const { summary } = await AiService.summarizeText(context, plainText);
 
-  const updatedPost = await PostRepo.updatePost(context.db, post.id, {
+  const updatedPost = await PostRepo.updatePublicationSummary(
+    context.db,
+    post.id,
+    generation ?? post.publicationGeneration,
+    post.summary,
     summary,
-  });
+    sourceContent,
+  );
 
   if (!updatedPost) {
     return err({ reason: "POST_NOT_FOUND" });
@@ -482,6 +507,7 @@ export async function generateSlug(
 }
 
 export async function createEmptyPost(context: OwnerContext) {
+  isFullAccessOwner(context);
   const { slug } = await generateSlug(context, { title: "" });
 
   const post = await PostRepo.insertPost(context.db, {
@@ -491,7 +517,7 @@ export async function createEmptyPost(context: OwnerContext) {
     status: "draft",
     readTimeInMinutes: 1,
     contentJson: null,
-    // 归属作者：Web 管理为当前登录用户；无会话（MCP）置空。
+    // 归属作者：Web 管理为当前登录用户；无会话的可信内部调用置空。
     authorId: context.session?.user.id ?? null,
   });
 
@@ -501,7 +527,7 @@ export async function createEmptyPost(context: OwnerContext) {
 }
 
 export async function getPosts(context: OwnerContext, data: GetPostsInput) {
-  // 普通管理员只能看到自己创建的文章；超级管理员（或无会话的 MCP）可看到全部。
+  // 普通管理员只能看到自己创建的文章；超级管理员（或无会话的 可信内部调用）可看到全部。
   const authorId = authorScopeFilter(context);
   return await PostRepo.getPosts(context.db, {
     offset: data.offset ?? 0,
@@ -554,7 +580,7 @@ export async function findPostById(
   const post = await PostRepo.findPostById(context.db, data.id);
   if (!post) return null;
 
-  // 普通管理员只能读取/编辑自己创建的文章；超级管理员（或无会话的 MCP）可读取全部。
+  // 普通管理员只能读取/编辑自己创建的文章；超级管理员（或无会话的 可信内部调用）可读取全部。
   if (!isPostOwner(context, post.authorId)) {
     return null;
   }
@@ -617,7 +643,7 @@ export async function updatePost(
   }
 
   const actorIsSuper = isFullAccessOwner(context);
-  // 普通管理员只能更新自己创建的文章；超级管理员（或无会话的 MCP）可更新全部。
+  // 普通管理员只能更新自己创建的文章；超级管理员（或无会话的 可信内部调用）可更新全部。
   if (!actorIsSuper && existingPost.authorId !== context.session!.user.id) {
     return err({ reason: "PERMISSION_DENIED" });
   }
@@ -694,7 +720,10 @@ export async function updatePost(
   const updatedPost = Object.values(persisted).some(
     (value) => value !== undefined,
   )
-    ? await PostRepo.updatePost(context.db, data.id, persisted)
+    ? await PostRepo.updatePost(context.db, data.id, persisted, {
+        authorId: existingPost.authorId,
+        generation: existingPost.publicationGeneration,
+      })
     : existingPost;
   if (!updatedPost) {
     return err({ reason: "POST_NOT_FOUND" });
@@ -739,14 +768,13 @@ export async function updatePost(
     if (
       updatedPost.visibility !== "public" ||
       updatedPost.status !== "published" ||
-      !updatedPost.publishedAt ||
-      updatedPost.publishedAt > new Date()
+      !isPublishDateDue(updatedPost.publishedAt)
     ) {
       tasks.push(
         SearchService.deleteIndex(
           context,
           { id: updatedPost.id },
-          { immediate: true },
+          { immediate: true, generation: updatedPost.publicationGeneration },
         ),
       );
     } else if (accessChanged || publicationChanged) {
@@ -758,11 +786,10 @@ export async function updatePost(
             slug: updatedPost.slug,
             title: updatedPost.title,
             summary: updatedPost.summary,
-            contentJson:
-              updatedPost.publicContentJson ?? updatedPost.contentJson,
+            contentJson: updatedPost.publicContentJson ?? null,
             tags: existingPost.tags.map((tag) => tag.name),
           },
-          { immediate: true },
+          { immediate: true, generation: updatedPost.publicationGeneration },
         ),
       );
     }
@@ -826,31 +853,51 @@ export async function batchUpdatePostsStatus(
     return ok({ updated: 0, skipped: data.ids.length });
   }
 
-  const affected = existing.filter((post) => post.status !== data.status);
-  const skipped = data.ids.length - affected.length;
-
+  let affected = existing.filter((post) => post.status !== data.status);
   if (affected.length > 0) {
-    await PostRepo.batchUpdatePostsStatus(
+    const committed = await PostRepo.batchUpdatePostsStatus(
       context.db,
       affected.map((post) => post.id),
       data.status,
+      actorIsFullAccess ? undefined : context.session!.user.id,
     );
+    const committedIds = new Set(committed.map((post) => post.id));
+    affected = affected.filter((post) => committedIds.has(post.id));
   }
+  const skipped = data.ids.length - affected.length;
 
   const isPublished = data.status === "published";
 
   // Trigger content snapshot / search index / cache invalidation per post
   for (const post of affected) {
+    const latest = await PostRepo.findPostById(context.db, post.id);
+    if (!latest || latest.status !== data.status) continue;
     let publishedAtISO: string | undefined;
     if (isPublished) {
       await context.db
         .update(PostCategoriesTable)
         .set({ publicCategoryId: sql`${PostCategoriesTable.categoryId}` })
         .where(eq(PostCategoriesTable.postId, post.id));
-      const latest = await PostRepo.findPostById(context.db, post.id);
-      publishedAtISO = (latest?.publishedAt ?? new Date()).toISOString();
+      publishedAtISO = (latest.publishedAt ?? new Date()).toISOString();
+      await syncPostMedia(context.db, post.id, latest.contentJson);
     }
 
+    if (
+      isPublished &&
+      latest.publishedAt &&
+      !isPublishDateDue(latest.publishedAt)
+    ) {
+      await context.env.SCHEDULED_PUBLISH_WORKFLOW.createBatch([
+        {
+          id: `post-${post.id}-scheduled-${latest.publicationGeneration}`,
+          params: {
+            postId: post.id,
+            publishedAt: latest.publishedAt.toISOString(),
+            generation: latest.publicationGeneration,
+          },
+        },
+      ]);
+    }
     context.executionCtx.waitUntil(
       (async () => {
         try {
@@ -859,7 +906,8 @@ export async function batchUpdatePostsStatus(
               postId: post.id,
               isPublished,
               publishedAt: publishedAtISO,
-              isFuturePost: false,
+              isFuturePost: !isPublishDateDue(latest.publishedAt),
+              generation: latest.publicationGeneration,
             },
           });
         } catch (error) {
@@ -908,12 +956,18 @@ export async function deletePost(
     return err({ reason: "POST_NOT_FOUND" });
   }
 
-  // 普通管理员只能删除自己创建的文章；超级管理员（或无会话的 MCP）可删除全部。
+  // 普通管理员只能删除自己创建的文章；超级管理员（或无会话的 可信内部调用）可删除全部。
   if (!isPostOwner(context, post.authorId)) {
     return err({ reason: "PERMISSION_DENIED" });
   }
 
-  await PostRepo.deletePost(context.db, data.id);
+  if (
+    !(await PostRepo.deletePost(context.db, data.id, {
+      authorId: post.authorId,
+      generation: post.publicationGeneration,
+    }))
+  )
+    return err({ reason: "POST_STATE_CHANGED" });
 
   // Only clear cache/index for published posts
   if (post.status === "published") {
@@ -957,92 +1011,69 @@ export async function generateArticle(
 }
 
 export async function startPostProcessWorkflow(
-  context: DbContext,
+  context: OwnerContext,
   data: StartPostProcessInput,
 ) {
-  let publishedAtISO: string | undefined;
-
-  if (data.status === "published") {
-    const post = await PostRepo.findPostById(context.db, data.id);
-    if (post) {
-      await context.db
-        .update(PostCategoriesTable)
-        .set({ publicCategoryId: sql`${PostCategoriesTable.categoryId}` })
-        .where(eq(PostCategoriesTable.postId, data.id));
-      const snapshotHash = await calculatePostHash({
-        title: post.title,
-        contentJson: post.contentJson,
-        summary: post.summary,
-        tagIds: post.tags.map((tag) => tag.id),
-        categoryId: post.categoryId,
-        slug: post.slug,
-        publishedAt: post.publishedAt,
-        pinnedAt: post.pinnedAt,
-        readTimeInMinutes: post.readTimeInMinutes,
-      });
-
-      await PostRevisionRepo.insertPostRevision(context.db, {
-        postId: post.id,
-        reason: "publish",
-        snapshotHash,
-        snapshotJson: {
-          title: post.title,
-          summary: post.summary,
-          slug: post.slug,
-          status: post.status,
-          publishedAt: post.publishedAt ? post.publishedAt.toISOString() : null,
-          readTimeInMinutes: post.readTimeInMinutes,
-          contentJson: post.contentJson,
-          ...(post.categoryId != null ? { categoryId: post.categoryId } : {}),
-          tagIds: [...new Set(post.tags.map((tag) => tag.id))].sort(
-            (a, b) => a - b,
-          ),
-        },
-      });
-
-      logPostAutoSnapshot(context.env, "publish_revision_created", {
-        postId: post.id,
-        reason: "publish",
-        snapshotHash,
-      });
-    }
+  const post = await PostRepo.findPostById(context.db, data.id);
+  if (!post) return err({ reason: "POST_NOT_FOUND" });
+  if (!isPostOwner(context, post.authorId)) {
+    return err({ reason: "PERMISSION_DENIED" });
   }
-
-  // Check if we need to auto-set the published date
-  if (data.status === "published") {
-    const post = await PostRepo.findPostById(context.db, data.id);
-    if (post && !post.publishedAt) {
-      const now = new Date();
-      await PostRepo.updatePost(context.db, post.id, {
-        publishedAt: now,
-      });
-      publishedAtISO = now.toISOString();
-    } else if (post?.publishedAt) {
-      publishedAtISO = post.publishedAt.toISOString();
-    }
-  }
-
+  // Reject an action that arrived after a different status transition. The
+  // publication CAS below also guards changes between this read and commit.
+  if (post.status !== data.status) return err({ reason: "POST_STATE_CHANGED" });
+  const committed = await PostRepo.beginPublication(context.db, post);
+  if (!committed) return err({ reason: "POST_STATE_CHANGED" });
+  const generation = committed.publicationGeneration;
+  const publishedAtISO = committed.publishedAt?.toISOString();
   const isFuture =
-    !!publishedAtISO && isFuturePublishDate(publishedAtISO, data.clientToday);
+    committed.status === "published" &&
+    !isPublishDateDue(committed.publishedAt);
 
-  // 同步快速失效：发布/下架动作立即轮换公开缓存，让访客在
-  // 异步 Workflow（AI 摘要、搜索索引等重活）完成前就能看到最新状态。
-  // 定时发布的文章尚未对公众可见，交给 ScheduledPublishWorkflow 处理。
+  if (committed.status === "published") {
+    await context.db
+      .update(PostCategoriesTable)
+      .set({ publicCategoryId: sql`${PostCategoriesTable.categoryId}` })
+      .where(eq(PostCategoriesTable.postId, data.id));
+    const snapshotHash = await calculatePostHash({
+      ...post,
+      publishedAt: committed.publishedAt,
+      tagIds: post.tags.map((tag) => tag.id),
+    });
+    await PostRevisionRepo.insertPostRevision(context.db, {
+      postId: post.id,
+      reason: "publish",
+      snapshotHash,
+      snapshotJson: {
+        title: post.title,
+        summary: post.summary,
+        slug: post.slug,
+        status: post.status,
+        publishedAt: publishedAtISO ?? null,
+        readTimeInMinutes: post.readTimeInMinutes,
+        contentJson: post.contentJson,
+        ...(post.categoryId != null ? { categoryId: post.categoryId } : {}),
+        tagIds: [...new Set(post.tags.map((tag) => tag.id))].sort(
+          (a, b) => a - b,
+        ),
+      },
+    });
+    logPostAutoSnapshot(context.env, "publish_revision_created", {
+      postId: post.id,
+      reason: "publish",
+      snapshotHash,
+    });
+    await syncPostMedia(context.db, post.id, post.contentJson);
+  }
+
+  // The public body is committed above. Every later workflow write rotates its
+  // own cache generation too, so an intermediate cached response cannot live
+  // for the detail cache's full TTL after highlighting/summary completes.
   if (!isFuture) {
     try {
-      const post = await PostRepo.findPostById(context.db, data.id);
-      if (post) {
-        await fastInvalidatePublicCaches(context.env, [post.slug]);
-      }
+      await fastInvalidatePublicCaches(context.env, [post.slug]);
     } catch (error) {
-      // 快速失效失败不阻断发布流程；Workflow 内的 invalidate 步骤会兜底
-      console.error(
-        JSON.stringify({
-          message: "fast invalidate public caches failed on publish action",
-          postId: data.id,
-          error: String(error),
-        }),
-      );
+      console.error("Public cache invalidation failed", post.id, error);
     }
   }
 
@@ -1052,26 +1083,27 @@ export async function startPostProcessWorkflow(
       isPublished: data.status === "published",
       publishedAt: publishedAtISO,
       isFuturePost: isFuture,
+      generation,
     },
   });
 
-  // Defensively terminate any existing scheduled publish workflow for this post
-  const scheduledId = `post-${data.id}-scheduled`;
+  // Old fixed IDs are terminated for compatibility. New schedules use a unique
+  // generation ID; a completed/terminated instance ID cannot safely be reused.
   try {
-    const oldInstance =
-      await context.env.SCHEDULED_PUBLISH_WORKFLOW.get(scheduledId);
+    const oldInstance = await context.env.SCHEDULED_PUBLISH_WORKFLOW.get(
+      `post-${data.id}-scheduled`,
+    );
     await oldInstance.terminate();
   } catch {
-    // Instance doesn't exist or already completed, ignore
+    /* No legacy scheduled instance. */
   }
-
-  // If this is a future post, create a new scheduled publish workflow
-  if (data.status === "published" && isFuture) {
+  if (data.status === "published" && isFuture && publishedAtISO) {
     await context.env.SCHEDULED_PUBLISH_WORKFLOW.createBatch([
       {
-        id: scheduledId,
-        params: { postId: data.id, publishedAt: publishedAtISO! },
+        id: `post-${data.id}-scheduled-${generation}`,
+        params: { postId: data.id, publishedAt: publishedAtISO, generation },
       },
     ]);
   }
+  return ok({ id: data.id, generation, publishedAt: publishedAtISO ?? null });
 }

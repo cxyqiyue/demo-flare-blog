@@ -572,16 +572,16 @@ describe("MediaService", () => {
         keys: ["photos/"],
       });
       expect(result.data).toEqual({
-        deletedFolders: 1,
+        deletedFolders: 0,
         deletedFiles: 1,
         skippedFiles: 1,
+        deletedFileKeys: ["photos/a.png"],
+        deletedFolderKeys: [],
       });
 
       await waitForBackgroundTasks(adminContext.executionCtx);
-      expect(Storage.deleteKeys).toHaveBeenCalledWith(adminContext.env, [
-        "photos/a.png",
-        "photos/",
-      ]);
+      expect(Storage.deleteFromR2).toHaveBeenCalledWith(adminContext.env, "photos/a.png");
+      expect(Storage.deleteFromR2).not.toHaveBeenCalledWith(adminContext.env, "photos/b.png");
 
       // Linked file stays, unlinked file removed
       const list = await MediaService.getMediaList(adminContext, {});

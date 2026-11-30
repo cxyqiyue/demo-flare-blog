@@ -9,8 +9,24 @@ export async function syncPostMedia(
   postId: number,
   contentJson: JSONContent | null,
 ) {
-  // 1. 获取文章中使用的图片 key
-  const usedKeys = extractAllImageKeys(contentJson);
+  // The supplied body may belong to an older background save. Always protect
+  // the current editable body as well as the independently published snapshot.
+  const [post] = await db
+    .select({
+      contentJson: PostsTable.contentJson,
+      publicContentJson: PostsTable.publicContentJson,
+    })
+    .from(PostsTable)
+    .where(eq(PostsTable.id, postId))
+    .limit(1);
+  if (!post) return;
+  const usedKeys = [
+    ...new Set([
+      ...extractAllImageKeys(contentJson),
+      ...extractAllImageKeys(post.contentJson),
+      ...extractAllImageKeys(post.publicContentJson),
+    ]),
+  ];
 
   // 2. 准备sql语句
   const batchQueries: Array<BatchItem<"sqlite">> = [];

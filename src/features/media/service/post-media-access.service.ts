@@ -1,10 +1,13 @@
 import { asc, gt } from "drizzle-orm";
+import { isPrivateTaskStorageKey } from "@/features/import-export/private-storage";
+import { getLinkedMediaKeys } from "@/features/posts/data/post-media.data";
 import {
   canReadPost,
   createViewerAccess,
   UNAUTHENTICATED_VIEWER,
   type ViewerAccess,
 } from "@/features/posts/services/post-access.service";
+import { isPublishDateDue } from "@/features/posts/utils/date";
 import { MediaTable, type Post, PostsTable } from "@/lib/db/schema";
 import {
   collectManagedMediaReferences,
@@ -110,6 +113,42 @@ export async function getManagedMediaReferences(
   }
 }
 
+/** Both editable and published bodies remain live references until the Post is removed. */
+export async function getCurrentPostMediaKeys(
+  context: DbContext,
+  keys: readonly string[],
+  provider = "r2",
+): Promise<string[]> {
+  if (keys.length === 0) return [];
+  const [posts, references, linkedKeys] = await Promise.all([
+    getCurrentMediaAccessPosts(context.db),
+    getManagedMediaReferences(context.db),
+    getLinkedMediaKeys(context.db, [...keys]),
+  ]);
+  const used = new Set<string>();
+  for (const record of references) {
+    if (!linkedKeys.includes(record.key)) continue;
+    const identity = normalizeMediaIdentity(record.provider, record.key);
+    if (identity) used.add(mediaIdentityKey(identity));
+  }
+  const origins = mediaOwnOrigins(context.env);
+  for (const post of posts) {
+    for (const content of [post.contentJson, post.publicContentJson]) {
+      for (const identity of collectManagedMediaReferences(
+        content,
+        references,
+        origins,
+      ).keys()) {
+        used.add(identity);
+      }
+    }
+  }
+  return keys.filter((key) => {
+    const identity = normalizeMediaIdentity(provider, key);
+    return identity !== null && used.has(mediaIdentityKey(identity));
+  });
+}
+
 export async function evaluatePostMediaAccess(
   env: Env,
   posts: readonly MediaAccessPost[],
@@ -119,6 +158,11 @@ export async function evaluatePostMediaAccess(
   ownOrigins: readonly string[] = [],
   now = new Date(),
 ): Promise<{ allowed: boolean; associated: boolean }> {
+  if (
+    (target.provider === "r2" || target.provider === "r2-native") &&
+    isPrivateTaskStorageKey(target.key)
+  )
+    return { allowed: false, associated: false };
   const identityKey = mediaIdentityKey(target);
   const aliases = references.filter((media) => {
     const identity = normalizeMediaIdentity(media.provider, media.key);
@@ -133,7 +177,7 @@ export async function evaluatePostMediaAccess(
       ownOrigins,
     );
     const published = contentReferencesMedia(
-      post.publicContentJson ?? post.contentJson,
+      post.publicContentJson,
       target,
       aliases,
       ownOrigins,
@@ -151,7 +195,7 @@ export async function evaluatePostMediaAccess(
       published &&
       post.status === "published" &&
       post.publishedAt !== null &&
-      post.publishedAt <= now &&
+      isPublishDateDue(post.publishedAt, now) &&
       (await canReadPost(env, post, viewer))
     ) {
       return { allowed: true, associated: true };
@@ -243,6 +287,13 @@ export async function filterReadableMediaItems<
   provider = "r2",
 ): Promise<T[]> {
   const viewer = mediaViewer(context);
+  items = items.filter(
+    (item) =>
+      !(
+        ["r2", "r2-native"].includes(item.provider ?? provider) &&
+        isPrivateTaskStorageKey(item.key)
+      ),
+  );
   if (viewer.isSuperAdmin || items.length === 0) return [...items];
   const [posts, references] = await Promise.all([
     getCurrentMediaAccessPosts(context.db),

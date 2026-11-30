@@ -13,6 +13,18 @@ export function isFuturePublishDate(
   return publishedAtISO.slice(0, 10) > clientToday;
 }
 
+/** Match the date-only publication rule used by public SQL read paths. */
+export function isPublishDateDue(
+  publishedAt: Date | null | undefined,
+  now = new Date(),
+): boolean {
+  return (
+    !!publishedAt &&
+    Number.isFinite(publishedAt.getTime()) &&
+    publishedAt.toISOString().slice(0, 10) <= now.toISOString().slice(0, 10)
+  );
+}
+
 /** Strip time-of-day, returning UTC midnight (00:00) of the same calendar date. */
 export function toUTCMidnight(date: Date): Date {
   return new Date(

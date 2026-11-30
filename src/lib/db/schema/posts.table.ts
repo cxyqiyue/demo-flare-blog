@@ -30,6 +30,10 @@ export const PostsTable = sqliteTable(
     }).$type<JSONContent>(),
     /** publicContentJson 的渲染版本号，用于懒加载重新渲染 */
     publicContentRenderVersion: text("public_content_render_version"),
+    /** Invalidates older publication work on status changes and explicit publication. */
+    publicationGeneration: integer("publication_generation")
+      .notNull()
+      .default(0),
     status: text("status", { enum: POST_STATUSES }).notNull().default("draft"),
     visibility: text("visibility", { enum: POST_VISIBILITIES })
       .notNull()

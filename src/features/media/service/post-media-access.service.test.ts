@@ -53,7 +53,7 @@ const base: MediaAccessPost = {
   status: "published",
   publishedAt: new Date("2020-01-01"),
   contentJson: doc("/images/secret.jpg"),
-  publicContentJson: null,
+  publicContentJson: doc("/images/secret.jpg"),
 };
 function check(posts: MediaAccessPost[], viewer = guest) {
   return evaluatePostMediaAccess(env, posts, [], target, viewer, [env.DOMAIN]);
@@ -150,6 +150,29 @@ describe("Post-linked media current authorization", () => {
     expect((await check([{ ...publicPost, status: "draft" }])).allowed).toBe(
       false,
     );
+  });
+
+  it("does not authorize editable media from a legacy null public snapshot", async () => {
+    const publicPost = {
+      ...base,
+      visibility: "public" as const,
+      publicContentJson: null,
+    };
+    expect(await check([publicPost])).toEqual({
+      allowed: false,
+      associated: true,
+    });
+    const token = await createUnlockCookieValue(env, base.id, "first-hash");
+    const viewer = createViewerAccess(env, null, "blog_post_unlock=" + token);
+    expect(
+      (
+        await check(
+          [{ ...publicPost, visibility: "password", passwordHash: "first-hash" }],
+          viewer,
+        )
+      ).allowed,
+    ).toBe(false);
+    expect((await check([publicPost], owner)).allowed).toBe(true);
   });
 
   it("protects editable-only media while serving the existing published snapshot", async () => {

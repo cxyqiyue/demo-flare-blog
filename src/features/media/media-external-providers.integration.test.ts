@@ -184,7 +184,7 @@ describe("MediaService external channels", () => {
         providerId: "telegram",
         keys: ["telegram/4242"],
       });
-      expect(result).toEqual({ deleted: 1, skipped: 0 });
+      expect(result).toMatchObject({ deleted: 1, skipped: 0 });
 
       expect(TelegramChannelApi.deleteTelegramMessage).toHaveBeenCalledWith(
         expect.objectContaining({ chatId: "-100123" }),
@@ -212,7 +212,7 @@ describe("MediaService external channels", () => {
         providerId: "telegram",
         keys: ["telegram/7777"],
       });
-      expect(result).toEqual({ deleted: 0, skipped: 1 });
+      expect(result).toMatchObject({ deleted: 0, skipped: 1 });
       expect(
         await MediaRepo.getMediaByKey(adminContext.db, "telegram/7777"),
       ).toBeDefined();
@@ -232,7 +232,7 @@ describe("MediaService external channels", () => {
         providerId: "telegram",
         keys: ["telegram/1700000000-abc.png"],
       });
-      expect(result).toEqual({ deleted: 1, skipped: 0 });
+      expect(result).toMatchObject({ deleted: 1, skipped: 0 });
       expect(TelegramChannelApi.deleteTelegramMessage).not.toHaveBeenCalled();
     });
 
@@ -323,7 +323,7 @@ describe("MediaService external channels", () => {
         providerId: "discord",
         keys: ["9002:0"],
       });
-      expect(result).toEqual({ deleted: 1, skipped: 0 });
+      expect(result).toMatchObject({ deleted: 1, skipped: 0 });
       expect(DiscordChannelApi.deleteDiscordMessage).toHaveBeenCalledWith(
         expect.objectContaining({ channelId: "chan-1" }),
         "9002:0",
@@ -526,10 +526,12 @@ describe("MediaService external channels", () => {
           providerId: "huggingface",
         }),
       );
-      expect(result).toEqual({
-        deletedFolders: 1,
+      expect(result).toMatchObject({
+        deletedFolders: 0,
         deletedFiles: 1,
         skippedFiles: 1,
+        deletedFileKeys: ["blog/free.png"],
+        deletedFolderKeys: [],
       });
 
       const deletedPaths = vi.mocked(
@@ -695,7 +697,7 @@ describe("MediaService external channels", () => {
         providerId: "webdav",
         keys: ["tmp/doomed.png"],
       });
-      expect(result).toEqual({ deleted: 1, skipped: 0 });
+      expect(result).toMatchObject({ deleted: 1, skipped: 0 });
       expect(WebDavChannelApi.deleteWebDavPaths).toHaveBeenCalledWith(
         expect.anything(),
         ["tmp/doomed.png"],

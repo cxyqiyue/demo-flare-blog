@@ -483,6 +483,7 @@ export async function findPostGateBySlug(db: DB, slug: string) {
       skillId: true,
       authorId: true,
       publicContentRenderVersion: true,
+      publicationGeneration: true,
     },
     with: {
       author: { columns: { name: true } },
@@ -515,9 +516,106 @@ export async function updatePost(
   db: DB,
   id: number,
   data: Partial<Omit<typeof PostsTable.$inferInsert, "id" | "createdAt">>,
+  expected?: { authorId: string | null; generation: number },
 ) {
-  await db.update(PostsTable).set(data).where(eq(PostsTable.id, id));
-  return await findPostById(db, id);
+  const [updated] = await db
+    .update(PostsTable)
+    .set({
+      ...data,
+      ...(data.status !== undefined
+        ? {
+            publicationGeneration: sql`CASE WHEN ${PostsTable.status} <> ${data.status} THEN ${PostsTable.publicationGeneration} + 1 ELSE ${PostsTable.publicationGeneration} END`,
+          }
+        : {}),
+    })
+    .where(
+      and(
+        eq(PostsTable.id, id),
+        expected
+          ? sql`${PostsTable.authorId} IS ${expected.authorId}`
+          : undefined,
+        expected
+          ? eq(PostsTable.publicationGeneration, expected.generation)
+          : undefined,
+      ),
+    )
+    .returning({ id: PostsTable.id });
+  return updated ? await findPostById(db, id) : null;
+}
+
+/** Commit the exact body selected by Publish before rotating public caches. */
+export async function beginPublication(
+  db: DB,
+  post: Pick<
+    typeof PostsTable.$inferSelect,
+    | "id"
+    | "publicationGeneration"
+    | "status"
+    | "contentJson"
+    | "publishedAt"
+    | "authorId"
+    | "title"
+    | "slug"
+    | "summary"
+    | "visibility"
+    | "readTimeInMinutes"
+  >,
+) {
+  const [committed] = await db
+    .update(PostsTable)
+    .set({
+      publicationGeneration: sql`${PostsTable.publicationGeneration} + 1`,
+      ...(post.status === "published"
+        ? {
+            publicContentJson: post.contentJson,
+            publicContentRenderVersion: null,
+            publishedAt: post.publishedAt ?? new Date(),
+          }
+        : {}),
+      updatedAt: sql`${PostsTable.updatedAt}`,
+    })
+    .where(
+      and(
+        eq(PostsTable.id, post.id),
+        eq(PostsTable.status, post.status),
+        eq(PostsTable.publicationGeneration, post.publicationGeneration),
+        sql`${PostsTable.contentJson} IS ${post.contentJson == null ? null : JSON.stringify(post.contentJson)}`,
+        sql`${PostsTable.authorId} IS ${post.authorId}`,
+        sql`${PostsTable.publishedAt} IS ${post.publishedAt == null ? null : Math.floor(post.publishedAt.getTime() / 1000)}`,
+        eq(PostsTable.title, post.title),
+        eq(PostsTable.slug, post.slug),
+        sql`${PostsTable.summary} IS ${post.summary}`,
+        eq(PostsTable.visibility, post.visibility),
+        eq(PostsTable.readTimeInMinutes, post.readTimeInMinutes),
+      ),
+    )
+    .returning();
+  return committed ?? null;
+}
+
+/** AI completion must not overwrite a later edit, manual summary, or publish. */
+export async function updatePublicationSummary(
+  db: DB,
+  id: number,
+  generation: number,
+  previousSummary: string | null,
+  summary: string,
+  sourceContent: typeof PostsTable.$inferInsert.contentJson,
+) {
+  const [updated] = await db
+    .update(PostsTable)
+    .set({ summary, updatedAt: sql`${PostsTable.updatedAt}` })
+    .where(
+      and(
+        eq(PostsTable.id, id),
+        eq(PostsTable.status, "published"),
+        eq(PostsTable.publicationGeneration, generation),
+        sql`${PostsTable.summary} IS ${previousSummary}`,
+        sql`${PostsTable.contentJson} IS ${sourceContent == null ? null : JSON.stringify(sourceContent)}`,
+      ),
+    )
+    .returning({ id: PostsTable.id });
+  return updated ? await findPostById(db, id) : null;
 }
 
 /**
@@ -531,30 +629,42 @@ export async function batchUpdatePostsStatus(
   db: DB,
   ids: Array<number>,
   status: PostStatus,
+  authorId?: string,
 ) {
-  if (ids.length === 0) return;
+  if (ids.length === 0) return [];
+  const target = and(
+    inArray(PostsTable.id, ids),
+    ne(PostsTable.status, status),
+    authorId !== undefined ? eq(PostsTable.authorId, authorId) : undefined,
+  );
 
   if (status === "published") {
     // publishedAt is stored as a unix-timestamp integer (seconds); the D1
     // driver rejects Date objects inside raw SQL templates, so bind seconds.
     const now = Math.floor(Date.now() / 1000);
-    await db
+    return await db
       .update(PostsTable)
       .set({
         status,
+        publicContentJson: sql`${PostsTable.contentJson}`,
+        publicContentRenderVersion: null,
+        publicationGeneration: sql`${PostsTable.publicationGeneration} + 1`,
         publishedAt: sql`COALESCE(${PostsTable.publishedAt}, ${now})`,
         updatedAt: sql`${PostsTable.updatedAt}`,
       })
-      .where(inArray(PostsTable.id, ids));
+      .where(target)
+      .returning({ id: PostsTable.id });
   } else {
-    await db
+    return await db
       .update(PostsTable)
       .set({
         status,
+        publicationGeneration: sql`${PostsTable.publicationGeneration} + 1`,
         publishedAt: sql`${PostsTable.publishedAt}`,
         updatedAt: sql`${PostsTable.updatedAt}`,
       })
-      .where(inArray(PostsTable.id, ids));
+      .where(target)
+      .returning({ id: PostsTable.id });
   }
 }
 
@@ -572,8 +682,9 @@ export async function updatePublicContentSnapshot(
   id: number,
   publicContentJson: typeof PostsTable.$inferInsert.publicContentJson,
   renderVersion?: string,
+  expected?: { generation: number },
 ) {
-  await db
+  const [updated] = await db
     .update(PostsTable)
     .set({
       publicContentJson,
@@ -583,12 +694,39 @@ export async function updatePublicContentSnapshot(
       // Snapshot rebuilds should not affect editorial ordering/history.
       updatedAt: sql`${PostsTable.updatedAt}`,
     })
-    .where(eq(PostsTable.id, id));
-  return await findPostById(db, id);
+    .where(
+      and(
+        eq(PostsTable.id, id),
+        expected
+          ? eq(PostsTable.publicationGeneration, expected.generation)
+          : undefined,
+        expected ? eq(PostsTable.status, "published") : undefined,
+      ),
+    )
+    .returning({ id: PostsTable.id });
+  return updated ? await findPostById(db, id) : null;
 }
 
-export async function deletePost(db: DB, id: number) {
-  await db.delete(PostsTable).where(eq(PostsTable.id, id));
+export async function deletePost(
+  db: DB,
+  id: number,
+  expected?: { authorId: string | null; generation: number },
+) {
+  const [deleted] = await db
+    .delete(PostsTable)
+    .where(
+      and(
+        eq(PostsTable.id, id),
+        expected
+          ? sql`${PostsTable.authorId} IS ${expected.authorId}`
+          : undefined,
+        expected
+          ? eq(PostsTable.publicationGeneration, expected.generation)
+          : undefined,
+      ),
+    )
+    .returning({ id: PostsTable.id });
+  return deleted !== undefined;
 }
 
 /**
@@ -705,6 +843,7 @@ export async function getPublicPostsByIds(db: DB, ids: Array<number>) {
       createdAt: PostsTable.createdAt,
       updatedAt: PostsTable.updatedAt,
       publicContentRenderVersion: PostsTable.publicContentRenderVersion,
+      publicationGeneration: PostsTable.publicationGeneration,
     })
     .from(PostsTable)
     .leftJoin(user, eq(PostsTable.authorId, user.id))
@@ -731,6 +870,7 @@ const POST_LIST_COLUMNS = {
   createdAt: PostsTable.createdAt,
   updatedAt: PostsTable.updatedAt,
   publicContentRenderVersion: PostsTable.publicContentRenderVersion,
+  publicationGeneration: PostsTable.publicationGeneration,
 } as const;
 
 async function addPublicCoverImages(
@@ -748,10 +888,7 @@ async function addPublicCoverImages(
   const rows = await db
     .select({
       id: PostsTable.id,
-      content:
-        sql`coalesce(${PostsTable.publicContentJson}, ${PostsTable.contentJson})`.mapWith(
-          PostsTable.contentJson,
-        ),
+      content: PostsTable.publicContentJson,
     })
     .from(PostsTable)
     .where(

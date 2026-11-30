@@ -1,5 +1,5 @@
 import { getByID, insert, search as oramaSearch, remove } from "@orama/orama";
-import { and, eq, inArray, lte } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { convertToPlainText } from "@/features/posts/utils/content";
 import { createMyDb } from "@/features/search/model/schema";
 import {
@@ -39,64 +39,93 @@ export async function search(context: DbContext, data: SearchQueryInput) {
   if (postIds.length === 0) return [];
 
   const publicPosts = await context.db
-    .select({ id: PostsTable.id })
+    .select({
+      id: PostsTable.id,
+      generation: PostsTable.publicationGeneration,
+      contentJson: PostsTable.publicContentJson,
+      title: PostsTable.title,
+      summary: PostsTable.summary,
+      slug: PostsTable.slug,
+    })
     .from(PostsTable)
     .where(
       and(
         inArray(PostsTable.id, postIds),
         eq(PostsTable.status, "published"),
         eq(PostsTable.visibility, "public"),
-        lte(PostsTable.publishedAt, new Date()),
+        sql`date(${PostsTable.publishedAt}, 'unixepoch') <= date('now')`,
       ),
     );
-  const publicPostIds = new Set(publicPosts.map((post) => String(post.id)));
+  const publicPostRows = new Map(
+    publicPosts.map((post) => [String(post.id), post]),
+  );
 
-  return result.hits.filter((hit) => publicPostIds.has(hit.document.id)).map((hit) => {
-    const { document, score } = hit;
-    const titleHighlight = buildSnippet({
-      text: document.title,
-      terms: getMatchedTerms(hit, "title"),
-      fallbackTerm: data.q,
-    });
-    const summaryHighlight = buildSnippet({
-      text: document.summary,
-      terms: getMatchedTerms(hit, "summary"),
-      fallbackTerm: data.q,
-    });
-    const contentHighlight = buildSnippet({
-      text: document.content,
-      terms: getMatchedTerms(hit, "content"),
-      fallbackTerm: data.q,
-    });
+  return result.hits
+    .filter((hit) => {
+      const row = publicPostRows.get(hit.document.id);
+      // Pre-generation indexes may have been built from editable draft text.
+      // They must be rebuilt from public snapshots before any hit is trusted.
+      return row && row.generation === hit.document.generation;
+    })
+    .map((hit) => {
+      const row = publicPostRows.get(hit.document.id)!;
+      const document = {
+        ...hit.document,
+        title: row.title,
+        summary: row.summary ?? "",
+        slug: row.slug,
+        content: convertToPlainText(row.contentJson),
+      };
+      const { score } = hit;
+      const titleHighlight = buildSnippet({
+        text: document.title,
+        terms: getMatchedTerms(hit, "title"),
+        fallbackTerm: data.q,
+      });
+      const summaryHighlight = buildSnippet({
+        text: document.summary,
+        terms: getMatchedTerms(hit, "summary"),
+        fallbackTerm: data.q,
+      });
+      const contentHighlight = buildSnippet({
+        text: document.content,
+        terms: getMatchedTerms(hit, "content"),
+        fallbackTerm: data.q,
+      });
 
-    return {
-      post: {
-        id: document.id,
-        slug: document.slug,
-        title: document.title,
-        summary: document.summary,
-        tags: document.tags,
-      },
-      score,
-      matches: {
-        title: titleHighlight,
-        summary: summaryHighlight,
-        contentSnippet: contentHighlight,
-      },
-    };
-  });
+      return {
+        post: {
+          id: document.id,
+          slug: document.slug,
+          title: document.title,
+          summary: document.summary,
+          tags: document.tags,
+        },
+        score,
+        matches: {
+          title: titleHighlight,
+          summary: summaryHighlight,
+          contentSnippet: contentHighlight,
+        },
+      };
+    });
 }
 
 export async function upsert(
   context: { env: Env },
   data: UpsertSearchDocInput,
-  options?: { immediate?: boolean },
+  options?: { immediate?: boolean; generation?: number },
 ) {
   const db = await getOramaDb(context.env);
 
-  if (getByID(db, data.id.toString())) {
-    await remove(db, data.id.toString());
-  }
+  const indexed = getByID(db, data.id.toString());
+  if (
+    options?.generation !== undefined &&
+    indexed &&
+    (indexed.generation ?? 0) > options.generation
+  )
+    return { id: data.id };
+  if (indexed) await remove(db, data.id.toString());
 
   const plain = convertToPlainText(data.contentJson ?? null);
   const content =
@@ -108,6 +137,7 @@ export async function upsert(
 
   await insert(db, {
     id: data.id.toString(),
+    generation: options?.generation ?? 0,
     slug: data.slug,
     title: data.title,
     summary,
@@ -129,12 +159,17 @@ export async function upsert(
 export async function deleteIndex(
   context: { env: Env },
   data: DeleteSearchDocInput,
-  options?: { immediate?: boolean },
+  options?: { immediate?: boolean; generation?: number },
 ) {
   const db = await getOramaDb(context.env);
-  if (getByID(db, data.id.toString())) {
-    await remove(db, data.id.toString());
-  }
+  const indexed = getByID(db, data.id.toString());
+  if (
+    options?.generation !== undefined &&
+    indexed &&
+    (indexed.generation ?? 0) > options.generation
+  )
+    return { id: data.id };
+  if (indexed) await remove(db, data.id.toString());
 
   if (options?.immediate) {
     await persistOramaDb(context.env, db);
@@ -156,7 +191,7 @@ export async function rebuildIndex(context: DbContext) {
     where: and(
       eq(PostsTable.status, "published"),
       eq(PostsTable.visibility, "public"),
-      lte(PostsTable.publishedAt, new Date()),
+      sql`date(${PostsTable.publishedAt}, 'unixepoch') <= date('now')`,
     ),
     with: {
       postTags: {
@@ -169,7 +204,7 @@ export async function rebuildIndex(context: DbContext) {
 
   for (const post of posts) {
     if (!post.title || !post.slug) continue;
-    const plain = convertToPlainText(post.contentJson);
+    const plain = convertToPlainText(post.publicContentJson);
     const content =
       plain.length > CONTENT_SLICE ? plain.slice(0, CONTENT_SLICE) : plain;
     const summary =
@@ -181,6 +216,7 @@ export async function rebuildIndex(context: DbContext) {
 
     await insert(searchDb, {
       id: post.id.toString(),
+      generation: post.publicationGeneration,
       title: post.title,
       slug: post.slug,
       tags,
