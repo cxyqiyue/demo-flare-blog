@@ -5,6 +5,7 @@ import {
 } from "@tanstack/react-start/server";
 import { isAdmin, isSuperAdmin } from "@/lib/auth/access";
 import { getAuth } from "@/lib/auth/auth.server";
+import { getActiveSession } from "@/lib/auth/session";
 import { getDb } from "@/lib/db";
 import type { RateLimitOptions } from "@/lib/do/rate-limiter";
 import {
@@ -59,9 +60,7 @@ export const sessionMiddleware = createMiddleware({ type: "function" })
       db: context.db,
       env: context.env,
     });
-    const session = await auth.api.getSession({
-      headers: getRequestHeaders(),
-    });
+    const session = await getActiveSession(auth, getRequestHeaders());
 
     return next({
       context: {

@@ -1210,6 +1210,55 @@ describe("Comments Integration", () => {
       postId = post.id;
     });
 
+    it.each([
+      "deleted",
+      "blocked",
+      "pending",
+      "published",
+    ] as const)("does not resurrect or notify after a later %s decision", async (status) => {
+      userContext.env.ENVIRONMENT = "prod";
+      const root = unwrap(
+        await CommentService.createComment(userContext, {
+          postId,
+          content: createCommentContent("root"),
+        }),
+      );
+      const reply = unwrap(
+        await CommentService.createComment(userContext, {
+          postId,
+          rootId: root.id,
+          content: createCommentContent("reply"),
+        }),
+      );
+      const notify = vi
+        .spyOn(WorkflowHelpers, "sendReplyNotification")
+        .mockResolvedValue();
+      vi.mocked(userContext.env.QUEUE.send).mockClear();
+      vi.spyOn(AiService, "moderateComment").mockImplementationOnce(
+        async () => {
+          await userContext.db
+            .update(CommentsTable)
+            .set({ status })
+            .where(eq(CommentsTable.id, reply.id));
+          return { verdict: "approve", reason: "stale approval" };
+        },
+      );
+      await CommentModerationWorkflow.prototype.run.call(
+        { env: userContext.env },
+        { payload: { commentId: reply.id } } as WorkflowEvent<{
+          commentId: number;
+        }>,
+        step,
+      );
+      const current = await userContext.db.query.CommentsTable.findFirst({
+        where: eq(CommentsTable.id, reply.id),
+      });
+      expect(current?.status).toBe(status);
+      expect(current?.aiReason).not.toBe("stale approval");
+      expect(notify).not.toHaveBeenCalled();
+      expect(userContext.env.QUEUE.send).not.toHaveBeenCalled();
+    });
+
     it("passes post and reply context to AI moderation", async () => {
       userContext.env.ENVIRONMENT = "prod";
 

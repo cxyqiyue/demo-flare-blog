@@ -1,5 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
-import { adminMiddleware, superAdminMiddleware } from "@/lib/middlewares";
+import { authMiddleware, superAdminMiddleware } from "@/lib/middlewares";
 import {
   DeleteOAuthConnectionInputSchema,
   RenameOAuthClientInputSchema,
@@ -7,7 +7,7 @@ import {
 import * as OAuthClientService from "../service/oauth-client.service";
 
 export const getOAuthConnectionsFn = createServerFn()
-  .middleware([adminMiddleware])
+  .middleware([authMiddleware])
   .handler(({ context }) => OAuthClientService.listOAuthConnections(context));
 
 export const renameOAuthClientFn = createServerFn({
@@ -22,7 +22,7 @@ export const renameOAuthClientFn = createServerFn({
 export const deleteOAuthConnectionFn = createServerFn({
   method: "POST",
 })
-  .middleware([superAdminMiddleware])
+  .middleware([authMiddleware])
   .inputValidator(DeleteOAuthConnectionInputSchema)
   .handler(({ context, data }) =>
     OAuthClientService.deleteOAuthConnection(context, data.consentId),

@@ -200,7 +200,7 @@ export async function getRepliesByRootId(
       }
 
       const replyToComment = await findCommentById(db, reply.replyToCommentId);
-      if (!replyToComment) {
+      if (!replyToComment || replyToComment.status === "deleted") {
         return { ...reply, replyTo: null };
       }
 
@@ -464,11 +464,17 @@ export async function updateComment(
   db: DB,
   id: number,
   data: Partial<Omit<typeof CommentsTable.$inferInsert, "id" | "createdAt">>,
+  expectedStatus?: CommentStatus,
 ) {
   const [comment] = await db
     .update(CommentsTable)
     .set(data)
-    .where(eq(CommentsTable.id, id))
+    .where(
+      and(
+        eq(CommentsTable.id, id),
+        expectedStatus ? eq(CommentsTable.status, expectedStatus) : undefined,
+      ),
+    )
     .returning();
   return comment;
 }

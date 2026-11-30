@@ -3,6 +3,7 @@ import {
   createViewerAccess,
   type ViewerAccess,
 } from "@/features/posts/services/post-access.service";
+import { getActiveSession } from "@/lib/auth/session";
 import { CACHE_CONTROL } from "@/lib/constants";
 
 export function createRateLimiterIdentifier(
@@ -44,7 +45,7 @@ export async function getViewerContext(
 ): Promise<ViewerAccess> {
   const cookieHeader = c.req.header("cookie");
   const session = cookieHeader
-    ? await c.get("auth").api.getSession({ headers: c.req.raw.headers })
+    ? await getActiveSession(c.get("auth"), c.req.raw.headers)
     : null;
   return createViewerAccess(c.env, session?.user, cookieHeader);
 }

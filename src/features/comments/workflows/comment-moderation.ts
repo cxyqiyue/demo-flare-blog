@@ -253,12 +253,13 @@ export class CommentModerationWorkflow extends WorkflowEntrypoint<Env, Params> {
     );
 
     // Step 3: Update comment status based on moderation verdict
-    await step.do("update comment status", async () => {
+    const statusUpdated = await step.do("update comment status", async () => {
       const db = getDb(this.env);
+      let updated;
 
       switch (moderationResult.verdict) {
         case "approve":
-          await CommentService.updateCommentStatus(
+          updated = await CommentService.updateCommentStatus(
             { db, env: this.env },
             commentId,
             "published",
@@ -266,7 +267,7 @@ export class CommentModerationWorkflow extends WorkflowEntrypoint<Env, Params> {
           );
           break;
         case "block":
-          await CommentService.updateCommentStatus(
+          updated = await CommentService.updateCommentStatus(
             { db, env: this.env },
             commentId,
             "blocked",
@@ -275,7 +276,7 @@ export class CommentModerationWorkflow extends WorkflowEntrypoint<Env, Params> {
           break;
         case "review":
         default:
-          await CommentService.updateCommentStatus(
+          updated = await CommentService.updateCommentStatus(
             { db, env: this.env },
             commentId,
             "pending",
@@ -283,7 +284,13 @@ export class CommentModerationWorkflow extends WorkflowEntrypoint<Env, Params> {
           );
           break;
       }
+
+      return Boolean(updated);
     });
+
+    // A user or administrator may have changed the status during AI moderation.
+    // In that case this workflow lost the compare-and-set and must emit no email.
+    if (!statusUpdated) return;
 
     // Step 3.5: Notify admin when comment is blocked or flagged for review
     if (moderationResult.verdict !== "approve") {

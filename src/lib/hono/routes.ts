@@ -36,6 +36,7 @@ import searchRoute from "@/features/search/api/hono/search.route";
 import siteDocumentsRoute from "@/features/site-documents/api/hono/site-documents.route";
 import tagsRoute from "@/features/tags/api/hono/tags.list.route";
 import wechatVerifyRoute from "@/features/wechat-verify/api/hono/wechat-verify.route";
+import { getActiveSession } from "@/lib/auth/session";
 import { serverEnv } from "@/lib/env/server.env";
 import { PROTECTED_AUTH_PATHS } from "@/lib/hono/challenge-rules";
 import { verifyTurnstileToken } from "@/lib/turnstile";
@@ -134,10 +135,7 @@ app.on(
         new URL(c.req.url).origin,
       ]);
       if (!target) return c.text("Not Found", 404);
-      const session = await c.get("auth").api.getSession({
-        headers: c.req.raw.headers,
-        query: { disableCookieCache: true },
-      });
+      const session = await getActiveSession(c.get("auth"), c.req.raw.headers);
       const access = await canReadPostMedia(
         {
           ...context,
@@ -193,10 +191,7 @@ app.on(
         new URL(c.req.url).origin,
       ]);
       if (!target) return c.text("Not Found", 404);
-      const session = await c.get("auth").api.getSession({
-        headers: c.req.raw.headers,
-        query: { disableCookieCache: true },
-      });
+      const session = await getActiveSession(c.get("auth"), c.req.raw.headers);
       const access = await canReadPostMedia(
         {
           ...context,

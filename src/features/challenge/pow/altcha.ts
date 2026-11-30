@@ -92,7 +92,10 @@ export function createAltchaChallenge({
   salt?: string;
   number?: number;
 }): AltchaChallenge {
-  const chosenSalt = salt ?? `${randomHex(12)}&`;
+  // The salt is hashed into the signed challenge and passed through unchanged
+  // by the browser worker, so expiry cannot be removed or extended by a client.
+  const expires = Math.floor(Date.now() / 1000) + ALTCHA_CHALLENGE_TTL_SECONDS;
+  const chosenSalt = `${salt ?? randomHex(12)}?expires=${expires}&`;
   const chosenNumber = number ?? randomInt(0, maxNumber);
   const challenge = sha256Hex(chosenSalt + chosenNumber);
   const signature = hmacSha256Hex(secret, challenge);
@@ -114,6 +117,8 @@ export function verifyAltchaSolution(
   secret: string,
 ): boolean {
   if (payload.algorithm !== ALTCHA_ALGORITHM) return false;
+  if (!Number.isSafeInteger(payload.maxnumber) || payload.maxnumber < 0)
+    return false;
   if (
     !Number.isInteger(payload.number) ||
     payload.number < 0 ||
@@ -124,6 +129,15 @@ export function verifyAltchaSolution(
   if (typeof payload.salt !== "string" || payload.salt.length === 0) {
     return false;
   }
+  const expiry = /\?expires=(\d+)&$/.exec(payload.salt);
+  const expiresAt = expiry ? Number(expiry[1]) : Number.NaN;
+  const now = Math.floor(Date.now() / 1000);
+  if (
+    !Number.isSafeInteger(expiresAt) ||
+    expiresAt <= now ||
+    expiresAt > now + ALTCHA_CHALLENGE_TTL_SECONDS
+  )
+    return false;
   const recomputed = sha256Hex(payload.salt + payload.number);
   if (recomputed !== payload.challenge) return false;
 
