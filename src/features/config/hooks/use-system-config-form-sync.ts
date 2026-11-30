@@ -8,7 +8,6 @@ import type { FieldValues, UseFormReset } from "react-hook-form";
 export function useSystemConfigFormSync<T extends FieldValues>(
   settings: T | undefined,
   reset: UseFormReset<T>,
-  isFlare: boolean,
 ) {
   const saveInProgressRef = useRef(false);
   const latestSettingsRef = useRef(settings);
@@ -17,10 +16,10 @@ export function useSystemConfigFormSync<T extends FieldValues>(
   useEffect(() => {
     latestSettingsRef.current = settings;
     if (settings && !saveInProgressRef.current) {
-      reset(settings, isFlare ? { keepDirtyValues: true } : undefined);
+      reset(settings, { keepDirtyValues: true });
       appliedSettingsRef.current = settings;
     }
-  }, [settings, reset, isFlare]);
+  }, [settings, reset]);
 
   return useCallback(
     async <R>(save: () => Promise<R>): Promise<R> => {
@@ -31,14 +30,11 @@ export function useSystemConfigFormSync<T extends FieldValues>(
         saveInProgressRef.current = false;
         const latestSettings = latestSettingsRef.current;
         if (latestSettings && latestSettings !== appliedSettingsRef.current) {
-          reset(
-            latestSettings,
-            isFlare ? { keepDirtyValues: true } : undefined,
-          );
+          reset(latestSettings, { keepDirtyValues: true });
           appliedSettingsRef.current = latestSettings;
         }
       }
     },
-    [isFlare, reset],
+    [reset],
   );
 }

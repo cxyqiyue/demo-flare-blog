@@ -38,11 +38,7 @@ function useFormHarness({ settings }: { settings: SettingsForm }) {
   methods.register("notification.admin.channels.webhook");
   methods.register("notification.user.emailEnabled");
   methods.register("notification.webhooks.0.id");
-  const withSaveProtection = useSystemConfigFormSync(
-    settings,
-    methods.reset,
-    true,
-  );
+  const withSaveProtection = useSystemConfigFormSync(settings, methods.reset);
   const { dirtyFields, isDirty, defaultValues } = methods.formState;
   return { methods, withSaveProtection, dirtyFields, isDirty, defaultValues };
 }
