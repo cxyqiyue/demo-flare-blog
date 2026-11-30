@@ -4,6 +4,7 @@ import path from "node:path";
 import type { CommentStatus, PostStatus } from "../../src/lib/db/schema";
 import { COMMENT_STATUSES, POST_STATUSES } from "../../src/lib/db/schema";
 import { parseWranglerJson } from "./parse-wrangler-json";
+import { shouldRestoreMigrationSnapshot } from "./safety-policy";
 
 type D1ExecuteResult<Row> = Array<{
   results: Array<Row>;
@@ -145,15 +146,16 @@ Usage:
   bun scripts/safe-d1-migrate/main.ts --db DB_BINDING --local [--persist-to .wrangler/state]
 
 Options:
-  --remote         Migrate a remote D1 database and auto-rollback with Time Travel on verification failure
+  --remote         Migrate a remote D1 database; captures a Time Travel bookmark for manual recovery
   --local          Migrate a local D1 database and auto-rollback by restoring the local persistence directory
   --with-export    Also export SQL before migrating. Mainly useful for manual incident analysis
   --persist-to     Local D1 persistence root. Defaults to .wrangler/state when using --local
-  --no-rollback    Disable automatic rollback after verification failure
+  --no-rollback    Disable automatic local rollback after migration or integrity failure
 
 What it verifies:
-  - posts: total count plus counts for each schema-defined post status
-  - comments: total/root/reply counts plus counts for each schema-defined comment status
+  - posts: total count plus counts for each schema-defined post status (diagnostic only)
+  - comments: total/root/reply counts plus counts for each schema-defined comment status (diagnostic only)
+  - SQLite quick_check and foreign_key_check
 `);
 }
 
@@ -287,6 +289,34 @@ function statusCountSelectClauses<
     (status) =>
       `coalesce(sum(case when ${tableName}.status = '${status}' then 1 else 0 end), 0) as ${status}${suffix}`,
   );
+}
+
+function verifyDatabaseIntegrity(
+  database: string,
+  target: Target,
+  persistTo?: string,
+) {
+  const quickCheckRows = executeRows<Record<string, string | number | null>>(
+    database,
+    "PRAGMA quick_check",
+    target,
+    persistTo,
+  );
+  const quickCheck = quickCheckRows[0]?.quick_check;
+  if (quickCheck !== "ok" || quickCheckRows.length !== 1) {
+    throw new Error(
+      `SQLite quick_check failed: ${JSON.stringify(quickCheckRows)}`,
+    );
+  }
+
+  const foreignKeyViolations = executeRows<
+    Record<string, string | number | null>
+  >(database, "PRAGMA foreign_key_check", target, persistTo);
+  if (foreignKeyViolations.length > 0) {
+    throw new Error(
+      `SQLite foreign_key_check found ${foreignKeyViolations.length} violation(s): ${JSON.stringify(foreignKeyViolations.slice(0, 20))}`,
+    );
+  }
 }
 
 function collectSafetySummary(
@@ -508,7 +538,7 @@ function backupDatabase(
 
   if (!withExport) {
     console.log(
-      "Skipping remote SQL export. Time Travel bookmark is the rollback safety net.",
+      "Skipping remote SQL export. A Time Travel bookmark is captured for manual recovery if needed.",
     );
     return;
   }
@@ -538,7 +568,7 @@ function tryBackupDatabase(
 
     if (target === "remote") {
       console.warn(
-        `Remote SQL export failed. Continuing with Time Travel as the rollback safety net.\n${message}`,
+        `Remote SQL export failed. Continuing with the captured Time Travel bookmark available for manual recovery.\n${message}`,
       );
       return false;
     }
@@ -557,7 +587,7 @@ function applyMigrations(database: string, target: Target, persistTo?: string) {
   ]);
 }
 
-async function main() {
+export async function main() {
   ensureWorkingDirs();
 
   const { autoRollback, database, persistTo, target, withExport } = parseArgs(
@@ -628,12 +658,28 @@ async function main() {
     );
   }
 
-  let migrationApplied = false;
+  const appliedBefore = verificationPlan.tables.hasD1Migrations
+    ? executeRows<{ name: string }>(
+        database,
+        "SELECT name FROM d1_migrations",
+        target,
+        effectivePersistTo,
+      ).map((row) => row.name)
+    : [];
+  const appliedSet = new Set(appliedBefore);
+  const pendingMigrations = fs
+    .readdirSync(path.join(cwd, "migrations"))
+    .filter((name) => name.endsWith(".sql") && !appliedSet.has(name))
+    .sort();
+  console.log(`Pending migrations: ${pendingMigrations.join(", ") || "none"}`);
+  let migrationStarted = false;
 
   try {
+    // Wrangler may apply earlier migration files before a later file fails.
+    migrationStarted = pendingMigrations.length > 0;
     applyMigrations(database, target, effectivePersistTo);
-    migrationApplied = true;
 
+    verifyDatabaseIntegrity(database, target, effectivePersistTo);
     const after = collectSafetySummary(database, target, effectivePersistTo);
     const afterSummaryPath = writeSummary("after", stamp, after);
     console.log(`Saved post-migration summary: ${afterSummaryPath}`);
@@ -642,15 +688,16 @@ async function main() {
     if (before) {
       const diffs = diffSummary(before, after);
       if (diffs.length > 0) {
-        throw new Error(
-          `Safety verification failed.\n${diffs.map((diff) => `- ${diff}`).join("\n")}`,
+        // These are separate live snapshots. Normal writes and data-moving
+        // migrations can change counts; they do not justify restoring a DB.
+        console.warn(
+          `Post/comment counts changed; review the migration and concurrent writes.\n${diffs.map((diff) => `- ${diff}`).join("\n")}`,
         );
+      } else {
+        console.log("Post and comment counts are unchanged.");
       }
-
-      console.log(
-        "Safety verification passed. Post and comment counts are unchanged.",
-      );
     }
+    console.log("Database integrity verification passed.");
     if (!before) {
       console.log(
         "Initial migration completed on a fresh database. Post-migration summary captured.",
@@ -659,33 +706,62 @@ async function main() {
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     console.error(message);
-
-    if (!migrationApplied || !autoRollback) {
-      process.exit(1);
+    if (migrationStarted) {
+      try {
+        const appliedAfter = executeRows<{ name: string }>(
+          database,
+          "SELECT name FROM d1_migrations",
+          target,
+          effectivePersistTo,
+        );
+        const completed = appliedAfter
+          .filter((row) => !appliedSet.has(row.name))
+          .map((row) => row.name);
+        console.error(
+          `Migrations completed in this attempt: ${completed.join(", ") || "none recorded"}`,
+        );
+        console.error(
+          `Attempted pending migrations: ${pendingMigrations.join(", ")}`,
+        );
+      } catch (inspectionError) {
+        console.error(
+          `Unable to inspect partial migration state: ${String(inspectionError)}`,
+        );
+      }
     }
 
-    console.error("Attempting automatic rollback...");
-
-    try {
-      restoreDatabase(database, restorePoint);
-      console.error("Automatic rollback completed.");
-    } catch (rollbackError) {
-      const rollbackMessage =
-        rollbackError instanceof Error
-          ? rollbackError.message
-          : String(rollbackError);
-      console.error(`Automatic rollback failed: ${rollbackMessage}`);
-
-      if (restorePoint.kind === "remote") {
-        console.error(
-          `Manual restore command: bunx wrangler d1 time-travel restore ${database} --bookmark ${restorePoint.bookmark}`,
-        );
-      } else {
-        console.error(
-          `Manual local snapshot path: ${restorePoint.snapshotPath}`,
-        );
-        console.error(`Local persistence directory: ${restorePoint.persistTo}`);
+    if (
+      shouldRestoreMigrationSnapshot(target, autoRollback, migrationStarted)
+    ) {
+      console.error("Attempting automatic local rollback...");
+      try {
+        restoreDatabase(database, restorePoint);
+        console.error("Automatic local rollback completed.");
+      } catch (rollbackError) {
+        const rollbackMessage =
+          rollbackError instanceof Error
+            ? rollbackError.message
+            : String(rollbackError);
+        console.error(`Automatic local rollback failed: ${rollbackMessage}`);
+        if (restorePoint.kind === "local") {
+          console.error(`Local snapshot path: ${restorePoint.snapshotPath}`);
+          console.error(
+            `Local persistence directory: ${restorePoint.persistTo}`,
+          );
+        }
       }
+    } else if (migrationStarted && restorePoint.kind === "remote") {
+      console.error(
+        "Remote databases are never restored automatically. Review the migration and concurrent writes before considering a manual restore.",
+      );
+      console.error(
+        `Manual restore command (destructive): bunx wrangler d1 time-travel restore ${database} --bookmark ${restorePoint.bookmark}`,
+      );
+    } else if (migrationStarted && restorePoint.kind === "local") {
+      console.error(
+        `Automatic local rollback is disabled. Snapshot path: ${restorePoint.snapshotPath}`,
+      );
+      console.error(`Local persistence directory: ${restorePoint.persistTo}`);
     }
 
     process.exit(1);

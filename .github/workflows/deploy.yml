@@ -2,7 +2,8 @@ name: deploy to cloudflare workers
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Once deployment starts, do not cancel between secrets and code activation.
+  cancel-in-progress: false
 
 on:
   push:
@@ -98,6 +99,11 @@ jobs:
           export CUSTOM_DOMAIN
           bun run wrangler:prepare
 
+      - name: Build application before live mutations
+        env:
+          CLOUDFLARE_ENV: ""
+        run: bun run build
+
       - name: Generate Secrets JSON
         run: |
           cat <<EOF > secrets.json
@@ -132,7 +138,6 @@ jobs:
           CLOUDFLARE_ENV: ""
         run: |
           bunx wrangler secret bulk secrets.json --env=""
-          bun run build
           bun run deploy
 
       - name: Bump KV cache versions

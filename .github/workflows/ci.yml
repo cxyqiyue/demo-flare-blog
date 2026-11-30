@@ -52,7 +52,7 @@ jobs:
         run: bun tsc --noEmit
 
       - name: Run Node Tests
-        run: bun run test:node
+        run: bun run test:node --maxWorkers=2
 
       - name: Run Integration Tests
-        run: bun run test
+        run: bun run test --maxWorkers=2

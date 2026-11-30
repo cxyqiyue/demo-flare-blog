@@ -109,6 +109,41 @@ const MANUAL_HINT = (domain: string, cdnDomain: string) =>
 export async function ensureCdnCname(
   options: CdnCnameOptions,
 ): Promise<CdnCnameResult> {
+  // DNS maintenance is optional. Bound every phase, including zone lookup and
+  // response-body reads, so a rejected/hung network request cannot fail deploy.
+  const controller = new AbortController();
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      ensureCdnCnameInternal({
+        ...options,
+        fetchImpl: (input, init) =>
+          fetchImpl(input, { ...init, signal: controller.signal }),
+      }),
+      new Promise<CdnCnameResult>((resolve) => {
+        timeout = setTimeout(() => {
+          controller.abort();
+          resolve({
+            status: "warning",
+            message: `DNS 维护超时。${MANUAL_HINT(normalizeDomain(options.domain), normalizeDomain(options.cdnDomain))}`,
+          });
+        }, 15_000);
+      }),
+    ]);
+  } catch {
+    return {
+      status: "warning",
+      message: `DNS 维护网络请求失败。${MANUAL_HINT(normalizeDomain(options.domain), normalizeDomain(options.cdnDomain))}`,
+    };
+  } finally {
+    if (timeout) clearTimeout(timeout);
+  }
+}
+
+async function ensureCdnCnameInternal(
+  options: CdnCnameOptions,
+): Promise<CdnCnameResult> {
   const domain = normalizeDomain(options.domain);
   const cdnDomain = normalizeDomain(options.cdnDomain);
   const apiToken = options.apiToken?.trim() ?? "";
