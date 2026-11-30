@@ -20,7 +20,8 @@ export function useCreateAnnouncement() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: createAnnouncementFn,
-    onSuccess: () => {
+    onSuccess: (result) => {
+      if (result.error) return;
       invalidateAnnouncements(queryClient);
       toast.success(m.announcements_admin_title());
     },
@@ -31,7 +32,9 @@ export function useUpdateAnnouncement() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: updateAnnouncementFn,
-    onSuccess: () => invalidateAnnouncements(queryClient),
+    onSuccess: (result) => {
+      if (!result.error) invalidateAnnouncements(queryClient);
+    },
   });
 }
 

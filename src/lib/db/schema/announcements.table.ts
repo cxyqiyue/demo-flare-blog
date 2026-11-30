@@ -29,6 +29,14 @@ export const AnnouncementsTable = sqliteTable(
       .notNull()
       .default("draft"),
     sentAt: integer("sent_at", { mode: "timestamp" }),
+    sendStartedAt: integer("send_started_at", { mode: "timestamp" }),
+    recipientsInitialized: integer("recipients_initialized", {
+      mode: "boolean",
+    })
+      .notNull()
+      .default(false),
+    sendClaimToken: text("send_claim_token"),
+    sendClaimUntil: integer("send_claim_until", { mode: "timestamp" }),
     createdAt,
     updatedAt,
   },

@@ -1,6 +1,6 @@
 import { ClientOnly } from "@tanstack/react-router";
 import { Loader2, X } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { FlareDialog } from "@/components/ui/flare-dialog";
@@ -35,7 +35,19 @@ function AnnouncementFormModalInternal({
   const createMutation = useCreateAnnouncement();
   const updateMutation = useUpdateAnnouncement();
   const isSubmitting = createMutation.isPending || updateMutation.isPending;
-  const isEdit = !!announcement;
+  const [savedId, setSavedId] = useState(announcement?.id);
+  const isEdit = savedId != null;
+  const activeRef = useRef(true);
+  useEffect(() => {
+    activeRef.current = true;
+    return () => { activeRef.current = false; };
+  }, []);
+  const submittingRef = useRef(false);
+  const draftRef = useRef({ title, subject, body });
+  draftRef.current = { title, subject, body };
+  const handleClose = () => {
+    if (!isSubmitting && !submittingRef.current) onClose();
+  };
 
   if (!isOpen) return null;
 
@@ -46,6 +58,7 @@ function AnnouncementFormModalInternal({
   };
 
   const handleSubmit = async () => {
+    if (isSubmitting || submittingRef.current) return;
     resetErrors();
     let valid = true;
     if (!title.trim()) {
@@ -68,20 +81,27 @@ function AnnouncementFormModalInternal({
       bodyHtml: body,
     };
 
-    let result;
-    if (isEdit && announcement) {
-      result = await updateMutation.mutateAsync({
-        data: { id: announcement.id, ...input },
-      });
-    } else {
-      result = await createMutation.mutateAsync({ data: input });
-    }
-
-    if (!result.error) {
-      setTitle("");
-      setSubject("");
-      setBody("");
-      onClose();
+    const submittedDraft = JSON.stringify({ title, subject, body });
+    submittingRef.current = true;
+    try {
+      const result =
+        savedId != null
+          ? await updateMutation.mutateAsync({
+              data: { id: savedId, ...input },
+            })
+          : await createMutation.mutateAsync({ data: input });
+      if (!activeRef.current) return;
+      if (result.error) {
+        setBodyError(m.announcements_send_error());
+        return;
+      }
+      setSavedId(result.data.id);
+      if (JSON.stringify(draftRef.current) === submittedDraft) onClose();
+    } catch {
+      if (!activeRef.current) return;
+      setBodyError(m.announcements_send_error());
+    } finally {
+      submittingRef.current = false;
     }
   };
 
@@ -89,7 +109,7 @@ function AnnouncementFormModalInternal({
     return (
       <FlareDialog
         open={isOpen}
-        onClose={onClose}
+        onClose={handleClose}
         title={
           isEdit ? m.announcements_edit_title() : m.announcements_create_title()
         }
@@ -149,7 +169,7 @@ function AnnouncementFormModalInternal({
             <Button
               type="button"
               variant="outline"
-              onClick={onClose}
+              onClick={handleClose}
               disabled={isSubmitting}
             >
               {m.announcements_create_cancel()}
@@ -170,7 +190,7 @@ function AnnouncementFormModalInternal({
       <div className="fixed inset-0 z-100 flex items-center justify-center p-4 md:p-6 transition-all duration-300">
         <div
           className="absolute inset-0 bg-black/30 backdrop-blur-sm dark:bg-black/50"
-          onClick={onClose}
+          onClick={handleClose}
         />
         <div className="relative w-full max-w-2xl fuwari-card-base p-5 sm:p-6 flex flex-col max-h-[90vh] overflow-y-auto custom-scrollbar">
           {/* Header */}
@@ -186,7 +206,7 @@ function AnnouncementFormModalInternal({
               </h2>
             </div>
             <button
-              onClick={onClose}
+              onClick={handleClose}
               className="shrink-0 p-1 -mr-1 -mt-1 fuwari-text-50 hover:text-(--fuwari-primary) transition-colors"
               aria-label={m.common_close()}
             >
@@ -248,7 +268,7 @@ function AnnouncementFormModalInternal({
           {/* Footer */}
           <div className="flex items-center justify-end gap-2.5 pt-5 border-t border-(--fuwari-input-border)">
             <button
-              onClick={onClose}
+              onClick={handleClose}
               disabled={isSubmitting}
               className="fuwari-btn-regular rounded-xl h-10 px-4 text-sm font-medium fuwari-text-75 hover:text-(--fuwari-primary) active:scale-95 transition-all disabled:opacity-50"
             >
@@ -275,7 +295,7 @@ function AnnouncementFormModalInternal({
     <div className="fixed inset-0 z-100 flex items-center justify-center p-4 md:p-6 transition-all duration-300">
       <div
         className="absolute inset-0 bg-background/90 backdrop-blur-sm"
-        onClick={onClose}
+        onClick={handleClose}
       />
       <div className="relative w-full max-w-2xl bg-background border border-border/30 flex flex-col max-h-[90vh]">
         {/* Header */}
@@ -291,7 +311,7 @@ function AnnouncementFormModalInternal({
             </h2>
           </div>
           <button
-            onClick={onClose}
+            onClick={handleClose}
             className="p-2 -mr-2 text-muted-foreground/50 hover:text-foreground transition-colors"
           >
             <X size={16} strokeWidth={1.5} />
@@ -356,7 +376,7 @@ function AnnouncementFormModalInternal({
         <div className="px-6 pb-6 flex justify-end gap-3 border-t border-border/30 pt-4">
           <Button
             variant="ghost"
-            onClick={onClose}
+            onClick={handleClose}
             disabled={isSubmitting}
             className="font-mono text-xs uppercase tracking-widest"
           >
@@ -380,6 +400,7 @@ function AnnouncementFormModalInternal({
 }
 
 function AnnouncementFormModal(props: AnnouncementFormModalProps) {
+  if (!props.isOpen) return null;
   return (
     <ClientOnly>
       <AnnouncementFormModalInternal
