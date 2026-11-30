@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 /** 卡片固定尺寸（px）：宽度 = 网站图标 + 最多 6 个中文字符名 */
 export const NAV_CARD_WIDTH = 144;
@@ -45,28 +45,31 @@ export function useGridPagination(
   cardWidth: number = NAV_CARD_WIDTH,
   gap: number = NAV_CARD_GAP,
 ) {
-  const containerRef = useRef<HTMLDivElement>(null);
+  const [container, setContainer] = useState<HTMLDivElement | null>(null);
   const [columns, setColumns] = useState(4);
   const [rows, setRows] = useState(() => resolveRowsPerPage(measure()));
 
+  const containerRef = useCallback((node: HTMLDivElement | null) => {
+    setContainer(node);
+  }, []);
+
   useEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
+    if (!container) return;
 
     const update = () => {
-      setColumns(resolveColumnCount(el.clientWidth, cardWidth, gap));
+      setColumns(resolveColumnCount(container.clientWidth, cardWidth, gap));
       setRows(resolveRowsPerPage(window.innerWidth));
     };
     update();
 
     const observer = new ResizeObserver(update);
-    observer.observe(el);
+    observer.observe(container);
     window.addEventListener("resize", update);
     return () => {
       observer.disconnect();
       window.removeEventListener("resize", update);
     };
-  }, [cardWidth, gap]);
+  }, [container, cardWidth, gap]);
 
   return { containerRef, columns, rows, pageSize: columns * rows };
 }

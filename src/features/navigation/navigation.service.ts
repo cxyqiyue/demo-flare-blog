@@ -40,7 +40,7 @@ function resolveOwnerScope(
   targetOwnerId?: string | null,
 ): { ownerId: string; includeLegacy: boolean } {
   const actorIsSuper = isSuperAdmin(actor, env);
-  const ownerId = targetOwnerId ?? actor.id;
+  const ownerId = actorIsSuper ? (targetOwnerId ?? actor.id) : actor.id;
   const includeLegacy = actorIsSuper && ownerId === actor.id;
   return { ownerId, includeLegacy };
 }
@@ -67,6 +67,16 @@ async function resolvePublicOwnerScope(
  * 所有普通管理员（role=admin）以及超级管理员（ADMIN_EMAIL 持有者）。
  */
 export async function getNavigationOwnerAccounts(context: AdminContext) {
+  if (!isSuperAdmin(context.session.user, context.env)) {
+    return [
+      {
+        id: context.session.user.id,
+        name: context.session.user.name,
+        email: context.session.user.email,
+      },
+    ];
+  }
+
   const superAdminEmail = serverEnv(context.env)
     .ADMIN_EMAIL.trim()
     .toLowerCase();
@@ -157,9 +167,7 @@ export async function seedAdminNavigationOnFirstLogin(
         iconUrl: engine.iconUrl,
         domain: engine.domain,
         sortOrder: engine.sortOrder,
-        // 全局唯一索引仅允许一条 is_default=1（归属超管/遗留）；复制的管理员副本不设默认，
-        // 默认引擎仍由超管集合提供，功能一致，后续管理员可在自己集合内自行设置
-        isDefault: false,
+        isDefault: engine.isDefault,
         enabled: engine.enabled,
         ownerId: targetUserId,
       })),
@@ -581,11 +589,21 @@ export async function createBookmark(
   data: CreateBookmarkInput,
   targetOwnerId?: string,
 ) {
-  const { ownerId } = resolveOwnerScope(
+  const { ownerId, includeLegacy } = resolveOwnerScope(
     context.session.user,
     context.env,
     targetOwnerId,
   );
+  if (data.folderId !== null && data.folderId !== undefined) {
+    const folder = await NavigationRepo.findFolderById(
+      context.db,
+      data.folderId,
+      ownerId,
+      includeLegacy,
+    );
+    if (!folder) return err({ reason: "FOLDER_NOT_FOUND" });
+  }
+
   const bookmark = await NavigationRepo.insertBookmark(context.db, {
     folderId: data.folderId ?? null,
     name: data.name,
@@ -615,6 +633,16 @@ export async function updateBookmark(
   );
   if (!existing) {
     return err({ reason: "NOT_FOUND" });
+  }
+
+  if (data.folderId !== undefined && data.folderId !== null) {
+    const folder = await NavigationRepo.findFolderById(
+      context.db,
+      data.folderId,
+      ownerId,
+      includeLegacy,
+    );
+    if (!folder) return err({ reason: "FOLDER_NOT_FOUND" });
   }
 
   const { id, ...updateData } = data;
