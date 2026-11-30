@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import { CLOUDFLARE_WEBHOOK_NOT_CONFIGURED } from "@/features/cloudflare-usage/cloudflare-usage.errors";
 import { TestCloudflareConnectionInputSchema } from "@/features/cloudflare-usage/cloudflare-usage.schema";
 import { testCloudflareConnection } from "@/features/cloudflare-usage/lib/cf-graphql";
 import {
@@ -83,7 +84,7 @@ export const testCloudflareAlertWebhookFn = createServerFn({
     const webhooks = config?.notification?.webhooks ?? [];
     const enabled = webhooks.filter((w) => w.enabled);
     if (enabled.length === 0) {
-      return { success: false, error: "未配置启用的 Webhook 端点" };
+      return { success: false, error: CLOUDFLARE_WEBHOOK_NOT_CONFIGURED };
     }
     const locale = serverEnv(context.env).LOCALE;
     const results: Array<{

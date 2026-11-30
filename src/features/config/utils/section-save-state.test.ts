@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sectionSaveState } from "./section-save-state";
+import { formSaveState, sectionSaveState } from "./section-save-state";
 
 const original = { site: { title: "原站名" }, email: { host: "old.example" } };
 
@@ -27,28 +27,59 @@ describe("section save state", () => {
   it("advances only selected nested fields while preserving other section edits", () => {
     const baseline = {
       email: { host: "old.example" },
-      notification: { admin: { channels: { email: true, webhook: true } }, user: { emailEnabled: true }, webhooks: [{ id: "saved" }] },
+      notification: {
+        admin: { channels: { email: true, webhook: true } },
+        user: { emailEnabled: true },
+        webhooks: [{ id: "saved" }],
+      },
     };
     const submitted = {
       email: { host: "new.example" },
-      notification: { admin: { channels: { email: false, webhook: true } }, user: { emailEnabled: false }, webhooks: [{ id: "in-flight" }] },
+      notification: {
+        admin: { channels: { email: false, webhook: true } },
+        user: { emailEnabled: false },
+        webhooks: [{ id: "in-flight" }],
+      },
     };
     const current = {
       email: { host: "new.example" },
-      notification: { admin: { channels: { email: true, webhook: false } }, user: { emailEnabled: false }, webhooks: [{ id: "in-flight" }] },
+      notification: {
+        admin: { channels: { email: true, webhook: false } },
+        user: { emailEnabled: false },
+        webhooks: [{ id: "in-flight" }],
+      },
     };
 
-    const result = sectionSaveState(
-      baseline,
-      submitted,
-      current,
-      "email",
-      ["notification.admin.channels.email", "notification.user.emailEnabled"],
-    );
+    const result = sectionSaveState(baseline, submitted, current, "email", [
+      "notification.admin.channels.email",
+      "notification.user.emailEnabled",
+    ]);
 
-    expect(result.defaults.notification.admin.channels).toEqual({ email: false, webhook: true });
-    expect(result.defaults.notification.webhooks).toEqual(baseline.notification.webhooks);
+    expect(result.defaults.notification.admin.channels).toEqual({
+      email: false,
+      webhook: true,
+    });
+    expect(result.defaults.notification.webhooks).toEqual(
+      baseline.notification.webhooks,
+    );
     expect(result.edits).toEqual([["notification", current.notification]]);
+  });
+
+  it("keeps post-submit edits and blocks save-and-leave", () => {
+    const submitted = {
+      site: { title: "提交的标题" },
+      email: { host: "saved.example" },
+    };
+    const current = {
+      site: { title: "请求期间的新标题" },
+      email: { host: "saved.example" },
+    };
+
+    const result = formSaveState(submitted, current);
+
+    expect(result.defaults).toEqual(submitted);
+    expect(result.edits).toEqual([["site", current.site]]);
+    expect(result.shouldProceed).toBe(false);
   });
 
   it("clears dirty state when every value matches the saved baseline", () => {

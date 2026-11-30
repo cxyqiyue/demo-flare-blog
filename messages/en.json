@@ -2761,7 +2761,7 @@
   "settings_cloudflare_doc_step1_after_link": "and create a token",
   "cloudflare_usage_fetch_failed": "Failed to fetch data",
   "cloudflare_usage_empty": "Cloudflare Analytics API is not configured or has no data",
-  "cloudflare_usage_setup_hint": "Configure Account ID and API Token in Settings.",
+  "cloudflare_usage_setup_hint": "Configure the API Token in Settings and ensure CLOUDFLARE_ACCOUNT_ID is set in the deployment environment.",
   "cloudflare_usage_title": "Cloudflare Usage Overview",
   "cloudflare_usage_period": "Period: today (matches Cloudflare alert emails; analytics data is delayed by a few minutes)",
   "cloudflare_usage_updated_at": "Updated: {time}",
