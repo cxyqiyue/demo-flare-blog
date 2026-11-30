@@ -1,5 +1,6 @@
 import { m } from "@/paraglide/messages";
 import { getLocale } from "@/paraglide/runtime";
+import { CLOUDFLARE_WEBHOOK_NOT_CONFIGURED } from "./cloudflare-usage.errors";
 import type { CfService } from "./cloudflare-usage.schema";
 
 const SERVICE_MESSAGES = {
@@ -68,4 +69,10 @@ export function formatCloudflareUpdatedAt(timestamp?: string | number) {
   return Number.isNaN(date.getTime())
     ? m.cloudflare_usage_unknown_time()
     : date.toLocaleString(getLocale());
+}
+
+export function getCloudflareWebhookTestError(error?: string) {
+  return error === CLOUDFLARE_WEBHOOK_NOT_CONFIGURED
+    ? m.settings_cloudflare_alert_webhook_required()
+    : error;
 }

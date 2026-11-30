@@ -2753,7 +2753,7 @@
   "settings_cloudflare_doc_step1_after_link": "创建 Token",
   "cloudflare_usage_fetch_failed": "数据获取失败",
   "cloudflare_usage_empty": "Cloudflare Analytics API 未配置或无数据",
-  "cloudflare_usage_setup_hint": "请在设置页面配置 Account ID 和 API Token",
+  "cloudflare_usage_setup_hint": "请在设置页面配置 API Token，并确认部署环境已设置 CLOUDFLARE_ACCOUNT_ID",
   "cloudflare_usage_title": "Cloudflare 用量概览",
   "cloudflare_usage_period": "数据周期：今日（与 Cloudflare 告警邮件同口径，分析数据有数分钟延迟）",
   "cloudflare_usage_updated_at": "更新时间：{time}",

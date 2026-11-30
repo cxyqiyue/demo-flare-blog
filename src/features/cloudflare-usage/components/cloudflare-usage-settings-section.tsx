@@ -22,6 +22,7 @@ import type { CfService } from "@/features/cloudflare-usage/cloudflare-usage.sch
 import {
   getCloudflareServiceDescription,
   getCloudflareServiceLabel,
+  getCloudflareWebhookTestError,
 } from "@/features/cloudflare-usage/cloudflare-usage.ui";
 import type { SystemConfig } from "@/features/config/config.schema";
 import { isFuwari } from "@/lib/theme-mode";
@@ -167,7 +168,7 @@ export function CloudflareAnalyticsSettingsSection() {
         }
       } else {
         toast.error(m.settings_cloudflare_toast_webhook_failed(), {
-          description: result.error,
+          description: getCloudflareWebhookTestError(result.error),
         });
       }
     },
