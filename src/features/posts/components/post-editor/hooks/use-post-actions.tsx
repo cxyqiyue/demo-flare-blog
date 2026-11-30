@@ -102,13 +102,14 @@ export function usePostActions({
   const processDataMutation = useMutation({
     mutationFn: async () => {
       const savedPost = await saveBeforePublish();
-      await startPostProcessWorkflowFn({
+      const result = await startPostProcessWorkflowFn({
         data: {
           id: postId,
           status: savedPost.status,
           clientToday: toLocalDateString(new Date()),
         },
       });
+      if (result.error) throw new Error(result.error.reason);
       return savedPost;
     },
     onSuccess: (savedPost) => {

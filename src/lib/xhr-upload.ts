@@ -26,8 +26,10 @@ export interface XhrUploadOptions {
   onProgress?: (fraction: number) => void;
   /** Timeout in milliseconds; default 120s (applies per attempt) */
   timeoutMs?: number;
-  /** Total attempts including the first one; default 3 */
+  /** Total attempts including the first one; default 3. */
   maxAttempts?: number;
+  /** Abort the current attempt and prevent retrying. */
+  signal?: AbortSignal;
 }
 
 export type XhrUploadResult<T> =
@@ -65,13 +67,24 @@ interface AttemptOutcome<T> {
 function attemptUpload<T>(
   options: Pick<
     XhrUploadOptions,
-    "url" | "formData" | "onProgress" | "timeoutMs"
+    "url" | "formData" | "onProgress" | "timeoutMs" | "signal"
   >,
 ): Promise<AttemptOutcome<T>> {
-  const { url, formData, onProgress, timeoutMs = 120_000 } = options;
+  const { url, formData, onProgress, timeoutMs = 120_000, signal } = options;
+
+  if (signal?.aborted) {
+    return Promise.resolve({
+      result: { ok: false, message: "Upload aborted" },
+      retryable: false,
+      retryAfterMs: null,
+    });
+  }
 
   return new Promise((resolve) => {
     const xhr = new XMLHttpRequest();
+    let settled = false;
+    const abort = () => xhr.abort();
+    signal?.addEventListener("abort", abort, { once: true });
     xhr.open("POST", url, true);
     xhr.timeout = timeoutMs;
     xhr.responseType = "text";
@@ -87,6 +100,9 @@ function attemptUpload<T>(
       result: XhrUploadResult<T>,
       extra: Pick<AttemptOutcome<T>, "retryable" | "retryAfterMs">,
     ) => {
+      if (settled) return;
+      settled = true;
+      signal?.removeEventListener("abort", abort);
       onProgress?.(1);
       resolve({ result, ...extra });
     };
@@ -159,11 +175,14 @@ export async function xhrUpload<T = unknown>(
   for (let attemptIndex = 0; ; attemptIndex++) {
     const outcome = await withUploadSlot(() => attemptUpload<T>(options));
 
-    if (!outcome.retryable || attemptIndex >= maxAttempts - 1) {
+    if (!outcome.retryable || options.signal?.aborted || attemptIndex >= maxAttempts - 1) {
       return outcome.result;
     }
 
     if (attemptIndex === 0) options.onProgress?.(0);
+    if (options.signal?.aborted) {
+      return { ok: false, message: "Upload aborted" };
+    }
     await new Promise((resolveSleep) =>
       setTimeout(
         resolveSleep,

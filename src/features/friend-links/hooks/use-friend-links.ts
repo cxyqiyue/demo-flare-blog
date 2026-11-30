@@ -37,7 +37,11 @@ export function useFriendLinks() {
   };
 }
 
-export function useAdminFriendLinks() {
+export function useAdminFriendLinks({
+  batch = false,
+}: {
+  batch?: boolean;
+} = {}) {
   const queryClient = useQueryClient();
 
   const createMutation = useMutation({
@@ -55,6 +59,7 @@ export function useAdminFriendLinks() {
       return await updateFriendLinkFn(input);
     },
     onSuccess: (result) => {
+      if (batch) return;
       if (result.error) {
         toast.error(m.friend_links_toast_update_not_found());
         return;
@@ -70,6 +75,7 @@ export function useAdminFriendLinks() {
       return await approveFriendLinkFn(input);
     },
     onSuccess: (result) => {
+      if (batch) return;
       if (result.error) {
         toast.error(m.friend_links_toast_approve_not_found());
         return;
@@ -85,6 +91,7 @@ export function useAdminFriendLinks() {
       return await rejectFriendLinkFn(input);
     },
     onSuccess: (result) => {
+      if (batch) return;
       if (result.error) {
         toast.error(m.friend_links_toast_reject_not_found());
         return;
@@ -100,6 +107,7 @@ export function useAdminFriendLinks() {
       return await deleteFriendLinkFn(input);
     },
     onSuccess: (result) => {
+      if (batch) return;
       if (result.error) {
         toast.error(m.friend_links_toast_delete_not_found());
         return;

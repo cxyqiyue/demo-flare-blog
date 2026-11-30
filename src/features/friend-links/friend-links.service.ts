@@ -156,10 +156,13 @@ export async function approveFriendLink(
     return err({ reason: "NOT_FOUND" });
   }
 
-  const updated = await FriendLinkRepo.updateFriendLink(context.db, data.id, {
-    status: "approved",
-    rejectionReason: null,
-  });
+  const updated = await FriendLinkRepo.transitionFriendLinkStatus(
+    context.db, data.id, "approved",
+  );
+  if (!updated) {
+    const current = await FriendLinkRepo.findFriendLinkById(context.db, data.id);
+    return current?.status === "approved" ? ok(current) : err({ reason: "NOT_FOUND" });
+  }
 
   invalidateCache(context);
 
@@ -191,10 +194,13 @@ export async function rejectFriendLink(
     return err({ reason: "NOT_FOUND" });
   }
 
-  const updated = await FriendLinkRepo.updateFriendLink(context.db, data.id, {
-    status: "rejected",
-    rejectionReason: data.rejectionReason,
-  });
+  const updated = await FriendLinkRepo.transitionFriendLinkStatus(
+    context.db, data.id, "rejected", data.rejectionReason ?? null,
+  );
+  if (!updated) {
+    const current = await FriendLinkRepo.findFriendLinkById(context.db, data.id);
+    return current?.status === "rejected" ? ok(current) : err({ reason: "NOT_FOUND" });
+  }
 
   if (friendLink.status === "approved") {
     invalidateCache(context);

@@ -37,9 +37,7 @@ export function MomentComposer({ onCreate }: MomentComposerProps) {
 
     setIsSubmitting(true);
     try {
-      const ok = await onCreate(content, images, parsed.data);
-      if (ok) setVideoUrl("");
-      return ok;
+      return await onCreate(content, images, parsed.data);
     } finally {
       setIsSubmitting(false);
     }
@@ -57,6 +55,8 @@ export function MomentComposer({ onCreate }: MomentComposerProps) {
       <Suspense fallback={null}>
         <MomentEditor
           onSubmit={handleSubmit}
+          onSaved={() => setVideoUrl("")}
+          draftKey={videoUrl}
           isSubmitting={isSubmitting}
           allowEmpty={Boolean(videoUrl.trim())}
         />

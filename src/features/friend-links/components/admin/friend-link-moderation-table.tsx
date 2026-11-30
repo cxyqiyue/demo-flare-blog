@@ -15,6 +15,7 @@ import { useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { AdminPagination } from "@/components/admin/admin-pagination";
+import { useAdminBatchSelection } from "@/components/admin/use-admin-batch-selection";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import ConfirmationModal from "@/components/ui/confirmation-modal";
@@ -53,65 +54,49 @@ export const FriendLinkModerationTable = ({
     }),
   );
 
-  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
-  const { approveAsync, rejectAsync } = useAdminFriendLinks();
+  const {
+    selectedIds,
+    allSelected,
+    setSelectedIds,
+    handleSelectAll,
+    handleSelectOne,
+    isBatchPending,
+    runSelectedBatch,
+  } = useAdminBatchSelection(
+    JSON.stringify([status, page]),
+    response?.items.map((item) => item.id) ?? [],
+  );
+  const { approveAsync, rejectAsync } = useAdminFriendLinks({ batch: true });
   const queryClient = useQueryClient();
 
-  const handleSelectAll = () => {
-    if (!response) return;
-    if (selectedIds.size === response.items.length) {
-      setSelectedIds(new Set());
-    } else {
-      setSelectedIds(new Set(response.items.map((item) => item.id)));
-    }
-  };
-
-  const handleSelectOne = (id: number) => {
-    const newSelected = new Set(selectedIds);
-    if (newSelected.has(id)) {
-      newSelected.delete(id);
-    } else {
-      newSelected.add(id);
-    }
-    setSelectedIds(newSelected);
-  };
-
   const handleBatchApprove = async () => {
-    if (selectedIds.size === 0) return;
+    const batch = runSelectedBatch((id) => approveAsync({ data: { id } }));
+    if (!batch) return;
     const toastId = toast.loading(
       m.friend_links_batch_approve_loading({ count: selectedIds.size }),
     );
-    try {
-      await Promise.all(
-        Array.from(selectedIds).map((id) => approveAsync({ data: { id } })),
-      );
+    const result = await batch;
+    if (result.failedIds.length) {
+      toast.error(m.friend_links_batch_partial_fail(), { id: toastId });
+    } else {
       toast.success(m.friend_links_batch_approve_success(), { id: toastId });
-      setSelectedIds(new Set());
-      queryClient.invalidateQueries({ queryKey: FRIEND_LINKS_KEYS.all });
-    } catch (caughtError) {
-      toast.error(m.friend_links_batch_partial_fail(), {
-        id: toastId,
-      });
     }
+    queryClient.invalidateQueries({ queryKey: FRIEND_LINKS_KEYS.all });
   };
 
   const handleBatchReject = async () => {
-    if (selectedIds.size === 0) return;
+    const batch = runSelectedBatch((id) => rejectAsync({ data: { id } }));
+    if (!batch) return;
     const toastId = toast.loading(
       m.friend_links_batch_reject_loading({ count: selectedIds.size }),
     );
-    try {
-      await Promise.all(
-        Array.from(selectedIds).map((id) => rejectAsync({ data: { id } })),
-      );
+    const result = await batch;
+    if (result.failedIds.length) {
+      toast.error(m.friend_links_batch_partial_fail(), { id: toastId });
+    } else {
       toast.success(m.friend_links_batch_reject_success(), { id: toastId });
-      setSelectedIds(new Set());
-      queryClient.invalidateQueries({ queryKey: FRIEND_LINKS_KEYS.all });
-    } catch (caughtError) {
-      toast.error(m.friend_links_batch_partial_fail(), {
-        id: toastId,
-      });
     }
+    queryClient.invalidateQueries({ queryKey: FRIEND_LINKS_KEYS.all });
   };
 
   if (isFuwari) {
@@ -119,6 +104,7 @@ export const FriendLinkModerationTable = ({
       <FuwariFriendLinkModerationTable
         isLoading={isLoading}
         isError={isError}
+        isBatchPending={isBatchPending}
         response={response}
         selectedIds={selectedIds}
         setSelectedIds={setSelectedIds}
@@ -150,15 +136,31 @@ export const FriendLinkModerationTable = ({
 
   if (!response || response.items.length === 0) {
     return (
-      <div className="py-24 flex flex-col items-center justify-center text-muted-foreground font-serif italic gap-4 border-t border-border">
-        <Link2Off size={40} strokeWidth={1} className="opacity-20" />
-        <p>{m.friend_links_empty()}</p>
-      </div>
+      <>
+        <div className="py-24 flex flex-col items-center justify-center text-muted-foreground font-serif italic gap-4 border-t border-border">
+          <Link2Off size={40} strokeWidth={1} className="opacity-20" />
+          <p>{m.friend_links_empty()}</p>
+        </div>
+        <AdminPagination
+          disabled={isBatchPending}
+          currentPage={page}
+          totalPages={Math.ceil((response?.total ?? 0) / PAGE_SIZE)}
+          totalItems={response?.total ?? 0}
+          itemsPerPage={PAGE_SIZE}
+          currentPageItemCount={0}
+          onPageChange={(nextPage) =>
+            navigate({
+              search: ((prev: Record<string, unknown>) => ({
+                ...prev,
+                page: nextPage,
+              })) as never,
+            })
+          }
+        />
+      </>
     );
   }
 
-  const allSelected =
-    response.items.length > 0 && selectedIds.size === response.items.length;
   const totalPages = Math.ceil(response.total / PAGE_SIZE);
 
   if (isFlare) {
@@ -167,6 +169,7 @@ export const FriendLinkModerationTable = ({
         <div className="flex flex-wrap items-center gap-2 rounded-xl bg-muted/40 p-3">
           <label className="mr-auto flex items-center gap-2 text-sm">
             <Checkbox
+              disabled={isBatchPending}
               checked={allSelected}
               onCheckedChange={handleSelectAll}
               aria-label={m.friend_links_batch_selected({
@@ -181,6 +184,7 @@ export const FriendLinkModerationTable = ({
                 type="button"
                 size="sm"
                 variant="outline"
+                disabled={isBatchPending}
                 onClick={handleBatchApprove}
               >
                 {m.friend_links_batch_approve()}
@@ -189,6 +193,7 @@ export const FriendLinkModerationTable = ({
                 type="button"
                 size="sm"
                 variant="outline"
+                disabled={isBatchPending}
                 onClick={handleBatchReject}
               >
                 {m.friend_links_batch_reject()}
@@ -197,6 +202,7 @@ export const FriendLinkModerationTable = ({
                 type="button"
                 size="sm"
                 variant="ghost"
+                disabled={isBatchPending}
                 onClick={() => setSelectedIds(new Set())}
               >
                 {m.friend_links_batch_cancel()}
@@ -211,6 +217,7 @@ export const FriendLinkModerationTable = ({
           >
             <div className="flex flex-wrap items-center gap-3">
               <Checkbox
+                disabled={isBatchPending}
                 checked={selectedIds.has(item.id)}
                 onCheckedChange={() => handleSelectOne(item.id)}
                 aria-label={item.siteName}
@@ -255,6 +262,7 @@ export const FriendLinkModerationTable = ({
               </p>
             ) : null}
             <FriendLinkActions
+              disabled={isBatchPending}
               friendLinkId={item.id}
               status={item.status}
               friendLink={item}
@@ -262,6 +270,7 @@ export const FriendLinkModerationTable = ({
           </article>
         ))}
         <AdminPagination
+          disabled={isBatchPending}
           currentPage={page}
           totalPages={totalPages}
           totalItems={response.total}
@@ -290,6 +299,7 @@ export const FriendLinkModerationTable = ({
               {m.friend_links_batch_selected({ count: selectedIds.size })}
             </span>
             <button
+              disabled={isBatchPending}
               onClick={() => setSelectedIds(new Set())}
               className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground hover:text-foreground transition-colors"
             >
@@ -299,6 +309,7 @@ export const FriendLinkModerationTable = ({
           <div className="flex items-center gap-3">
             <Button
               size="sm"
+              disabled={isBatchPending}
               onClick={handleBatchApprove}
               className="h-8 px-4 rounded-none bg-foreground text-background hover:bg-foreground/90 transition-all font-mono text-[10px] uppercase tracking-widest"
             >
@@ -307,6 +318,7 @@ export const FriendLinkModerationTable = ({
             <Button
               size="sm"
               variant="outline"
+              disabled={isBatchPending}
               onClick={handleBatchReject}
               className="h-8 px-4 rounded-none border-border/50 hover:bg-red-500/10 hover:text-red-500 transition-all font-mono text-[10px] uppercase tracking-widest"
             >
@@ -320,6 +332,7 @@ export const FriendLinkModerationTable = ({
       <div className="hidden md:grid grid-cols-12 gap-4 px-4 py-2 border-b border-border/30 items-center bg-muted/5">
         <div className="col-span-1 flex justify-center">
           <Checkbox
+            disabled={isBatchPending}
             checked={allSelected}
             onCheckedChange={handleSelectAll}
             className="rounded-none border-border/50 data-[state=checked]:bg-foreground data-[state=checked]:text-background"
@@ -356,6 +369,7 @@ export const FriendLinkModerationTable = ({
             <div className="hidden md:grid grid-cols-12 gap-4 px-4 py-6 items-start hover:bg-accent/5 transition-colors">
               <div className="col-span-1 flex justify-center pt-1">
                 <Checkbox
+                  disabled={isBatchPending}
                   checked={selectedIds.has(item.id)}
                   onCheckedChange={() => handleSelectOne(item.id)}
                   className="rounded-none border-border/50 data-[state=checked]:bg-foreground data-[state=checked]:text-background"
@@ -446,6 +460,7 @@ export const FriendLinkModerationTable = ({
               {/* Actions */}
               <div className="col-span-2 flex justify-end">
                 <FriendLinkActions
+                  disabled={isBatchPending}
                   friendLinkId={item.id}
                   status={item.status}
                   friendLink={item}
@@ -458,6 +473,7 @@ export const FriendLinkModerationTable = ({
               <div className="flex justify-between items-start">
                 <div className="flex items-center gap-4">
                   <Checkbox
+                    disabled={isBatchPending}
                     checked={selectedIds.has(item.id)}
                     onCheckedChange={() => handleSelectOne(item.id)}
                     className="rounded-none border-border"
@@ -528,6 +544,7 @@ export const FriendLinkModerationTable = ({
 
               <div className="flex justify-end pt-4 border-t border-border/30">
                 <FriendLinkActions
+                  disabled={isBatchPending}
                   friendLinkId={item.id}
                   status={item.status}
                   friendLink={item}
@@ -541,6 +558,7 @@ export const FriendLinkModerationTable = ({
       {/* Pagination */}
       <div className="pt-12 px-2 border-t border-border/30">
         <AdminPagination
+          disabled={isBatchPending}
           currentPage={page}
           totalPages={totalPages}
           totalItems={response.total}
@@ -585,6 +603,7 @@ const StatusBadge = ({ status }: { status: string }) => {
 };
 
 interface FriendLinkActionsProps {
+  disabled?: boolean;
   friendLinkId: number;
   status: string;
   friendLink: {
@@ -597,6 +616,7 @@ interface FriendLinkActionsProps {
 }
 
 const FriendLinkActions = ({
+  disabled = false,
   friendLinkId,
   status,
   friendLink,
@@ -629,18 +649,25 @@ const FriendLinkActions = ({
   }, []);
 
   const handleApprove = () => {
+    if (isLoading) return;
     setIsOpen(false);
     approve({ data: { id: friendLinkId } });
   };
 
   const confirmDelete = () => {
+    if (!showDeleteConfirm || isLoading) return;
     adminDelete(
       { data: { id: friendLinkId } },
-      { onSuccess: () => setShowDeleteConfirm(false) },
+      {
+        onSuccess: (result) => {
+          if (result.error == null) setShowDeleteConfirm(false);
+        },
+      },
     );
   };
 
-  const isLoading = isApproving || isRejecting || isUpdating || isAdminDeleting;
+  const isLoading =
+    disabled || isApproving || isRejecting || isUpdating || isAdminDeleting;
 
   if (isFlare) {
     return (
@@ -696,7 +723,7 @@ const FriendLinkActions = ({
           message={m.friend_links_destroy_modal_desc()}
           confirmLabel={m.friend_links_destroy_modal_confirm()}
           isDanger
-          isLoading={isAdminDeleting}
+          isLoading={disabled || isAdminDeleting}
         />
         <RejectModal
           isOpen={showRejectModal}
@@ -744,7 +771,7 @@ const FriendLinkActions = ({
             )}
           </button>
 
-          {isOpen && (
+          {isOpen && !disabled && (
             <div className="absolute right-0 top-full mt-2 w-52 fuwari-card-base p-1.5 z-50 shadow-lg animate-in fade-in zoom-in-95 duration-200">
               <div className="space-y-0.5">
                 {status !== "approved" && (
@@ -806,7 +833,7 @@ const FriendLinkActions = ({
           message={m.friend_links_destroy_modal_desc()}
           confirmLabel={m.friend_links_destroy_modal_confirm()}
           isDanger={true}
-          isLoading={isAdminDeleting}
+          isLoading={disabled || isAdminDeleting}
         />
 
         <RejectModal
@@ -855,7 +882,7 @@ const FriendLinkActions = ({
         )}
       </Button>
 
-      {isOpen && (
+      {isOpen && !disabled && (
         <div className="absolute right-0 top-full mt-2 w-48 bg-background border border-border/30 z-50 p-1 animate-in fade-in zoom-in-95 duration-200">
           <div className="space-y-0.5">
             {status !== "approved" && (
@@ -916,7 +943,7 @@ const FriendLinkActions = ({
         message={m.friend_links_destroy_modal_desc()}
         confirmLabel={m.friend_links_destroy_modal_confirm()}
         isDanger={true}
-        isLoading={isAdminDeleting}
+        isLoading={disabled || isAdminDeleting}
       />
 
       <RejectModal
@@ -1135,9 +1162,9 @@ const EditModal = ({
     onConfirm({
       siteName: data.siteName,
       siteUrl: data.siteUrl,
-      description: data.description || undefined,
-      logoUrl: data.logoUrl || undefined,
-      contactEmail: data.contactEmail || undefined,
+      description: data.description ?? "",
+      logoUrl: data.logoUrl ?? "",
+      contactEmail: data.contactEmail ?? "",
     });
   };
 
@@ -1353,6 +1380,7 @@ const FuwariStatusBadge = ({ status }: { status: FriendLinkStatus }) => {
 interface FuwariFriendLinkModerationTableProps {
   isLoading: boolean;
   isError: boolean;
+  isBatchPending: boolean;
   response: FuwariFriendLinksResponse | undefined;
   selectedIds: Set<number>;
   setSelectedIds: (s: Set<number>) => void;
@@ -1384,6 +1412,7 @@ type FuwariFriendLinksResponse = {
 function FuwariFriendLinkModerationTable({
   isLoading,
   isError,
+  isBatchPending,
   response,
   selectedIds,
   setSelectedIds,
@@ -1416,15 +1445,34 @@ function FuwariFriendLinkModerationTable({
 
   if (!response || response.items.length === 0) {
     return (
-      <div className="fuwari-card-base p-16 flex flex-col items-center justify-center gap-4">
-        <Link2Off size={36} strokeWidth={1} className="fuwari-text-30" />
-        <p className="text-sm fuwari-text-50">{m.friend_links_empty()}</p>
-      </div>
+      <>
+        <div className="fuwari-card-base p-16 flex flex-col items-center justify-center gap-4">
+          <Link2Off size={36} strokeWidth={1} className="fuwari-text-30" />
+          <p className="text-sm fuwari-text-50">{m.friend_links_empty()}</p>
+        </div>
+        <AdminPagination
+          disabled={isBatchPending}
+          currentPage={page}
+          totalPages={Math.ceil((response?.total ?? 0) / PAGE_SIZE)}
+          totalItems={response?.total ?? 0}
+          itemsPerPage={PAGE_SIZE}
+          currentPageItemCount={0}
+          onPageChange={(nextPage) =>
+            navigate({
+              search: ((prev: Record<string, unknown>) => ({
+                ...prev,
+                page: nextPage,
+              })) as never,
+            })
+          }
+        />
+      </>
     );
   }
 
   const allSelected =
-    response.items.length > 0 && selectedIds.size === response.items.length;
+    response.items.length > 0 &&
+    response.items.every((item) => selectedIds.has(item.id));
   const totalPages = Math.ceil(response.total / PAGE_SIZE);
 
   return (
@@ -1437,6 +1485,7 @@ function FuwariFriendLinkModerationTable({
               {m.friend_links_batch_selected({ count: selectedIds.size })}
             </span>
             <button
+              disabled={isBatchPending}
               onClick={() => setSelectedIds(new Set())}
               className="text-xs fuwari-text-50 hover:text-(--fuwari-primary) transition-colors"
             >
@@ -1446,6 +1495,7 @@ function FuwariFriendLinkModerationTable({
           <div className="flex items-center gap-2.5">
             <Button
               size="sm"
+              disabled={isBatchPending}
               onClick={handleBatchApprove}
               className="h-9 px-4 rounded-xl text-sm font-bold active:scale-95 transition-all flex items-center gap-1.5"
             >
@@ -1455,6 +1505,7 @@ function FuwariFriendLinkModerationTable({
             <Button
               size="sm"
               variant="outline"
+              disabled={isBatchPending}
               onClick={handleBatchReject}
               className="h-9 px-4 rounded-xl text-sm font-medium text-red-500 bg-red-500/5 border-red-500/20 hover:bg-red-500/10 hover:text-red-500 active:scale-95 transition-all flex items-center gap-1.5"
             >
@@ -1470,7 +1521,11 @@ function FuwariFriendLinkModerationTable({
         {/* List Header (Desktop) */}
         <div className="hidden md:grid grid-cols-12 gap-4 px-1 py-3 items-center border-b border-(--fuwari-input-border)">
           <div className="col-span-1 flex justify-center">
-            <Checkbox checked={allSelected} onCheckedChange={handleSelectAll} />
+            <Checkbox
+              disabled={isBatchPending}
+              checked={allSelected}
+              onCheckedChange={handleSelectAll}
+            />
           </div>
           <div className="col-span-2 text-xs fuwari-text-50 font-bold">
             {m.friend_links_th_submitter()}
@@ -1504,6 +1559,7 @@ function FuwariFriendLinkModerationTable({
               <div className="hidden md:grid grid-cols-12 gap-4 px-1 py-5 items-start">
                 <div className="col-span-1 flex justify-center pt-1">
                   <Checkbox
+                    disabled={isBatchPending}
                     checked={selectedIds.has(item.id)}
                     onCheckedChange={() => handleSelectOne(item.id)}
                   />
@@ -1599,6 +1655,7 @@ function FuwariFriendLinkModerationTable({
                 {/* Actions */}
                 <div className="col-span-2 flex justify-end">
                   <FriendLinkActions
+                    disabled={isBatchPending}
                     friendLinkId={item.id}
                     status={item.status}
                     friendLink={item}
@@ -1611,6 +1668,7 @@ function FuwariFriendLinkModerationTable({
                 <div className="flex justify-between items-start">
                   <div className="flex items-center gap-4">
                     <Checkbox
+                      disabled={isBatchPending}
                       checked={selectedIds.has(item.id)}
                       onCheckedChange={() => handleSelectOne(item.id)}
                     />
@@ -1687,6 +1745,7 @@ function FuwariFriendLinkModerationTable({
 
                 <div className="flex justify-end pt-3 border-t border-(--fuwari-input-border)">
                   <FriendLinkActions
+                    disabled={isBatchPending}
                     friendLinkId={item.id}
                     status={item.status}
                     friendLink={item}
@@ -1701,6 +1760,7 @@ function FuwariFriendLinkModerationTable({
       {/* Pagination */}
       <div className="px-1">
         <AdminPagination
+          disabled={isBatchPending}
           currentPage={page}
           totalPages={totalPages}
           totalItems={response.total}

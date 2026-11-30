@@ -14,6 +14,7 @@ export function toPostEditorSnapshot(post: PostEditorData) {
     categoryId: post.categoryId ?? null,
     skillId: post.skillId,
     contentRef: post.contentJson,
+    authorId: post.authorId,
     visibility: post.visibility,
     password: post.password,
     passwordChannel: post.passwordChannel,

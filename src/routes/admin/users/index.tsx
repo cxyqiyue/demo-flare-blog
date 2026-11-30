@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Search } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useUrlSearchInput } from "@/hooks/use-url-search-input";
 import { z } from "zod";
 import { Input } from "@/components/ui/input";
 import {
@@ -14,7 +14,7 @@ import { m } from "@/paraglide/messages";
 
 const searchSchema = z.object({
   search: z.string().optional(),
-  page: z.number().optional().default(1).catch(1),
+  page: z.number().int().positive().optional().default(1).catch(1),
 });
 
 export const Route = createFileRoute("/admin/users/")({
@@ -39,24 +39,9 @@ export const Route = createFileRoute("/admin/users/")({
 function UsersAdminPage() {
   const { search, page } = Route.useSearch();
   const navigate = Route.useNavigate();
-  const [searchInput, setSearchInput] = useState(search || "");
-
-  // Debounce search input
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      if (searchInput !== search) {
-        navigate({
-          search: (prev: ReturnType<typeof Route.useSearch>) => ({
-            ...prev,
-            search: searchInput || undefined,
-            page: 1, // Reset page on search
-          }),
-        });
-      }
-    }, 500);
-
-    return () => clearTimeout(timer);
-  }, [searchInput, navigate, search]);
+  const [searchInput, setSearchInput] = useUrlSearchInput(search, (value) => {
+    void navigate({ search: (prev: ReturnType<typeof Route.useSearch>) => ({ ...prev, search: value || undefined, page: 1 }) });
+  });
 
   if (isFlare) {
     return (
@@ -112,6 +97,7 @@ function UsersAdminPage() {
         <div className="relative w-full md:w-64 group">
           <Search className="absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground w-3.5 h-3.5 transition-colors group-focus-within:text-foreground" />
           <Input
+            aria-label={m.users_search_placeholder()}
             placeholder={m.users_search_placeholder()}
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
@@ -160,7 +146,8 @@ function FuwariUsersAdminPage({
           <div className="relative w-full md:w-72">
             <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 fuwari-text-30 w-4 h-4 pointer-events-none" />
             <Input
-              placeholder={m.users_search_placeholder()}
+              aria-label={m.users_search_placeholder()}
+            placeholder={m.users_search_placeholder()}
               value={searchInput}
               onChange={(e) => onSearchInputChange(e.target.value)}
               className="pl-9 h-10"

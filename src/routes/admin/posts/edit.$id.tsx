@@ -107,7 +107,7 @@ function EditPost() {
 
   const handleSave = async (data: PostEditorData) => {
     const publishedAt =
-      data.status === "published" && !post.publishedAt
+      data.status === "published" && !data.publishedAt
         ? new Date()
         : data.publishedAt;
 
@@ -122,12 +122,13 @@ function EditPost() {
           },
         },
       }),
-      setPostTagsFn({
-        data: {
-          postId: post.id,
-          tagIds: data.tagIds,
-        },
-      }),
+      [...data.tagIds].sort().join(",") !==
+      tags
+        .map((tag) => tag.id)
+        .sort()
+        .join(",")
+        ? setPostTagsFn({ data: { postId: post.id, tagIds: data.tagIds } })
+        : Promise.resolve(),
     ]);
 
     if (updateResult.error) {
@@ -151,6 +152,7 @@ function EditPost() {
 
   return (
     <PostEditor
+      key={postId}
       initialData={initialData}
       canEditAuthor={authorManager?.canEdit ?? false}
       authorCandidates={authorManager?.accounts ?? []}

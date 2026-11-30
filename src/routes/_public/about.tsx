@@ -73,6 +73,7 @@ function AboutPage() {
 
   const onSave = async (title: string, markdown: string): Promise<boolean> => {
     if (saving) return false;
+    setEditing(true);
     setSaving(true);
     try {
       const result = await saveAboutArticleFn({
@@ -85,7 +86,6 @@ function AboutPage() {
       await queryClient.invalidateQueries({
         queryKey: ABOUT_KEYS.all,
       });
-      setEditing(false);
       toast.success(m.about_save_success());
       return true;
     } catch {

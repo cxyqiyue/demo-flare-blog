@@ -1,5 +1,5 @@
 import type { JSONContent } from "@tiptap/react";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { jsonContentToMarkdown } from "@/features/import-export/utils/markdown-serializer";
 
 export type MarkdownEditorMode = "rich" | "markdown";
@@ -12,68 +12,89 @@ export interface UseMarkdownModeResult {
   converting: boolean;
   /** 从富文本切到 Markdown：把当前富文本转成 Markdown 源码 */
   switchToMarkdown: (currentContent: JSONContent | null) => void;
-  /** 从 Markdown 切回富文本：返回转换后的 JSON，供调用方 setContent */
+  /** 转换期间若源码被继续编辑，保留源码并返回 null。 */
   switchToRich: () => Promise<JSONContent | null>;
-  /** 以 Markdown 源码提交：转换为 JSON 后调用 submit，成功后清空源码 */
+  /** 成功后仅清空已提交的源码，保留等待期间继续输入的内容。 */
   submitInMarkdown: (
     submit: (content: JSONContent) => Promise<boolean | undefined>,
   ) => Promise<boolean | undefined>;
 }
 
-/**
- * 编辑器「富文本 / Markdown」双模式。
- * 动态与评论编辑器共用，Markdown 模式直接编辑源码，提交时统一经
- * markdownToJsonContent 转成 TipTap JSON 再入库。
- */
 export function useMarkdownMode(
   initialMode: MarkdownEditorMode = "rich",
 ): UseMarkdownModeResult {
   const [mode, setMode] = useState<MarkdownEditorMode>(initialMode);
-  const [markdownText, setMarkdownText] = useState("");
+  const [markdownText, updateMarkdownText] = useState("");
+  const markdownTextRef = useRef("");
+  const busyRef = useRef(false);
+  const activeRef = useRef(true);
+  useEffect(() => {
+    activeRef.current = true;
+    return () => { activeRef.current = false; };
+  }, []);
   const [converting, setConverting] = useState(false);
 
-  const switchToMarkdown = useCallback((currentContent: JSONContent | null) => {
-    if (
-      currentContent?.type === "doc" &&
-      (currentContent.content?.length ?? 0) > 0
-    ) {
-      setMarkdownText(jsonContentToMarkdown(currentContent).trimEnd());
-    } else {
-      setMarkdownText("");
-    }
-    setMode("markdown");
+  const setMarkdownText = useCallback((text: string) => {
+    markdownTextRef.current = text;
+    updateMarkdownText(text);
   }, []);
 
+  const switchToMarkdown = useCallback(
+    (currentContent: JSONContent | null) => {
+      if (busyRef.current) return;
+      setMarkdownText(
+        currentContent?.type === "doc" &&
+          (currentContent.content?.length ?? 0) > 0
+          ? jsonContentToMarkdown(currentContent).trimEnd()
+          : "",
+      );
+      setMode("markdown");
+    },
+    [setMarkdownText],
+  );
+
   const switchToRich = useCallback(async () => {
+    if (busyRef.current) return null;
+    const source = markdownTextRef.current;
+    busyRef.current = true;
     setConverting(true);
     try {
       const { markdownToJsonContent } = await import(
         "@/features/import-export/utils/markdown-parser"
       );
-      const json = await markdownToJsonContent(markdownText || "");
+      const json = await markdownToJsonContent(source);
+      if (!activeRef.current || markdownTextRef.current !== source) return null;
       setMode("rich");
       return json;
     } finally {
+      busyRef.current = false;
       setConverting(false);
     }
-  }, [markdownText]);
+  }, []);
 
   const submitInMarkdown = useCallback(
     async (submit: (content: JSONContent) => Promise<boolean | undefined>) => {
+      if (busyRef.current) return false;
+      const source = markdownTextRef.current;
+      busyRef.current = true;
       setConverting(true);
       try {
         const { markdownToJsonContent } = await import(
           "@/features/import-export/utils/markdown-parser"
         );
-        const json = await markdownToJsonContent(markdownText || "");
+        const json = await markdownToJsonContent(source);
+        if (!activeRef.current) return false;
         const ok = await submit(json);
-        if (ok !== false) setMarkdownText("");
+        if (activeRef.current && ok !== false && markdownTextRef.current === source) {
+          setMarkdownText("");
+        }
         return ok;
       } finally {
+        busyRef.current = false;
         setConverting(false);
       }
     },
-    [markdownText],
+    [setMarkdownText],
   );
 
   return {

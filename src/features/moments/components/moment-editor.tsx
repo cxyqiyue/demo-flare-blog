@@ -26,7 +26,7 @@ import {
   Underline as UnderlineIcon,
   Undo,
 } from "lucide-react";
-import { useCallback, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { getMomentExtensions } from "@/features/moments/components/moment-editor-config";
 import { useMarkdownMode } from "@/lib/markdown/markdown-mode";
@@ -37,6 +37,10 @@ interface MomentEditorProps {
   onSubmit: (content: JSONContent) => Promise<boolean>;
   isSubmitting?: boolean;
   onCancel?: () => void;
+  /** Finish only a successful save of the still-current editor session. */
+  onSaved?: () => void;
+  /** Include associated editable fields, such as the video URL, in the draft. */
+  draftKey?: string;
   initialContent?: JSONContent | null;
   allowEmpty?: boolean;
 }
@@ -73,14 +77,33 @@ export function MomentEditor({
   onSubmit,
   isSubmitting,
   onCancel,
+  onSaved,
+  draftKey = "",
   initialContent,
   allowEmpty = false,
 }: MomentEditorProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const editorRef = useRef<TiptapEditor | null>(null);
+  const activeRef = useRef(true);
+  const submittingRef = useRef(false);
+  const sessionRef = useRef(0);
+  const onSavedRef = useRef(onSaved);
+  onSavedRef.current = onSaved;
+  useEffect(() => {
+    activeRef.current = true;
+    return () => {
+      activeRef.current = false;
+    };
+  }, []);
 
   const markdownMode = useMarkdownMode();
   const { mode, markdownText, setMarkdownText, converting } = markdownMode;
+  const draftRef = useRef({ mode, markdownText, draftKey });
+  draftRef.current = { mode, markdownText, draftKey };
+  const handleMarkdownChange = (text: string) => {
+    draftRef.current.markdownText = text;
+    setMarkdownText(text);
+  };
 
   const handlePaste = useCallback(
     createMarkdownPasteHandler(() => editorRef.current),
@@ -175,10 +198,12 @@ export function MomentEditor({
   );
 
   const handleToggleMode = () => {
-    if (converting) return;
+    if (converting || isSubmitting || submittingRef.current) return;
     if (mode === "markdown") {
       void markdownMode.switchToRich().then((json) => {
-        if (json && editor) editor.commands.setContent(json);
+        if (json && activeRef.current && editor && !editor.isDestroyed) {
+          editor.commands.setContent(json);
+        }
       });
     } else {
       markdownMode.switchToMarkdown(editor ? editor.getJSON() : null);
@@ -186,20 +211,47 @@ export function MomentEditor({
   };
 
   const handleSubmit = async () => {
-    if (converting || isSubmitting) return;
-    if (mode === "markdown") {
-      if (!markdownText.trim()) {
-        if (allowEmpty) await onSubmit({ type: "doc", content: [] });
-        return;
-      }
-      const ok = await markdownMode.submitInMarkdown(onSubmit);
-      if (ok) editor?.commands.clearContent();
+    if (converting || isSubmitting || submittingRef.current || !editor) return;
+    if (
+      mode === "markdown"
+        ? !markdownText.trim() && !allowEmpty
+        : isEmpty && !allowEmpty
+    )
       return;
-    }
-    if (!editor || (isEmpty && !allowEmpty) || isSubmitting) return;
-    const ok = await onSubmit(editor.getJSON());
-    if (ok) {
+    submittingRef.current = true;
+    const session = sessionRef.current;
+    const readDraft = () =>
+      JSON.stringify({ ...draftRef.current, content: editor.getJSON() });
+    const submitted = readDraft();
+    const submitCurrentDraft = async (
+      content: JSONContent,
+    ): Promise<boolean> => {
+      const saved = await onSubmit(content);
+      if (
+        !saved ||
+        !activeRef.current ||
+        sessionRef.current !== session ||
+        editor.isDestroyed ||
+        readDraft() !== submitted
+      )
+        return false;
+      // The parent may clear associated fields or close this session only here.
       editor.commands.clearContent();
+      onSavedRef.current?.();
+      return true;
+    };
+    try {
+      if (mode === "markdown" && markdownText.trim()) {
+        await markdownMode.submitInMarkdown(submitCurrentDraft);
+      } else {
+        await submitCurrentDraft(
+          mode === "markdown" ? { type: "doc", content: [] } : editor.getJSON(),
+        );
+      }
+    } catch {
+      // The caller reports the failure; keep the complete draft for retry.
+    } finally {
+      submittingRef.current = false;
     }
   };
 
@@ -363,7 +415,7 @@ export function MomentEditor({
           </div>
           <textarea
             value={markdownText}
-            onChange={(event) => setMarkdownText(event.target.value)}
+            onChange={(event) => handleMarkdownChange(event.target.value)}
             placeholder={m.moments_composer_placeholder()}
             spellCheck={false}
             className="min-h-[120px] w-full bg-transparent px-3 py-3 text-sm leading-relaxed text-foreground focus:outline-none placeholder:text-muted-foreground/30 font-mono resize-y"
@@ -379,7 +431,10 @@ export function MomentEditor({
           {onCancel && (
             <button
               type="button"
-              onClick={onCancel}
+              onClick={() => {
+                sessionRef.current += 1;
+                onCancel();
+              }}
               className="text-[10px] uppercase tracking-widest text-muted-foreground/60 hover:text-foreground transition-colors"
             >
               {m.comments_editor_cancel()}

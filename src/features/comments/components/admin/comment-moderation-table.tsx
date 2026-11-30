@@ -8,9 +8,9 @@ import {
   MessageSquareOff,
   Trash2,
 } from "lucide-react";
-import { useState } from "react";
 import { toast } from "sonner";
 import { AdminPagination } from "@/components/admin/admin-pagination";
+import { useAdminBatchSelection } from "@/components/admin/use-admin-batch-selection";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ExpandableContent } from "@/features/theme/themes/default/components/comments/view/expandable-content";
@@ -55,69 +55,53 @@ export const CommentModerationTable = ({
     }),
   );
 
-  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
-  const { moderateAsync } = useAdminComments();
+  const {
+    selectedIds,
+    allSelected,
+    setSelectedIds,
+    handleSelectAll,
+    handleSelectOne,
+    isBatchPending,
+    runSelectedBatch,
+  } = useAdminBatchSelection(
+    JSON.stringify([status, postId, userName, page]),
+    response?.items.map((item) => item.id) ?? [],
+  );
+  const { moderateAsync } = useAdminComments({ batch: true });
   const queryClient = useQueryClient();
 
-  const handleSelectAll = () => {
-    if (!response) return;
-    if (selectedIds.size === response.items.length) {
-      setSelectedIds(new Set());
-    } else {
-      setSelectedIds(new Set(response.items.map((item) => item.id)));
-    }
-  };
-
-  const handleSelectOne = (id: number) => {
-    const newSelected = new Set(selectedIds);
-    if (newSelected.has(id)) {
-      newSelected.delete(id);
-    } else {
-      newSelected.add(id);
-    }
-    setSelectedIds(newSelected);
-  };
-
   const handleBatchApprove = async () => {
-    if (selectedIds.size === 0) return;
+    const batch = runSelectedBatch((id) =>
+      moderateAsync({ data: { id, status: "published" } }),
+    );
+    if (!batch) return;
     const toastId = toast.loading(
       m.comments_batch_approve_loading({ count: selectedIds.size }),
     );
-    try {
-      await Promise.all(
-        Array.from(selectedIds).map((id) =>
-          moderateAsync({ data: { id, status: "published" } }),
-        ),
-      );
+    const result = await batch;
+    if (result.failedIds.length) {
+      toast.error(m.comments_batch_partial_fail(), { id: toastId });
+    } else {
       toast.success(m.comments_batch_approve_success(), { id: toastId });
-      setSelectedIds(new Set());
-      queryClient.invalidateQueries({ queryKey: COMMENTS_KEYS.all });
-    } catch (caughtError) {
-      toast.error(m.comments_batch_partial_fail(), {
-        id: toastId,
-      });
     }
+    queryClient.invalidateQueries({ queryKey: COMMENTS_KEYS.all });
   };
 
   const handleBatchTrash = async () => {
-    if (selectedIds.size === 0) return;
+    const batch = runSelectedBatch((id) =>
+      moderateAsync({ data: { id, status: "deleted" } }),
+    );
+    if (!batch) return;
     const toastId = toast.loading(
       m.comments_batch_trash_loading({ count: selectedIds.size }),
     );
-    try {
-      await Promise.all(
-        Array.from(selectedIds).map((id) =>
-          moderateAsync({ data: { id, status: "deleted" } }),
-        ),
-      );
+    const result = await batch;
+    if (result.failedIds.length) {
+      toast.error(m.comments_batch_partial_fail(), { id: toastId });
+    } else {
       toast.success(m.comments_batch_trash_success(), { id: toastId });
-      setSelectedIds(new Set());
-      queryClient.invalidateQueries({ queryKey: COMMENTS_KEYS.all });
-    } catch (caughtError) {
-      toast.error(m.comments_batch_partial_fail(), {
-        id: toastId,
-      });
     }
+    queryClient.invalidateQueries({ queryKey: COMMENTS_KEYS.all });
   };
 
   if (isFuwari) {
@@ -125,6 +109,7 @@ export const CommentModerationTable = ({
       <FuwariCommentModerationTable
         isLoading={isLoading}
         isError={isError}
+        isBatchPending={isBatchPending}
         response={response}
         selectedIds={selectedIds}
         setSelectedIds={setSelectedIds}
@@ -156,15 +141,31 @@ export const CommentModerationTable = ({
 
   if (!response || response.items.length === 0) {
     return (
-      <div className="py-24 flex flex-col items-center justify-center text-muted-foreground font-serif italic gap-4 border-t border-border">
-        <MessageSquareOff size={40} strokeWidth={1} className="opacity-20" />
-        <p>{m.comments_empty()}</p>
-      </div>
+      <>
+        <div className="py-24 flex flex-col items-center justify-center text-muted-foreground font-serif italic gap-4 border-t border-border">
+          <MessageSquareOff size={40} strokeWidth={1} className="opacity-20" />
+          <p>{m.comments_empty()}</p>
+        </div>
+        <AdminPagination
+          disabled={isBatchPending}
+          currentPage={page}
+          totalPages={Math.ceil((response?.total ?? 0) / PAGE_SIZE)}
+          totalItems={response?.total ?? 0}
+          itemsPerPage={PAGE_SIZE}
+          currentPageItemCount={0}
+          onPageChange={(nextPage) =>
+            navigate({
+              search: ((prev: Record<string, unknown>) => ({
+                ...prev,
+                page: nextPage,
+              })) as never,
+            })
+          }
+        />
+      </>
     );
   }
 
-  const allSelected =
-    response.items.length > 0 && selectedIds.size === response.items.length;
   const totalPages = Math.ceil(response.total / PAGE_SIZE);
 
   if (isFlare) {
@@ -173,6 +174,7 @@ export const CommentModerationTable = ({
         <div className="flex flex-wrap items-center gap-2 rounded-xl bg-muted/40 p-3">
           <label className="mr-auto flex items-center gap-2 text-sm">
             <Checkbox
+              disabled={isBatchPending}
               checked={allSelected}
               onCheckedChange={handleSelectAll}
               aria-label={m.comments_batch_selected({
@@ -187,6 +189,7 @@ export const CommentModerationTable = ({
                 type="button"
                 size="sm"
                 variant="outline"
+                disabled={isBatchPending}
                 onClick={handleBatchApprove}
               >
                 {m.comments_batch_approve()}
@@ -195,6 +198,7 @@ export const CommentModerationTable = ({
                 type="button"
                 size="sm"
                 variant="outline"
+                disabled={isBatchPending}
                 onClick={handleBatchTrash}
               >
                 {m.comments_batch_trash()}
@@ -203,6 +207,7 @@ export const CommentModerationTable = ({
                 type="button"
                 size="sm"
                 variant="ghost"
+                disabled={isBatchPending}
                 onClick={() => setSelectedIds(new Set())}
               >
                 {m.comments_batch_cancel()}
@@ -217,6 +222,7 @@ export const CommentModerationTable = ({
           >
             <div className="flex flex-wrap items-center gap-3">
               <Checkbox
+                disabled={isBatchPending}
                 checked={selectedIds.has(comment.id)}
                 onCheckedChange={() => handleSelectOne(comment.id)}
                 aria-label={`${m.comments_th_content()} #${comment.id}`}
@@ -286,12 +292,14 @@ export const CommentModerationTable = ({
               ) : null}
             </div>
             <CommentModerationActions
+              disabled={isBatchPending}
               commentId={comment.id}
               status={comment.status}
             />
           </article>
         ))}
         <AdminPagination
+          disabled={isBatchPending}
           currentPage={page}
           totalPages={totalPages}
           totalItems={response.total}
@@ -320,6 +328,7 @@ export const CommentModerationTable = ({
               {m.comments_batch_selected({ count: selectedIds.size })}
             </span>
             <button
+              disabled={isBatchPending}
               onClick={() => setSelectedIds(new Set())}
               className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground hover:text-foreground transition-colors"
             >
@@ -329,6 +338,7 @@ export const CommentModerationTable = ({
           <div className="flex items-center gap-3">
             <Button
               size="sm"
+              disabled={isBatchPending}
               onClick={handleBatchApprove}
               className="h-8 px-4 rounded-none bg-foreground text-background hover:bg-foreground/90 transition-all font-mono text-[10px] uppercase tracking-widest"
             >
@@ -337,6 +347,7 @@ export const CommentModerationTable = ({
             <Button
               size="sm"
               variant="outline"
+              disabled={isBatchPending}
               onClick={handleBatchTrash}
               className="h-8 px-4 rounded-none border-border/50 hover:bg-red-500/10 hover:text-red-500 transition-all font-mono text-[10px] uppercase tracking-widest"
             >
@@ -350,6 +361,7 @@ export const CommentModerationTable = ({
       <div className="hidden md:grid grid-cols-12 gap-4 px-4 py-2 border-b border-border/30 items-center bg-muted/5">
         <div className="col-span-1 flex justify-center">
           <Checkbox
+            disabled={isBatchPending}
             checked={allSelected}
             onCheckedChange={handleSelectAll}
             className="rounded-none border-border/50 data-[state=checked]:bg-foreground data-[state=checked]:text-background"
@@ -384,6 +396,7 @@ export const CommentModerationTable = ({
             <div className="hidden md:grid grid-cols-12 gap-4 px-4 py-6 items-start hover:bg-accent/5 transition-colors">
               <div className="col-span-1 flex justify-center pt-1">
                 <Checkbox
+                  disabled={isBatchPending}
                   checked={selectedIds.has(comment.id)}
                   onCheckedChange={() => handleSelectOne(comment.id)}
                   className="rounded-none border-border/50 data-[state=checked]:bg-foreground data-[state=checked]:text-background"
@@ -533,6 +546,7 @@ export const CommentModerationTable = ({
               {/* Actions */}
               <div className="col-span-2 flex justify-end">
                 <CommentModerationActions
+                  disabled={isBatchPending}
                   commentId={comment.id}
                   status={comment.status}
                 />
@@ -544,6 +558,7 @@ export const CommentModerationTable = ({
               <div className="flex justify-between items-start">
                 <div className="flex items-center gap-4">
                   <Checkbox
+                    disabled={isBatchPending}
                     checked={selectedIds.has(comment.id)}
                     onCheckedChange={() => handleSelectOne(comment.id)}
                     className="rounded-none border-border"
@@ -640,6 +655,7 @@ export const CommentModerationTable = ({
 
               <div className="flex justify-end pt-4 border-t border-border/30">
                 <CommentModerationActions
+                  disabled={isBatchPending}
                   commentId={comment.id}
                   status={comment.status}
                 />
@@ -652,6 +668,7 @@ export const CommentModerationTable = ({
       {/* Pagination Container */}
       <div className="pt-12 px-2 border-t border-border/30">
         <AdminPagination
+          disabled={isBatchPending}
           currentPage={page}
           totalPages={totalPages}
           totalItems={response.total}
@@ -700,6 +717,7 @@ const StatusBadge = ({ status }: { status: string }) => {
 interface FuwariCommentModerationTableProps {
   isLoading: boolean;
   isError: boolean;
+  isBatchPending: boolean;
   response: FuwariCommentsResponse | undefined;
   selectedIds: Set<number>;
   setSelectedIds: (s: Set<number>) => void;
@@ -756,6 +774,7 @@ function FuwariStatusBadge({ status }: { status: CommentStatus }) {
 function FuwariCommentModerationTable({
   isLoading,
   isError,
+  isBatchPending,
   response,
   selectedIds,
   setSelectedIds,
@@ -786,19 +805,38 @@ function FuwariCommentModerationTable({
 
   if (!response || response.items.length === 0) {
     return (
-      <div className="fuwari-card-base p-16 flex flex-col items-center justify-center gap-4">
-        <MessageSquareOff
-          size={36}
-          strokeWidth={1}
-          className="fuwari-text-30"
+      <>
+        <div className="fuwari-card-base p-16 flex flex-col items-center justify-center gap-4">
+          <MessageSquareOff
+            size={36}
+            strokeWidth={1}
+            className="fuwari-text-30"
+          />
+          <p className="text-sm fuwari-text-50">{m.comments_empty()}</p>
+        </div>
+        <AdminPagination
+          disabled={isBatchPending}
+          currentPage={page}
+          totalPages={Math.ceil((response?.total ?? 0) / PAGE_SIZE)}
+          totalItems={response?.total ?? 0}
+          itemsPerPage={PAGE_SIZE}
+          currentPageItemCount={0}
+          onPageChange={(nextPage) =>
+            navigate({
+              search: ((prev: Record<string, unknown>) => ({
+                ...prev,
+                page: nextPage,
+              })) as never,
+            })
+          }
         />
-        <p className="text-sm fuwari-text-50">{m.comments_empty()}</p>
-      </div>
+      </>
     );
   }
 
   const allSelected =
-    response.items.length > 0 && selectedIds.size === response.items.length;
+    response.items.length > 0 &&
+    response.items.every((item) => selectedIds.has(item.id));
   const totalPages = Math.ceil(response.total / PAGE_SIZE);
 
   return (
@@ -811,6 +849,7 @@ function FuwariCommentModerationTable({
               {m.comments_batch_selected({ count: selectedIds.size })}
             </span>
             <button
+              disabled={isBatchPending}
               onClick={() => setSelectedIds(new Set())}
               className="text-xs fuwari-text-50 hover:text-(--fuwari-primary) transition-colors"
             >
@@ -820,6 +859,7 @@ function FuwariCommentModerationTable({
           <div className="flex items-center gap-2.5">
             <Button
               size="sm"
+              disabled={isBatchPending}
               onClick={handleBatchApprove}
               className="h-9 px-4 rounded-xl text-sm font-bold active:scale-95 transition-all flex items-center gap-1.5"
             >
@@ -829,6 +869,7 @@ function FuwariCommentModerationTable({
             <Button
               size="sm"
               variant="outline"
+              disabled={isBatchPending}
               onClick={handleBatchTrash}
               className="h-9 px-4 rounded-xl text-sm font-medium text-red-500 bg-red-500/5 border-red-500/20 hover:bg-red-500/10 hover:text-red-500 active:scale-95 transition-all flex items-center gap-1.5"
             >
@@ -844,7 +885,11 @@ function FuwariCommentModerationTable({
         {/* List Header (Desktop) */}
         <div className="hidden md:grid grid-cols-12 gap-4 px-1 py-3 items-center border-b border-(--fuwari-input-border)">
           <div className="col-span-1 flex justify-center">
-            <Checkbox checked={allSelected} onCheckedChange={handleSelectAll} />
+            <Checkbox
+              disabled={isBatchPending}
+              checked={allSelected}
+              onCheckedChange={handleSelectAll}
+            />
           </div>
           <div className="col-span-2 text-xs fuwari-text-50 font-bold">
             {m.comments_th_author()}
@@ -876,6 +921,7 @@ function FuwariCommentModerationTable({
               <div className="hidden md:grid grid-cols-12 gap-4 px-1 py-5 items-start">
                 <div className="col-span-1 flex justify-center pt-1">
                   <Checkbox
+                    disabled={isBatchPending}
                     checked={selectedIds.has(comment.id)}
                     onCheckedChange={() => handleSelectOne(comment.id)}
                   />
@@ -1023,6 +1069,7 @@ function FuwariCommentModerationTable({
                 {/* Actions */}
                 <div className="col-span-2 flex justify-end">
                   <CommentModerationActions
+                    disabled={isBatchPending}
                     commentId={comment.id}
                     status={comment.status}
                   />
@@ -1034,6 +1081,7 @@ function FuwariCommentModerationTable({
                 <div className="flex justify-between items-start">
                   <div className="flex items-center gap-4">
                     <Checkbox
+                      disabled={isBatchPending}
                       checked={selectedIds.has(comment.id)}
                       onCheckedChange={() => handleSelectOne(comment.id)}
                     />
@@ -1132,6 +1180,7 @@ function FuwariCommentModerationTable({
 
                 <div className="flex justify-end pt-3 border-t border-(--fuwari-input-border)">
                   <CommentModerationActions
+                    disabled={isBatchPending}
                     commentId={comment.id}
                     status={comment.status}
                   />
@@ -1145,6 +1194,7 @@ function FuwariCommentModerationTable({
       {/* Pagination */}
       <div className="px-1">
         <AdminPagination
+          disabled={isBatchPending}
           currentPage={page}
           totalPages={totalPages}
           totalItems={response.total}

@@ -1,4 +1,4 @@
-import { and, count, desc, eq } from "drizzle-orm";
+import { and, count, desc, eq, ne } from "drizzle-orm";
 import type { FriendLinkStatus } from "@/lib/db/schema";
 import { FriendLinksTable, user } from "@/lib/db/schema";
 
@@ -98,6 +98,20 @@ export async function updateFriendLink(
     .update(FriendLinksTable)
     .set(data)
     .where(eq(FriendLinksTable.id, id))
+    .returning();
+  return friendLink;
+}
+
+/** Return a row only for the request that actually changes moderation status. */
+export async function transitionFriendLinkStatus(
+  db: DB,
+  id: number,
+  status: FriendLinkStatus,
+  rejectionReason: string | null = null,
+) {
+  const [friendLink] = await db.update(FriendLinksTable)
+    .set({ status, rejectionReason })
+    .where(and(eq(FriendLinksTable.id, id), ne(FriendLinksTable.status, status)))
     .returning();
   return friendLink;
 }
