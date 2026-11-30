@@ -65,8 +65,7 @@ export function LoginForm({ form, isEmailConfigured }: LoginFormProps) {
                 {isEmailConfigured && (
                   <Link
                     to="/forgot-password"
-                    tabIndex={-1}
-                    className="text-[9px] font-mono text-muted-foreground/40 hover:text-foreground transition-colors"
+                                        className="text-[9px] font-mono text-muted-foreground/40 hover:text-foreground transition-colors"
                   >
                     [ {m.login_forgot_password()} ]
                   </Link>

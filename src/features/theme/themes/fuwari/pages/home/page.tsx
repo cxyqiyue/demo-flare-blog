@@ -43,7 +43,7 @@ export function HomePage({
         </div>
       )}
 
-      {posts.length > 0 && (
+      {(posts.length > 0 || page > 1) && (
         <div className="fuwari-card-base fuwari-onload-animation px-5 py-4 md:px-6 md:py-5">
           <Pagination
             page={page}

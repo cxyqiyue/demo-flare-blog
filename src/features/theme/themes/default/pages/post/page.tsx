@@ -1,3 +1,4 @@
+import { preferredScrollBehavior } from "@/lib/scroll-behavior";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, ArrowUp, Pencil, Share2, Sparkles } from "lucide-react";
 import { Suspense, useEffect, useState } from "react";
@@ -202,7 +203,7 @@ export function PostPage({ post, hideAdminEdit }: PostPageProps) {
         }`}
       >
         <button
-          onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+          onClick={() => window.scrollTo({ top: 0, behavior: preferredScrollBehavior() })}
           className="group flex flex-col items-center gap-1.5"
         >
           <ArrowUp

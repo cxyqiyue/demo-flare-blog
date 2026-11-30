@@ -6,7 +6,7 @@ import {
 import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
 import theme from "@theme";
 import type { JSONContent } from "@tiptap/react";
-import { useCallback } from "react";
+import { useCallback, useEffect } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 import { sessionQuery } from "@/features/auth/queries";
@@ -62,9 +62,16 @@ export const Route = createFileRoute("/_public/moments")({
         });
     }
     const offset = (deps.page - 1) * MOMENTS_PER_PAGE;
-    await context.queryClient.ensureQueryData(
+    const pageData = await context.queryClient.ensureQueryData(
       publicMomentsPageQuery({ offset, limit: MOMENTS_PER_PAGE }),
     );
+    const lastPage = Math.max(1, Math.ceil(pageData.total / MOMENTS_PER_PAGE));
+    if (deps.page > lastPage)
+      throw redirect({
+        to: "/moments",
+        search: { page: lastPage > 1 ? lastPage : undefined },
+        replace: true,
+      });
 
     return {
       title: m.moments_title(),
@@ -94,6 +101,18 @@ function MomentsPage() {
   const { data: pageData } = useSuspenseQuery(
     publicMomentsPageQuery({ offset, limit: MOMENTS_PER_PAGE }),
   );
+  const lastPage = Math.max(1, Math.ceil(pageData.total / MOMENTS_PER_PAGE));
+  useEffect(() => {
+    if (currentPage > lastPage) {
+      void navigate({
+        search: (previous: z.infer<typeof searchSchema>) => ({
+          ...previous,
+          page: lastPage > 1 ? lastPage : undefined,
+        }),
+        replace: true,
+      });
+    }
+  }, [currentPage, lastPage, navigate]);
   const { data: session } = useQuery(sessionQuery);
   const user = session?.user;
   const isAdmin = user?.role === "admin" || user?.isSuperAdmin === true;

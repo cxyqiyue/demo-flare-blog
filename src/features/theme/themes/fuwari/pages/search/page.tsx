@@ -7,26 +7,29 @@ export function SearchPage({
   query,
   results,
   isSearching,
+  isError,
+  onRetry,
   onQueryChange,
   onSelectPost,
   onBack,
 }: SearchPageProps) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const hasQuery = query.trim() !== "";
+  const visibleResults = hasQuery && !isError ? results : [];
 
   useEffect(() => {
-    // Small delay to ensure the page has transitioned before focusing
     const timer = setTimeout(() => inputRef.current?.focus(), 150);
     return () => clearTimeout(timer);
   }, []);
 
   return (
     <div className="w-full max-w-4xl mx-auto flex flex-col gap-6 pb-12">
-      {/* Header Area */}
       <div
         className="fuwari-card-base p-6 md:p-8 flex items-center gap-4 fuwari-onload-animation"
         style={{ animationDelay: "100ms" }}
       >
         <button
+          type="button"
           onClick={onBack}
           className="group flex items-center justify-center w-10 h-10 rounded-xl bg-(--fuwari-btn-regular-bg) text-(--fuwari-btn-content) hover:bg-(--fuwari-btn-regular-bg-hover) transition-colors shrink-0"
           title={m.search_back()}
@@ -36,12 +39,13 @@ export function SearchPage({
             className="group-hover:-translate-x-0.5 transition-transform"
           />
         </button>
-
         <div className="relative flex-1 flex items-center">
           <Search className="absolute left-4 w-5 h-5 fuwari-text-30 pointer-events-none" />
           <input
             ref={inputRef}
-            type="text"
+            type="search"
+            aria-label={m.search_input_label()}
+            aria-controls="fuwari-search-results"
             value={query}
             onChange={(e) => onQueryChange(e.target.value)}
             placeholder={m.search_placeholder()}
@@ -55,8 +59,16 @@ export function SearchPage({
         </div>
       </div>
 
-      {/* Results Area */}
-      <div className="flex flex-col gap-4">
+      <div
+        id="fuwari-search-results"
+        className="flex flex-col gap-4"
+        aria-busy={hasQuery && isSearching}
+      >
+        {hasQuery && isSearching && (
+          <p role="status" className="py-8 text-center text-sm fuwari-text-50">
+            {m.posts_loading()}
+          </p>
+        )}
         {query.trim() === "" && (
           <div
             className="fuwari-card-base p-16 flex flex-col items-center justify-center text-center fuwari-onload-animation"
@@ -74,42 +86,59 @@ export function SearchPage({
           </div>
         )}
 
-        {query.trim() !== "" && !isSearching && results.length === 0 && (
+        {hasQuery && !isSearching && isError && (
           <div
-            className="fuwari-card-base p-12 flex flex-col items-center justify-center text-center fuwari-onload-animation"
+            role="alert"
+            className="fuwari-card-base p-12 flex items-center justify-center gap-4 text-center fuwari-onload-animation"
             style={{ animationDelay: "200ms" }}
           >
-            <div className="w-16 h-16 rounded-full bg-(--fuwari-btn-regular-bg) flex items-center justify-center mb-4 text-(--fuwari-btn-content)">
-              <Search size={24} strokeWidth={1.5} />
-            </div>
-            <h3 className="text-lg font-bold fuwari-text-75 mb-2">
-              {m.search_no_results()}
-            </h3>
-            <p className="text-sm fuwari-text-50">
-              {m.search_no_results_with_query({ query })}
-            </p>
+            <p className="text-lg fuwari-text-75">{m.search_failed()}</p>
+            <button
+              type="button"
+              onClick={onRetry}
+              className="text-sm font-semibold fuwari-text-90 underline underline-offset-4"
+            >
+              {m.error_retry()}
+            </button>
           </div>
         )}
 
-        {results.map((result, index) => (
+        {hasQuery &&
+          !isSearching &&
+          !isError &&
+          visibleResults.length === 0 && (
+            <div
+              role="status"
+              className="fuwari-card-base p-12 flex flex-col items-center justify-center text-center fuwari-onload-animation"
+              style={{ animationDelay: "200ms" }}
+            >
+              <div className="w-16 h-16 rounded-full bg-(--fuwari-btn-regular-bg) flex items-center justify-center mb-4 text-(--fuwari-btn-content)">
+                <Search size={24} strokeWidth={1.5} />
+              </div>
+              <h3 className="text-lg font-bold fuwari-text-75 mb-2">
+                {m.search_no_results()}
+              </h3>
+              <p className="text-sm fuwari-text-50">
+                {m.search_no_results_with_query({ query })}
+              </p>
+            </div>
+          )}
+
+        {visibleResults.map((result, index) => (
           <button
+            type="button"
             key={result.post.id}
             onClick={() => onSelectPost(result.post.slug)}
             className="fuwari-card-base p-6 text-left w-full group hover:-translate-y-1 hover:shadow-lg transition-all duration-300 flex flex-col gap-3 fuwari-onload-animation outline-none focus-visible:ring-2 focus-visible:ring-(--fuwari-primary)/50"
             style={{ animationDelay: `${200 + index * 50}ms` }}
           >
-            {/* Title with highlighting */}
             <h2
               className="text-xl font-bold fuwari-text-90 group-hover:text-(--fuwari-primary) transition-colors"
-              style={{
-                viewTransitionName: `post-title-${result.post.slug}`,
-              }}
+              style={{ viewTransitionName: `post-title-${result.post.slug}` }}
               dangerouslySetInnerHTML={{
                 __html: result.matches.title || result.post.title,
               }}
             />
-
-            {/* Summary with highlighting */}
             <p
               className="text-sm fuwari-text-75 line-clamp-3 leading-relaxed"
               dangerouslySetInnerHTML={{
@@ -120,8 +149,6 @@ export function SearchPage({
                   "",
               }}
             />
-
-            {/* Tags */}
             {result.post.tags.length > 0 && (
               <div className="flex flex-wrap gap-2 pt-2 mt-auto">
                 {result.post.tags.map((tag) => (
@@ -134,36 +161,13 @@ export function SearchPage({
                 ))}
               </div>
             )}
-
-            {/* Embedded highlighting styles for the dynamically injected HTML */}
             <style
               dangerouslySetInnerHTML={{
-                __html: `
-              #search-card-${result.post.id} mark {
-                background-color: transparent;
-                color: var(--fuwari-primary);
-                font-weight: 600;
-              }
-            `,
+                __html: `.fuwari-card-base mark { background-color: transparent; color: var(--fuwari-primary); font-weight: 600; padding: 0 0.1em; }`,
               }}
             />
-            <div id={`search-card-${result.post.id}`} className="hidden" />
           </button>
         ))}
-
-        {/* Global highlighting style for all result cards */}
-        <style
-          dangerouslySetInnerHTML={{
-            __html: `
-          .fuwari-card-base mark {
-            background-color: transparent;
-            color: var(--fuwari-primary);
-            font-weight: 600;
-            padding: 0 0.1em;
-          }
-        `,
-          }}
-        />
       </div>
     </div>
   );

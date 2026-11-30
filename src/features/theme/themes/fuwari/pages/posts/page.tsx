@@ -6,6 +6,10 @@ import { ArchivePanel } from "../../components/archive/archive-panel";
 
 export function PostsPage({
   posts,
+  selectedCategory,
+  selectedTag,
+  onCategoryClick,
+  onTagClick,
   hasNextPage,
   isFetchingNextPage,
   fetchNextPage,
@@ -31,6 +35,35 @@ export function PostsPage({
 
   return (
     <div className="fuwari-onload-animation flex flex-col gap-4">
+      {selectedCategory || selectedTag ? (
+        <div
+          className="fuwari-card-base flex flex-wrap items-center gap-3 p-4"
+          aria-label={m.search_filter_current()}
+        >
+          {selectedCategory ? (
+            <button
+              type="button"
+              onClick={() => onCategoryClick?.(undefined)}
+              aria-label={m.search_filter_clear_category({
+                name: selectedCategory,
+              })}
+              className="rounded-xl bg-(--fuwari-primary)/10 px-3 py-2 text-sm fuwari-text-90"
+            >
+              {selectedCategory} ×
+            </button>
+          ) : null}
+          {selectedTag ? (
+            <button
+              type="button"
+              onClick={() => onTagClick(undefined)}
+              aria-label={m.search_filter_clear_tag({ name: selectedTag })}
+              className="rounded-xl bg-(--fuwari-primary)/10 px-3 py-2 text-sm fuwari-text-90"
+            >
+              #{selectedTag} ×
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       {posts.length > 0 && <ArchivePanel posts={posts} />}
 
       {/* Infinite Scroll trigger and loading indicator */}

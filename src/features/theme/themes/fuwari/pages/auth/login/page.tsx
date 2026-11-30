@@ -86,8 +86,7 @@ export function LoginPage({
                     </label>
                     <Link
                       to="/forgot-password"
-                      tabIndex={-1}
-                      className="text-xs font-medium hover:text-(--fuwari-primary) transition-colors"
+                                            className="text-xs font-medium hover:text-(--fuwari-primary) transition-colors"
                     >
                       {m.login_forgot_password_fuwari()}
                     </Link>

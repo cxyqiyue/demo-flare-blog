@@ -36,7 +36,7 @@ const ConfirmationModalInternal: React.FC<ConfirmationModalProps> = ({
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!isFlare || !isOpen) return;
+    if (!isOpen) return;
     const previousFocus = document.activeElement;
     const overflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -56,8 +56,52 @@ const ConfirmationModalInternal: React.FC<ConfirmationModalProps> = ({
     };
   }, [isOpen]);
 
+  const handleClose = () => {
+    if (isOpen && !isLoading) onClose();
+  };
+  const handleConfirm = () => {
+    if (isOpen && !isLoading) onConfirm();
+  };
+  const handleSecondaryConfirm = () => {
+    if (isOpen && !isLoading) onSecondaryConfirm?.();
+  };
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "Escape" && !isLoading) {
+      event.stopPropagation();
+      handleClose();
+    }
+    if (event.key !== "Tab") return;
+    const controls = Array.from(
+      event.currentTarget.querySelectorAll<HTMLElement>(
+        'a[href], button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [tabindex="0"]',
+      ),
+    );
+    const first = controls[0];
+    const last = controls[controls.length - 1];
+    if (!first) {
+      event.preventDefault();
+      return;
+    }
+    if (
+      event.shiftKey &&
+      (document.activeElement === first ||
+        document.activeElement === event.currentTarget)
+    ) {
+      event.preventDefault();
+      last?.focus();
+    } else if (
+      !event.shiftKey &&
+      (document.activeElement === last ||
+        document.activeElement === event.currentTarget)
+    ) {
+      event.preventDefault();
+      first.focus();
+    }
+  };
+
+  if (!isOpen) return null;
+
   if (isFlare) {
-    if (!isOpen) return null;
     return createPortal(
       <div
         className="fixed inset-0 z-100 flex items-center justify-center bg-black/40 p-4 backdrop-blur-sm"
@@ -73,39 +117,7 @@ const ConfirmationModalInternal: React.FC<ConfirmationModalProps> = ({
           aria-busy={isLoading}
           tabIndex={-1}
           className="max-h-[85dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-border bg-card p-5 shadow-xl outline-none sm:p-6"
-          onKeyDown={(event) => {
-            if (event.key === "Escape" && !isLoading) {
-              event.stopPropagation();
-              onClose();
-            }
-            if (event.key !== "Tab") return;
-            const controls = Array.from(
-              event.currentTarget.querySelectorAll<HTMLElement>(
-                'a[href], button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [tabindex="0"]',
-              ),
-            );
-            const first = controls[0];
-            const last = controls[controls.length - 1];
-            if (!first) {
-              event.preventDefault();
-              return;
-            }
-            if (
-              event.shiftKey &&
-              (document.activeElement === first ||
-                document.activeElement === event.currentTarget)
-            ) {
-              event.preventDefault();
-              last?.focus();
-            } else if (
-              !event.shiftKey &&
-              (document.activeElement === last ||
-                document.activeElement === event.currentTarget)
-            ) {
-              event.preventDefault();
-              first.focus();
-            }
-          }}
+          onKeyDown={handleKeyDown}
         >
           <div className="flex items-start justify-between gap-4">
             <h2 id={titleId} className="text-lg font-semibold">
@@ -114,7 +126,7 @@ const ConfirmationModalInternal: React.FC<ConfirmationModalProps> = ({
             <button
               type="button"
               disabled={isLoading}
-              onClick={onClose}
+              onClick={handleClose}
               aria-label={m.common_close()}
               className="flex h-11 w-11 items-center justify-center rounded-xl text-muted-foreground hover:bg-muted disabled:opacity-50"
             >
@@ -134,7 +146,7 @@ const ConfirmationModalInternal: React.FC<ConfirmationModalProps> = ({
             <button
               type="button"
               disabled={isLoading}
-              onClick={onClose}
+              onClick={handleClose}
               className="rounded-xl border border-border px-4 py-2 text-sm disabled:opacity-50"
             >
               {m.common_cancel()}
@@ -143,7 +155,7 @@ const ConfirmationModalInternal: React.FC<ConfirmationModalProps> = ({
               <button
                 type="button"
                 disabled={isLoading}
-                onClick={onSecondaryConfirm}
+                onClick={handleSecondaryConfirm}
                 className="rounded-xl border border-border px-4 py-2 text-sm disabled:opacity-50"
               >
                 {secondaryConfirmLabel}
@@ -152,7 +164,7 @@ const ConfirmationModalInternal: React.FC<ConfirmationModalProps> = ({
             <button
               type="button"
               disabled={isLoading}
-              onClick={onConfirm}
+              onClick={handleConfirm}
               className={`flex items-center gap-2 rounded-xl px-4 py-2 text-sm text-primary-foreground disabled:opacity-50 ${isDanger ? "bg-destructive" : "bg-primary"}`}
             >
               {isLoading ? (
@@ -182,13 +194,20 @@ const ConfirmationModalInternal: React.FC<ConfirmationModalProps> = ({
             ? "absolute inset-0 bg-black/30 backdrop-blur-sm dark:bg-black/50"
             : "absolute inset-0 bg-background/90 backdrop-blur-sm"
         }
-        onClick={isLoading ? undefined : () => onClose()}
+        onClick={handleClose}
       />
 
       {/* Modal Content */}
       <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-busy={isLoading}
+        tabIndex={-1}
+        onKeyDown={handleKeyDown}
         className={`
-          relative w-full max-w-md
+          relative w-full max-w-md max-h-[85dvh] overflow-y-auto outline-none
           ${
             isFuwari
               ? "fuwari-card-base p-6 md:p-7 flex flex-col gap-4"
@@ -231,6 +250,7 @@ const ConfirmationModalInternal: React.FC<ConfirmationModalProps> = ({
               </p>
             )}
             <h2
+              id={titleId}
               className={
                 isFuwari
                   ? "text-xl font-bold fuwari-text-90 break-words"
@@ -241,7 +261,8 @@ const ConfirmationModalInternal: React.FC<ConfirmationModalProps> = ({
             </h2>
           </div>
           <button
-            onClick={() => onClose()}
+            type="button"
+            onClick={handleClose}
             disabled={isLoading}
             className={
               isFuwari
@@ -289,7 +310,8 @@ const ConfirmationModalInternal: React.FC<ConfirmationModalProps> = ({
           }
         >
           <button
-            onClick={() => onClose()}
+            type="button"
+            onClick={handleClose}
             disabled={isLoading}
             className={
               isFuwari
@@ -301,7 +323,8 @@ const ConfirmationModalInternal: React.FC<ConfirmationModalProps> = ({
           </button>
           {onSecondaryConfirm && secondaryConfirmLabel && (
             <button
-              onClick={() => onSecondaryConfirm()}
+              type="button"
+              onClick={handleSecondaryConfirm}
               disabled={isLoading}
               className={
                 isFuwari
@@ -313,7 +336,8 @@ const ConfirmationModalInternal: React.FC<ConfirmationModalProps> = ({
             </button>
           )}
           <button
-            onClick={() => onConfirm()}
+            type="button"
+            onClick={handleConfirm}
             disabled={isLoading}
             className={`
               ${

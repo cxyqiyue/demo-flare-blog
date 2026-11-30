@@ -9,6 +9,7 @@ export interface PostsPageProps {
   selectedCategory?: string;
   onCategoryClick?: (category?: string) => void;
   onTagClick: (tag?: string) => void;
+  onClearFilters?: () => void;
   hasNextPage: boolean;
   isFetchingNextPage: boolean;
   fetchNextPage: () => void;

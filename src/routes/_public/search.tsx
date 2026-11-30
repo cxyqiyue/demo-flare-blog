@@ -1,13 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import theme from "@theme";
-import { useEffect, useMemo, useState } from "react";
 import { z } from "zod";
 import {
   searchDocsQueryOptions,
   searchMetaQuery,
 } from "@/features/search/queries";
-import { useDebounce } from "@/hooks/use-debounce";
+import { useUrlSearchInput } from "@/hooks/use-url-search-input";
 import { m } from "@/paraglide/messages";
 
 const searchSchema = z.object({
@@ -17,79 +16,59 @@ const searchSchema = z.object({
 export const Route = createFileRoute("/_public/search")({
   validateSearch: searchSchema,
   component: SearchRoute,
-  loader: () => {
-    return {
-      title: m.search_title(),
-    };
-  },
-  head: ({ loaderData }) => {
-    return {
-      meta: [
-        {
-          title: loaderData?.title,
-        },
-      ],
-    };
-  },
+  loader: () => ({ title: m.search_title() }),
+  head: ({ loaderData }) => ({
+    meta: [{ title: loaderData?.title }],
+  }),
 });
 
 function SearchRoute() {
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
+  const urlQuery = search.q ?? "";
+  const [query, setQuery] = useUrlSearchInput(search.q, (value) => {
+    navigate({ search: { q: value || undefined }, replace: true });
+  });
 
-  const [query, setQuery] = useState(search.q || "");
-
-  useEffect(() => {
-    if (search.q !== undefined && search.q !== query) {
-      setQuery(search.q);
-    }
-  }, [search.q]);
-
-  const debouncedQuery = useDebounce(query, 300);
-
-  useEffect(() => {
-    if (debouncedQuery !== (search.q || "")) {
-      navigate({
-        search: { q: debouncedQuery || undefined },
-        replace: true,
-      });
-    }
-  }, [debouncedQuery, navigate, search.q]);
-
-  const { data: meta } = useQuery({
+  const metaQuery = useQuery({
     ...searchMetaQuery,
     staleTime: 5 * 60 * 1000,
   });
-
-  const { data: results, isLoading: isSearching } = useQuery({
-    ...searchDocsQueryOptions(debouncedQuery, meta?.version || "init"),
-    enabled: debouncedQuery.length > 0 && !!meta?.version,
-    staleTime: 0,
-    refetchOnMount: "always",
+  const searchQuery = useQuery({
+    ...searchDocsQueryOptions(urlQuery, metaQuery.data?.version || "init"),
+    enabled: urlQuery.trim().length > 0 && !!metaQuery.data?.version,
   });
-
-  const searchResults = useMemo(() => results ?? [], [results]);
-
-  const handleQueryChange = (newQuery: string) => {
-    setQuery(newQuery);
-  };
-
-  const handleSelectPost = (slug: string) => {
-    navigate({ to: "/post/$slug", params: { slug } });
-  };
-
-  const handleBack = () => {
-    navigate({ to: "/" });
-  };
+  const hasQuery = query.trim().length > 0;
+  const isDraftAhead = query !== urlQuery;
+  const isSearching =
+    hasQuery &&
+    (isDraftAhead ||
+      metaQuery.isPending ||
+      metaQuery.isFetching ||
+      searchQuery.isFetching);
+  const isError =
+    hasQuery &&
+    !isDraftAhead &&
+    !isSearching &&
+    (metaQuery.isError || searchQuery.isError);
+  // Never present a response for the URL's previous query under a newer draft.
+  const results =
+    hasQuery && !isDraftAhead && !isError ? (searchQuery.data ?? []) : [];
 
   return (
     <theme.SearchPage
       query={query}
-      results={searchResults}
+      results={results}
       isSearching={isSearching}
-      onQueryChange={handleQueryChange}
-      onSelectPost={handleSelectPost}
-      onBack={handleBack}
+      isError={isError}
+      onRetry={() => {
+        if (metaQuery.isError || !metaQuery.data?.version)
+          void metaQuery.refetch();
+        else void searchQuery.refetch();
+      }}
+      onQueryChange={setQuery}
+      onSelectPost={(slug) => navigate({ to: "/post/$slug", params: { slug } })}
+      onBack={() => navigate({ to: "/" })}
     />
   );
 }

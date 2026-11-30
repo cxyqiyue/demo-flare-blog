@@ -1,7 +1,9 @@
 import { Link, useRouteContext } from "@tanstack/react-router";
 import { LogOut, UserIcon, X } from "lucide-react";
+import { useRef } from "react";
 import { Button } from "@/components/ui/button";
 import type { NavOption, UserInfo } from "@/features/theme/contract/layouts";
+import { useDialogLifecycle } from "@/hooks/use-dialog-lifecycle";
 import { m } from "@/paraglide/messages";
 
 interface MobileMenuProps {
@@ -20,6 +22,9 @@ export function MobileMenu({
   logout,
 }: MobileMenuProps) {
   const { siteConfig } = useRouteContext({ from: "__root__" });
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  useDialogLifecycle(isOpen, panelRef, onClose, closeButtonRef);
 
   return (
     <div
@@ -28,6 +33,8 @@ export function MobileMenu({
           ? "opacity-100 pointer-events-auto"
           : "opacity-0 pointer-events-none"
       }`}
+      aria-hidden={!isOpen}
+      inert={!isOpen}
     >
       {/* Backdrop */}
       <div
@@ -40,18 +47,28 @@ export function MobileMenu({
         className={`relative h-full w-full flex flex-col p-8 md:p-20 overflow-y-auto transition-all duration-500 delay-75 ${
           isOpen ? "translate-y-0 opacity-100" : "translate-y-8 opacity-0"
         }`}
+        ref={panelRef}
+
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="default-mobile-menu-title"
       >
         {/* Header */}
         <div className="flex justify-between items-center">
           <div className="flex flex-col">
-            <span className="font-serif text-2xl font-bold tracking-tighter text-foreground">
+            <span
+              id="default-mobile-menu-title"
+              className="font-serif text-2xl font-bold tracking-tighter text-foreground"
+            >
               [ {siteConfig.theme.default.navBarName} ]
             </span>
           </div>
           <Button
+            ref={closeButtonRef}
             variant="ghost"
             size="icon"
             onClick={onClose}
+            aria-label={m.common_close()}
             className="w-12 h-12 rounded-full text-muted-foreground hover:text-foreground hover:bg-transparent transition-all"
           >
             <X size={24} strokeWidth={1.5} />

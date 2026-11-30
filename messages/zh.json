@@ -8,6 +8,8 @@
   "nav_moments": "动态",
   "nav_navigation": "导航",
   "nav_about": "关于",
+  "comments_load_failed": "评论加载失败。",
+  "search_failed": "搜索失败，请重试。",
   "navigation_title": "导航",
   "navigation_desc": "搜索互联网，收藏常用站点，一键直达。",
   "navigation_search_placeholder": "输入关键词进行搜索…",

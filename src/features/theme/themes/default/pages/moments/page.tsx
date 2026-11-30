@@ -61,6 +61,16 @@ export function MomentsPage({
             <p className="mt-2 text-sm text-muted-foreground/30 font-mono">
               {m.moments_empty_desc()}
             </p>
+            {page > 1 ? (
+              <Pagination
+                page={page}
+                total={total}
+                pageSize={pageSize}
+                hasPrevPage={true}
+                hasNextPage={hasNextPage}
+                onPageChange={onPageChange}
+              />
+            ) : null}
           </div>
         ) : (
           <>

@@ -15,9 +15,15 @@ export interface SearchResultItem {
 }
 
 export interface SearchPageProps {
+  /** URL-owned draft; themes must send edits through onQueryChange. */
   query: string;
+  /** Results belong to query; superseded requests must not be presented. */
   results: Array<SearchResultItem>;
+  /** Includes the input debounce, metadata load, and result fetch. */
   isSearching: boolean;
+  /** A settled metadata/result failure. Retry is supplied by the route. */
+  isError: boolean;
+  onRetry: () => void;
   onQueryChange: (query: string) => void;
   onSelectPost: (slug: string) => void;
   onBack: () => void;

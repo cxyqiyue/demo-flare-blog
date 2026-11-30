@@ -1,9 +1,9 @@
 import { ClientOnly } from "@tanstack/react-router";
 import { X } from "lucide-react";
 import type React from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useDelayUnmount } from "@/hooks/use-delay-unmount";
+import { useDialogLifecycle } from "@/hooks/use-dialog-lifecycle";
 import { m } from "@/paraglide/messages";
 
 export type ModalType = "LINK" | "IMAGE" | null;
@@ -22,7 +22,11 @@ const FuwariInsertModalInternal: React.FC<FuwariInsertModalProps> = ({
   onSubmit,
 }) => {
   const isMounted = !!type;
-  const shouldRender = useDelayUnmount(isMounted, 400); // Slightly faster than original
+  const titleId = useId();
+  const inputId = useId();
+  const panelRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  useDialogLifecycle(isMounted, panelRef, onClose, inputRef);
   const [activeType, setActiveType] = useState<ModalType>(type);
   const [inputUrl, setInputUrl] = useState(initialUrl);
 
@@ -35,6 +39,7 @@ const FuwariInsertModalInternal: React.FC<FuwariInsertModalProps> = ({
 
   const handleSubmit = (e?: React.FormEvent) => {
     e?.preventDefault();
+    if (!type) return;
     const trimmed = inputUrl.trim();
     if (activeType === "LINK") {
       if (trimmed || initialUrl.trim()) onSubmit(trimmed);
@@ -43,7 +48,7 @@ const FuwariInsertModalInternal: React.FC<FuwariInsertModalProps> = ({
     if (trimmed) onSubmit(trimmed);
   };
 
-  if (!shouldRender) return null;
+  if (!type) return null;
 
   return createPortal(
     <div
@@ -60,7 +65,7 @@ const FuwariInsertModalInternal: React.FC<FuwariInsertModalProps> = ({
       />
 
       {/* Modal Content */}
-      <div
+      <div ref={panelRef} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}
         className={`
           relative w-full max-w-md fuwari-card-base p-0
           flex flex-col transform transition-all duration-300
@@ -69,13 +74,14 @@ const FuwariInsertModalInternal: React.FC<FuwariInsertModalProps> = ({
       >
         {/* Header */}
         <div className="px-6 pt-6 pb-4 flex items-center justify-between">
-          <h2 className="text-lg font-bold fuwari-text-90">
+          <h2 id={titleId} className="text-lg font-bold fuwari-text-90">
             {activeType === "LINK"
               ? m.comments_editor_modal_link_title()
               : m.comments_editor_modal_image_title()}
           </h2>
           <button
             onClick={onClose}
+            aria-label={m.common_close()}
             className="p-1 -mr-1 fuwari-text-30 hover:fuwari-text-75 transition-colors"
           >
             <X size={18} strokeWidth={1.5} />
@@ -85,14 +91,15 @@ const FuwariInsertModalInternal: React.FC<FuwariInsertModalProps> = ({
         {/* Form Body */}
         <form onSubmit={handleSubmit} className="px-6 pb-4 flex flex-col gap-4">
           <div className="space-y-2">
-            <label className="text-sm font-medium fuwari-text-75 ml-1">
+            <label htmlFor={inputId} className="text-sm font-medium fuwari-text-75 ml-1">
               {activeType === "IMAGE"
                 ? m.comments_editor_modal_image_label()
                 : m.comments_editor_modal_link_label()}
             </label>
             <input
+              id={inputId}
+              ref={inputRef}
               type="url"
-              autoFocus
               value={inputUrl}
               onChange={(e) => setInputUrl(e.target.value)}
               placeholder="https://..."

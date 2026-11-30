@@ -1,6 +1,8 @@
 import { Link } from "@tanstack/react-router";
 import { LogOut, Settings, User as UserIcon } from "lucide-react";
+import { useRef } from "react";
 import type { NavOption, UserInfo } from "@/features/theme/contract/layouts";
+import { useDialogLifecycle } from "@/hooks/use-dialog-lifecycle";
 import { cn } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
 
@@ -19,6 +21,10 @@ export function MobileMenu({
   user,
   logout,
 }: MobileMenuProps) {
+  const panelRef = useRef<HTMLDivElement>(null);
+  useDialogLifecycle(isOpen, panelRef, onClose);
+  if (!isOpen) return null;
+
   return (
     <>
       {/* Backdrop */}
@@ -32,6 +38,11 @@ export function MobileMenu({
 
       {/* Floating Menu Panel */}
       <div
+        ref={panelRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-label={m.common_open_menu()}
         className={cn(
           "fixed top-20 right-4 z-50 w-64 origin-top-right transition-all duration-300 ease-out transform",
           isOpen

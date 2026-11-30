@@ -20,12 +20,48 @@ export function ExpandableContent({
   const contentRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (contentRef.current) {
-      const isOverflowing =
-        contentRef.current.scrollHeight > contentRef.current.clientHeight;
-      setShowButton(isOverflowing);
-    }
-  }, [content]);
+    const node = contentRef.current;
+    if (!node) return;
+    let active = true;
+    const measure = () => {
+      if (!active) return;
+      // Measure the collapsed layout even while the reader has expanded it.
+      const previousClamp = node.style.webkitLineClamp;
+      const previousOverflow = node.style.overflow;
+      node.style.webkitLineClamp = String(maxLines);
+      node.style.overflow = "hidden";
+      const overflowing = node.scrollHeight > node.clientHeight;
+      node.style.webkitLineClamp = previousClamp;
+      node.style.overflow = previousOverflow;
+      setShowButton(overflowing);
+      if (!overflowing) setExpanded(false);
+    };
+    measure();
+    const observer =
+      typeof ResizeObserver === "undefined"
+        ? null
+        : new ResizeObserver(measure);
+    observer?.observe(node);
+    if (node.parentElement) observer?.observe(node.parentElement);
+    const mutations = new MutationObserver(measure);
+    mutations.observe(node, {
+      childList: true,
+      characterData: true,
+      subtree: true,
+    });
+    node.addEventListener("load", measure, true);
+    window.addEventListener("resize", measure);
+    document.fonts?.addEventListener("loadingdone", measure);
+    void document.fonts?.ready.then(measure);
+    return () => {
+      active = false;
+      observer?.disconnect();
+      mutations.disconnect();
+      node.removeEventListener("load", measure, true);
+      window.removeEventListener("resize", measure);
+      document.fonts?.removeEventListener("loadingdone", measure);
+    };
+  }, [content, maxLines, expanded]);
 
   return (
     <div className={cn("relative", className)}>
@@ -46,6 +82,8 @@ export function ExpandableContent({
 
       {showButton && (
         <button
+          type="button"
+          aria-expanded={expanded}
           onClick={() => setExpanded(!expanded)}
           className="mt-1.5 text-xs text-(--fuwari-primary) hover:text-(--fuwari-primary-hover) font-medium transition-colors"
         >
