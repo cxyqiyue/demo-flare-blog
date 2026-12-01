@@ -11,6 +11,24 @@ type D1ExecuteResult<Row> = Array<{
   success: boolean;
 }>;
 
+function isD1ExecuteResult<Row>(value: unknown): value is D1ExecuteResult<Row> {
+  return (
+    Array.isArray(value) &&
+    value.length === 1 &&
+    typeof value[0] === "object" &&
+    value[0] !== null &&
+    (value[0] as { success?: unknown }).success === true &&
+    Array.isArray((value[0] as { results?: unknown }).results) &&
+    (value[0] as { results: Array<unknown> }).results.every(
+      (row) =>
+        typeof row === "object" &&
+        row !== null &&
+        !Array.isArray(row) &&
+        !("Total queries executed" in row),
+    )
+  );
+}
+
 type Target = "local" | "remote";
 
 type PostStatusCountKey = `${PostStatus}Posts`;
@@ -225,15 +243,6 @@ function d1ScopeArgs(target: Target, persistTo?: string) {
   return args;
 }
 
-function writeQueryFile(sql: string) {
-  const queryPath = path.join(
-    tmpDir,
-    `d1-query-${timestampLabel()}-${Math.random().toString(36).slice(2, 8)}.sql`,
-  );
-  fs.writeFileSync(queryPath, `${sql.trim()}\n`);
-  return queryPath;
-}
-
 function executeSingleRow<Row extends Record<string, number | string | null>>(
   database: string,
   sql: string,
@@ -255,22 +264,24 @@ function executeRows<Row extends Record<string, number | string | null>>(
   target: Target,
   persistTo?: string,
 ) {
-  const queryPath = writeQueryFile(sql);
+  // Remote --file uses the import API and returns execution statistics,
+  // not SELECT/PRAGMA rows. Verification must use the query API instead.
+  const output = runWranglerJson<unknown>([
+    "d1",
+    "execute",
+    database,
+    ...d1ScopeArgs(target, persistTo),
+    "--command",
+    sql.trim(),
+  ]);
 
-  try {
-    const output = runWranglerJson<D1ExecuteResult<Row>>([
-      "d1",
-      "execute",
-      database,
-      ...d1ScopeArgs(target, persistTo),
-      "--file",
-      queryPath,
-    ]);
-
-    return output[0]?.results ?? [];
-  } finally {
-    fs.rmSync(queryPath, { force: true });
+  if (!isD1ExecuteResult<Row>(output)) {
+    throw new Error(
+      "Unexpected D1 query response; refusing to infer database state.",
+    );
   }
+
+  return output[0].results;
 }
 
 function toNumberRecord<T extends Record<string, number>>(

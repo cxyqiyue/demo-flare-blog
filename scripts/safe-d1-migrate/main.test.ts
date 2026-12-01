@@ -45,7 +45,7 @@ vi.mock("node:child_process", () => ({
       else state.applied.push("0013_next.sql");
     }
     if (args.includes("execute")) {
-      const sql = state.files.get(args[args.indexOf("--file") + 1]) ?? "";
+      const sql = args[args.indexOf("--command") + 1] ?? "";
       let results: unknown[] = [];
       if (sql.includes("sqlite_master"))
         results = [{ hasPosts: 1, hasComments: 1, hasD1Migrations: 1 }];
