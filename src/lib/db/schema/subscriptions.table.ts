@@ -1,5 +1,10 @@
 import { sql } from "drizzle-orm";
-import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import {
+  integer,
+  primaryKey,
+  sqliteTable,
+  text,
+} from "drizzle-orm/sqlite-core";
 import { user } from "./auth.table";
 import { createdAt, updatedAt } from "./helper";
 import { MomentsTable } from "./moments.table";
@@ -29,6 +34,39 @@ export const MomentNotificationsTable = sqliteTable("moment_notifications", {
     .notNull()
     .default(sql`(unixepoch())`),
 });
+
+export const SubscriptionDeliveriesTable = sqliteTable(
+  "subscription_deliveries",
+  {
+    contentType: text("content_type", {
+      enum: ["article", "moment"],
+    }).notNull(),
+    contentId: integer("content_id").notNull(),
+    contentHash: text("content_hash").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    email: text("email").notNull(),
+    status: text("status", { enum: ["pending", "queued"] })
+      .notNull()
+      .default("pending"),
+    claimToken: text("claim_token"),
+    claimUntil: integer("claim_until", { mode: "timestamp" }),
+    attempts: integer("attempts").notNull().default(0),
+    createdAt,
+    updatedAt,
+  },
+  (table) => [
+    primaryKey({
+      columns: [
+        table.contentType,
+        table.contentId,
+        table.contentHash,
+        table.userId,
+      ],
+    }),
+  ],
+);
 
 export type BlogSubscription = typeof BlogSubscriptionsTable.$inferSelect;
 export type PostNotification = typeof PostNotificationsTable.$inferSelect;

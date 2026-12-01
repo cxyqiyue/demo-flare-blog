@@ -21,7 +21,7 @@ interface CommentListProps {
   target: CommentTargetInput;
   onReply?: (rootId: number, commentId: number, userName: string) => void;
   onDelete?: (commentId: number) => void;
-  replyTarget?: { rootId: number; commentId: number; userName: string } | null;
+  replyTarget?: { rootId: number; commentId: number; userName: string; sessionId: number } | null;
   onCancelReply?: () => void;
   onSubmitReply?: (content: JSONContent) => Promise<boolean | undefined>;
   isSubmittingReply?: boolean;
@@ -102,7 +102,7 @@ interface RootCommentWithRepliesProps {
   onToggleExpand: () => void;
   onReply?: (rootId: number, commentId: number, userName: string) => void;
   onDelete?: (commentId: number) => void;
-  replyTarget?: { rootId: number; commentId: number; userName: string } | null;
+  replyTarget?: { rootId: number; commentId: number; userName: string; sessionId: number } | null;
   onCancelReply?: () => void;
   onSubmitReply?: (content: JSONContent) => Promise<boolean | undefined>;
   isSubmittingReply?: boolean;
@@ -162,6 +162,7 @@ function RootCommentWithReplies({
           {session ? (
             onSubmitReply && onCancelReply ? (
               <CommentReplyForm
+                key={replyTarget.sessionId}
                 parentUserName={replyTarget.userName}
                 onSubmit={onSubmitReply}
                 isSubmitting={isSubmittingReply ?? false}
@@ -243,6 +244,7 @@ function RootCommentWithReplies({
                       <div className="py-6 ml-0 px-0 animate-in fade-in slide-in-from-top-2 duration-300">
                         {session ? (
                           <CommentReplyForm
+                            key={replyTarget.sessionId}
                             parentUserName={replyTarget.userName}
                             onSubmit={onSubmitReply!}
                             isSubmitting={isSubmittingReply!}

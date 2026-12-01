@@ -5,6 +5,7 @@ import { parseUploadMediaInput } from "@/features/media/media.schema";
 import * as MediaService from "@/features/media/service/media.service";
 import { isAdmin, isSuperAdmin } from "@/lib/auth/access";
 import { getAuth } from "@/lib/auth/auth.server";
+import { getActiveSession } from "@/lib/auth/session";
 import { getDb } from "@/lib/db";
 import { m } from "@/paraglide/messages";
 
@@ -27,9 +28,7 @@ function jsonResponse(payload: unknown, status: number): Response {
 async function requireAdmin(c: Ctx): Promise<Response | null> {
   const db = getDb(c.env);
   const auth = getAuth({ db, env: c.env });
-  const session = await auth.api.getSession({
-    headers: c.req.raw.headers,
-  });
+  const session = await getActiveSession(auth, c.req.raw.headers);
   if (!session) {
     return jsonResponse({ ok: false, message: "Unauthorized" }, 401);
   }
@@ -43,9 +42,7 @@ async function requireAdmin(c: Ctx): Promise<Response | null> {
 async function requireSuperAdmin(c: Ctx): Promise<Response | null> {
   const db = getDb(c.env);
   const auth = getAuth({ db, env: c.env });
-  const session = await auth.api.getSession({
-    headers: c.req.raw.headers,
-  });
+  const session = await getActiveSession(auth, c.req.raw.headers);
   if (!session) {
     return jsonResponse({ ok: false, message: "Unauthorized" }, 401);
   }

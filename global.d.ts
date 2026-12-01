@@ -13,11 +13,13 @@ declare global {
     isPublished: boolean;
     publishedAt?: string;
     isFuturePost?: boolean;
+    generation?: number;
   }
 
   interface ScheduledPublishWorkflowParams {
     postId: number;
     publishedAt: string;
+    generation?: number;
   }
 
   interface PostAutoSnapshotWorkflowParams {

@@ -81,7 +81,7 @@ export function HomePage({
       </section>
 
       {/* Selected Posts */}
-      {posts.length > 0 && (
+      {(posts.length > 0 || page > 1) && (
         <section className="space-y-10">
           <h2 className="text-xl font-serif font-medium text-foreground tracking-tight flex items-center gap-2">
             {m.home_latest_posts()}

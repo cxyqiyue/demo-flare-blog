@@ -1,9 +1,9 @@
 import { ClientOnly } from "@tanstack/react-router";
 import { X } from "lucide-react";
 import type React from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useDelayUnmount } from "@/hooks/use-delay-unmount";
+import { useDialogLifecycle } from "@/hooks/use-dialog-lifecycle";
 import { m } from "@/paraglide/messages";
 
 export type ModalType = "LINK" | "IMAGE" | null;
@@ -22,7 +22,11 @@ const InsertModalInternal: React.FC<InsertModalProps> = ({
   onSubmit,
 }) => {
   const isMounted = !!type;
-  const shouldRender = useDelayUnmount(isMounted, 500);
+  const titleId = useId();
+  const inputId = useId();
+  const panelRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  useDialogLifecycle(isMounted, panelRef, onClose, inputRef);
   const [activeType, setActiveType] = useState<ModalType>(type);
   const [inputUrl, setInputUrl] = useState(initialUrl);
 
@@ -34,6 +38,7 @@ const InsertModalInternal: React.FC<InsertModalProps> = ({
   }, [type, initialUrl]);
 
   const handleSubmit = () => {
+    if (!type) return;
     const trimmed = inputUrl.trim();
     if (activeType === "LINK") {
       // Allow empty submit to support "remove link" when editing an existing link.
@@ -44,7 +49,7 @@ const InsertModalInternal: React.FC<InsertModalProps> = ({
     if (trimmed) onSubmit(trimmed);
   };
 
-  if (!shouldRender) return null;
+  if (!type) return null;
 
   return createPortal(
     <div
@@ -61,7 +66,7 @@ const InsertModalInternal: React.FC<InsertModalProps> = ({
       />
 
       {/* Modal Content */}
-      <div
+      <div ref={panelRef} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}
         className={`
             relative w-full max-w-lg bg-background border border-border/20 shadow-2xl
             flex flex-col overflow-hidden transition-all duration-500 ease-[cubic-bezier(0.23,1,0.32,1)] transform
@@ -74,7 +79,7 @@ const InsertModalInternal: React.FC<InsertModalProps> = ({
       >
         <div className="flex justify-between items-center px-4 sm:px-8 py-6 border-b border-border/10">
           <div className="flex items-center gap-3">
-            <span className="text-xs font-mono text-foreground tracking-widest uppercase">
+            <span id={titleId} className="text-xs font-mono text-foreground tracking-widest uppercase">
               {activeType === "LINK"
                 ? m.comments_editor_modal_link_title()
                 : m.comments_editor_modal_image_title()}
@@ -83,6 +88,7 @@ const InsertModalInternal: React.FC<InsertModalProps> = ({
           <button
             type="button"
             onClick={onClose}
+            aria-label={m.common_close()}
             className="text-muted-foreground hover:text-foreground transition-colors"
           >
             <X size={18} strokeWidth={1.5} />
@@ -92,14 +98,15 @@ const InsertModalInternal: React.FC<InsertModalProps> = ({
         <div className="p-4 sm:p-8 space-y-8">
           {/* URL Input */}
           <div className="space-y-3 group">
-            <label className="text-[10px] font-mono text-muted-foreground uppercase tracking-widest group-focus-within:text-foreground transition-colors">
+            <label htmlFor={inputId} className="text-[10px] font-mono text-muted-foreground uppercase tracking-widest group-focus-within:text-foreground transition-colors">
               {activeType === "IMAGE"
                 ? m.comments_editor_modal_image_label()
                 : m.comments_editor_modal_link_label()}
             </label>
             <input
+              id={inputId}
+              ref={inputRef}
               type="url"
-              autoFocus={activeType === "LINK"}
               value={inputUrl}
               onChange={(e) => {
                 setInputUrl(e.target.value);

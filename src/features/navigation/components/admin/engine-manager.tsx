@@ -50,11 +50,13 @@ export function EngineManager({ ownerId }: { ownerId?: string }) {
 
   const handleSubmit = async (
     input: CreateSearchEngineFormValues,
-  ): Promise<boolean> => {
-    const result = editing
-      ? await updateEngine({ data: { id: editing.id, ...input } })
-      : await createEngine({ data: input });
-    return !!result.data;
+    savedId = editing?.id,
+  ): Promise<false | { id: number }> => {
+    const result =
+      savedId != null
+        ? await updateEngine({ data: { id: savedId, ...input } })
+        : await createEngine({ data: input });
+    return result.data ? { id: result.data.id } : false;
   };
 
   const confirmDelete = async () => {

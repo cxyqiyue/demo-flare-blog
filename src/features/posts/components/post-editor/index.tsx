@@ -3,6 +3,7 @@ import { useBlocker } from "@tanstack/react-router";
 import type { JSONContent, Editor as TiptapEditor } from "@tiptap/react";
 import { History, Loader2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Editor } from "@/components/tiptap-editor";
 import { Button } from "@/components/ui/button";
 import ConfirmationModal from "@/components/ui/confirmation-modal";
@@ -62,23 +63,32 @@ export function PostEditor({
     passwordHint: initialData.passwordHint,
   }));
 
-  // Sync state when initialData updates (e.g. after background refetch/invalidation)
-  const [prevInitialDataId, setPrevInitialDataId] = useState(initialData.id);
-  const [prevTagIds, setPrevTagIds] = useState(() =>
-    [...initialData.tagIds].sort().join(","),
-  );
-
-  const currentTagIdsStr = [...initialData.tagIds].sort().join(",");
-
-  if (prevInitialDataId !== initialData.id || prevTagIds !== currentTagIdsStr) {
-    setPrevInitialDataId(initialData.id);
-    setPrevTagIds(currentTagIdsStr);
-    setPost((prev) => ({
-      ...prev,
-      tagIds: initialData.tagIds,
-      isSynced: initialData.isSynced,
-    }));
+  // A server refetch may acknowledge an older save while local tag edits continue.
+  const localTagsEdited = useRef(false);
+  const previousLocalTags = useRef([...post.tagIds].sort().join(","));
+  const currentLocalTags = [...post.tagIds].sort().join(",");
+  if (previousLocalTags.current !== currentLocalTags) {
+    localTagsEdited.current = true;
+    previousLocalTags.current = currentLocalTags;
   }
+  const currentServerTags = [...initialData.tagIds].sort().join(",");
+  const serverTagIdsRef = useRef(initialData.tagIds);
+  serverTagIdsRef.current = initialData.tagIds;
+  useEffect(() => {
+    setPost((current) => {
+      const tagIds = localTagsEdited.current
+        ? current.tagIds
+        : serverTagIdsRef.current;
+      if (!localTagsEdited.current) previousLocalTags.current = [...tagIds].sort().join(",");
+      if (
+        tagIds === current.tagIds &&
+        current.isSynced === initialData.isSynced
+      ) {
+        return current;
+      }
+      return { ...current, tagIds, isSynced: initialData.isSynced };
+    });
+  }, [currentServerTags, initialData.isSynced]);
 
   const [editorInstance, setEditorInstance] = useState<TiptapEditor | null>(
     null,
@@ -105,10 +115,14 @@ export function PostEditor({
     onSave,
   });
 
-  const { saveStatus, lastSaved, setError, markSaved, flushSave } = useAutoSaveReturn;
+  const { saveStatus, lastSaved, setError, markSaved, flushSave } =
+    useAutoSaveReturn;
 
   const { proceed, reset, status } = useBlocker({
-    shouldBlockFn: () => saveStatus === "SAVING",
+    shouldBlockFn: () =>
+      useAutoSaveReturn.isDirty ||
+      saveStatus === "SAVING" ||
+      markdownSourceRef.current !== convertedSourceRef.current,
     withResolver: true,
   });
 
@@ -133,7 +147,10 @@ export function PostEditor({
     setPost,
     setError,
     allTags,
-    saveBeforePublish: flushSave,
+    saveBeforePublish: async () => {
+      await flushMarkdown();
+      return flushSave();
+    },
   });
 
   const handleContentChange = useCallback((json: JSONContent) => {
@@ -141,7 +158,15 @@ export function PostEditor({
   }, []);
 
   const handlePostChange = useCallback((updates: Partial<PostEditorData>) => {
-    setPost((prev) => ({ ...prev, ...updates }));
+    setPost((prev) => ({
+      ...prev,
+      ...updates,
+      ...(updates.status === "published" &&
+      !prev.publishedAt &&
+      !updates.publishedAt
+        ? { publishedAt: new Date() }
+        : {}),
+    }));
   }, []);
 
   const [isGeneratingPassword, setIsGeneratingPassword] = useState(false);
@@ -190,16 +215,18 @@ export function PostEditor({
       clearTimeout(markdownTimerRef.current);
       markdownTimerRef.current = null;
     }
-    const source = markdownSourceRef.current;
-    if (source === convertedSourceRef.current) {
-      setIsConverting(false);
-      return;
-    }
     try {
-      const json = await markdownToJsonContent(source);
-      if (markdownSourceRef.current !== source) return;
-      convertedSourceRef.current = source;
-      handleContentChange(json);
+      while (markdownSourceRef.current !== convertedSourceRef.current) {
+        const source = markdownSourceRef.current;
+        const json = await markdownToJsonContent(source);
+        if (markdownSourceRef.current !== source) continue;
+        convertedSourceRef.current = source;
+        flushSync(() => handleContentChange(json));
+      }
+      if (markdownTimerRef.current) {
+        clearTimeout(markdownTimerRef.current);
+        markdownTimerRef.current = null;
+      }
     } finally {
       setIsConverting(false);
     }

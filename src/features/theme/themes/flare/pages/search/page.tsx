@@ -8,24 +8,31 @@ import { CollapsibleChips } from "../../components/collapsible-chips";
 export function SearchPage({
   query,
   results,
-  isSearching,
+  isSearching: isQuerySearching,
+  isError: isQueryError,
+  onRetry,
   onQueryChange,
   onBack,
 }: SearchPageProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const isComposing = useRef(false);
   const [inputValue, setInputValue] = useState(query);
-  const hasQuery = query.trim() !== "";
-  const visibleResults = hasQuery ? results : [];
+  // Composition is a display-only buffer; requests still belong to the route.
+  const isInputAhead = inputValue !== query;
+  const hasQuery = inputValue.trim() !== "";
+  const isSearching = isQuerySearching || isInputAhead;
+  const isError = !isInputAhead && isQueryError;
+  const visibleResults = hasQuery && !isInputAhead && !isError ? results : [];
 
   useEffect(() => {
-    if (!isComposing.current) setInputValue(query);
+    // A new route-owned value also cancels an in-progress composition.
+    isComposing.current = false;
+    setInputValue(query);
   }, [query]);
 
   useEffect(() => {
-    if (!window.matchMedia("(min-width: 768px) and (pointer: fine)").matches) {
+    if (!window.matchMedia("(min-width: 768px) and (pointer: fine)").matches)
       return;
-    }
     const timer = setTimeout(() => inputRef.current?.focus(), 100);
     return () => clearTimeout(timer);
   }, []);
@@ -65,6 +72,7 @@ export function SearchPage({
                   isComposing.current = true;
                 }}
                 onCompositionEnd={(e) => {
+                  if (!isComposing.current) return;
                   isComposing.current = false;
                   setInputValue(e.currentTarget.value);
                   onQueryChange(e.currentTarget.value);
@@ -104,11 +112,13 @@ export function SearchPage({
           aria-atomic="true"
         >
           {hasQuery
-            ? isSearching
-              ? m.posts_loading()
-              : visibleResults.length === 0
-                ? `${m.search_no_results()} "${query}"`
-                : `${m.search_title()}: ${visibleResults.length}`
+            ? isError
+              ? m.search_failed()
+              : isSearching
+                ? m.posts_loading()
+                : visibleResults.length === 0
+                  ? `${m.search_no_results()} "${query}"`
+                  : `${m.search_title()}: ${visibleResults.length}`
             : ""}
         </p>
         <div
@@ -116,13 +126,31 @@ export function SearchPage({
           className="border-t border-border/50"
           aria-busy={hasQuery && isSearching}
         >
+          {hasQuery && !isSearching && isError ? (
+            <div
+              role="alert"
+              className="flex items-center justify-center gap-4 px-5 py-12 text-sm text-muted-foreground md:px-8"
+            >
+              <span>{m.search_failed()}</span>
+              <button
+                type="button"
+                onClick={onRetry}
+                className="font-medium text-foreground underline underline-offset-4"
+              >
+                {m.error_retry()}
+              </button>
+            </div>
+          ) : null}
           {hasQuery && isSearching ? (
             <div className="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground">
               <Loader2 size={16} className="animate-spin" />
               {m.posts_loading()}
             </div>
           ) : null}
-          {hasQuery && !isSearching && visibleResults.length === 0 ? (
+          {hasQuery &&
+          !isSearching &&
+          !isError &&
+          visibleResults.length === 0 ? (
             <div className="px-5 py-16 text-center md:px-8">
               <p className="text-lg text-muted-foreground/70">
                 {m.search_no_results()} "{query}"
@@ -151,7 +179,6 @@ export function SearchPage({
                         {result.post.title}
                       </h2>
                     )}
-
                     {result.matches.contentSnippet || result.matches.summary ? (
                       <p
                         className="line-clamp-2 text-sm leading-6 text-muted-foreground"

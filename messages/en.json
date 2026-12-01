@@ -8,6 +8,8 @@
   "nav_moments": "Moments",
   "nav_navigation": "Nav",
   "nav_about": "About",
+  "comments_load_failed": "Failed to load comments.",
+  "search_failed": "Search failed. Please try again.",
   "navigation_title": "Navigation",
   "navigation_desc": "Search the web and keep your favorite sites one click away.",
   "navigation_search_placeholder": "Type a keyword to search…",

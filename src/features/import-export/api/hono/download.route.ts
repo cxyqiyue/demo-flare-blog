@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { IMPORT_EXPORT_R2_KEYS } from "@/features/import-export/import-export.schema";
 import { isSuperAdmin } from "@/lib/auth/access";
 import { getAuth } from "@/lib/auth/auth.server";
+import { getActiveSession } from "@/lib/auth/session";
 import { getDb } from "@/lib/db";
 
 export const exportDownloadRoute = new Hono<{ Bindings: Env }>();
@@ -9,9 +10,7 @@ export const exportDownloadRoute = new Hono<{ Bindings: Env }>();
 exportDownloadRoute.use("*", async (c, next) => {
   const db = getDb(c.env);
   const auth = getAuth({ db, env: c.env });
-  const session = await auth.api.getSession({
-    headers: c.req.raw.headers,
-  });
+  const session = await getActiveSession(auth, c.req.raw.headers);
 
   if (!session) {
     return c.text("Unauthorized", 401);

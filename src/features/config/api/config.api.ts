@@ -10,8 +10,13 @@ import { adminMiddleware, superAdminMiddleware } from "@/lib/middlewares";
 import { m } from "@/paraglide/messages";
 
 export const getSystemConfigFn = createServerFn()
-  .middleware([adminMiddleware])
+  .middleware([superAdminMiddleware])
   .handler(({ context }) => ConfigService.getSystemConfig(context));
+
+/** Credential-free overview for ordinary admins; full config remains super-admin-only. */
+export const getAdminSystemConfigSummaryFn = createServerFn()
+  .middleware([adminMiddleware])
+  .handler(({ context }) => ConfigService.getAdminSystemConfigSummary(context));
 
 export const updateSystemConfigFn = createServerFn({
   method: "POST",

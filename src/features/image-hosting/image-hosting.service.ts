@@ -49,6 +49,7 @@ import {
   getLinkAccessSettings,
 } from "@/features/media/service/link-access.service";
 import { getImageDimensions } from "@/features/media/utils/image-dimensions";
+import { isSuperAdmin } from "@/lib/auth/access";
 import { getDb } from "@/lib/db";
 import { err, ok, type Result } from "@/lib/errors";
 import { m } from "@/paraglide/messages";
@@ -622,7 +623,10 @@ export interface UploadPathwayOptions {
 }
 
 export async function uploadForArticle(
-  context: DbContext & { executionCtx: ExecutionContext },
+  context: DbContext & {
+    executionCtx: ExecutionContext;
+    session?: { user: { email: string } } | null;
+  },
   formData: FormData,
   options?: UploadPathwayOptions,
 ): Promise<
@@ -631,6 +635,9 @@ export async function uploadForArticle(
     { reason: "IMAGE_HOSTING_UPLOAD_FAILED"; message: string }
   >
 > {
+  if (!context.session || !isSuperAdmin(context.session.user, context.env)) {
+    return err({ reason: "IMAGE_HOSTING_UPLOAD_FAILED", message: "Forbidden" });
+  }
   const config = await ConfigService.getSystemConfig(context);
   const ih = config?.imageHosting;
   const activeProvider = ih?.activeProvider ?? null;

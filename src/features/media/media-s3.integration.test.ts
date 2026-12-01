@@ -1,4 +1,4 @@
-﻿import { createAdminTestContext, seedUser } from "tests/test-utils";
+import { createAdminTestContext, seedUser } from "tests/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_CONFIG } from "@/features/config/config.schema";
 import * as ConfigRepo from "@/features/config/data/config.data";
@@ -314,7 +314,7 @@ describe("MediaService S3 media library", () => {
       expect(stored).toBeUndefined();
     });
 
-    it("should delete unlinked files + folder markers, keep linked files", async () => {
+    it("should delete unlinked files but retain folders containing linked files", async () => {
       await MediaRepo.insertMedia(adminContext.db, {
         provider: "s3",
         key: "images/blog/free.png",
@@ -350,16 +350,17 @@ describe("MediaService S3 media library", () => {
         }),
       );
       expect(result).toEqual({
-        deletedFolders: 1,
+        deletedFolders: 0,
         deletedFiles: 1,
         skippedFiles: 1,
+        deletedFileKeys: ["images/blog/free.png"],
+        deletedFolderKeys: [],
       });
 
-      const deletedKeys = vi.mocked(S3Upload.deleteS3Objects).mock.calls[0][1];
-      expect(deletedKeys.sort()).toEqual([
-        "images/blog/",
-        "images/blog/free.png",
-      ]);
+      const deletedKeys = vi.mocked(S3Upload.deleteS3Objects).mock.calls.flatMap(
+        ([, keys]) => keys,
+      );
+      expect(deletedKeys).toEqual(["images/blog/free.png"]);
 
       expect(
         await MediaRepo.getMediaByKey(adminContext.db, "images/blog/free.png"),

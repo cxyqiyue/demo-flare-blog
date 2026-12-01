@@ -166,12 +166,13 @@ export function BookmarkManager({ ownerId }: { ownerId?: string }) {
 
   const handleFolderSubmit = async (
     input: CreateFolderFormValues,
-  ): Promise<boolean> => {
-    const editing = folderModal.editing;
-    const result = editing
-      ? await updateFolder({ data: { id: editing.id, ...input } })
-      : await createFolder({ data: input });
-    return !!result.data;
+    savedId = folderModal.editing?.id,
+  ): Promise<false | { id: number }> => {
+    const result =
+      savedId != null
+        ? await updateFolder({ data: { id: savedId, ...input } })
+        : await createFolder({ data: input });
+    return result.data ? { id: result.data.id } : false;
   };
 
   const handleCreateFolder = async (
@@ -183,12 +184,13 @@ export function BookmarkManager({ ownerId }: { ownerId?: string }) {
 
   const handleBookmarkSubmit = async (
     input: CreateBookmarkFormValues,
-  ): Promise<boolean> => {
-    const editing = bookmarkModal.editing;
-    const result = editing
-      ? await updateBookmark({ data: { id: editing.id, ...input } })
-      : await createBookmark({ data: input });
-    return !!result.data;
+    savedId = bookmarkModal.editing?.id,
+  ): Promise<false | { id: number }> => {
+    const result =
+      savedId != null
+        ? await updateBookmark({ data: { id: savedId, ...input } })
+        : await createBookmark({ data: input });
+    return result.data ? { id: result.data.id } : false;
   };
 
   const startRename = (bookmark: Bookmark) => {
@@ -459,6 +461,7 @@ export function BookmarkManager({ ownerId }: { ownerId?: string }) {
         <ImportBookmarkModal
           isOpen={showImport}
           onClose={() => setShowImport(false)}
+          ownerId={ownerId}
         />
         <ConfirmationModal
           isOpen={deletingFolder !== null}
@@ -703,6 +706,7 @@ export function BookmarkManager({ ownerId }: { ownerId?: string }) {
       <ImportBookmarkModal
         isOpen={showImport}
         onClose={() => setShowImport(false)}
+        ownerId={ownerId}
       />
       <ConfirmationModal
         isOpen={deletingFolder !== null}

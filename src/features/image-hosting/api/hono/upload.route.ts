@@ -1,13 +1,15 @@
 import type { Context } from "hono";
 import { Hono } from "hono";
 import * as ImageHostingService from "@/features/image-hosting/image-hosting.service";
+import { isSuperAdmin } from "@/lib/auth/access";
 import { getAuth } from "@/lib/auth/auth.server";
+import { getActiveSession } from "@/lib/auth/session";
 import { getDb } from "@/lib/db";
 import { rateLimitMiddleware } from "@/lib/hono/middlewares";
 
 /**
  * 编辑器图片上传端点（XMLHttpRequest 直传，支持真实上传进度回调）。
- * - POST /upload          文章/动态/关于页（仅管理员）
+ * - POST /upload          文章/动态/关于页（仅超级管理员）
  * - POST /upload/comment  评论（登录用户，按用户 200 次/小时限流）
  * 必须挂载在 shieldMiddleware 之前（见 src/lib/hono/routes.ts）。
  */
@@ -29,18 +31,10 @@ function jsonResponse(payload: unknown, status: number): Response {
   });
 }
 
-interface UploadSession {
-  user: { id: string };
-}
-
-async function requireSession(c: Ctx): Promise<UploadSession | null> {
+async function requireSession(c: Ctx) {
   const db = getDb(c.env);
   const auth = getAuth({ db, env: c.env });
-  const session = await auth.api.getSession({
-    headers: c.req.raw.headers,
-  });
-  if (!session) return null;
-  return { user: { id: session.user.id } };
+  return getActiveSession(auth, c.req.raw.headers);
 }
 
 imageHostingUploadRoute.post("/upload", async (c) => {
@@ -48,13 +42,16 @@ imageHostingUploadRoute.post("/upload", async (c) => {
   if (!session) {
     return jsonResponse({ ok: false, message: "Unauthorized" }, 401);
   }
+  if (!isSuperAdmin(session.user, c.env)) {
+    return jsonResponse({ ok: false, message: "Forbidden" }, 403);
+  }
 
   try {
     const context = ImageHostingService.resolveImageHostingRequestContext(c);
     const formData = await c.req.formData();
 
     const result = await ImageHostingService.uploadForArticle(
-      context,
+      { ...context, session },
       formData,
       {
         origin: new URL(c.req.url).origin,

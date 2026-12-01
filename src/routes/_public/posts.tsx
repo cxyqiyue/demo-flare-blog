@@ -104,6 +104,7 @@ function RouteComponent() {
           replace: true,
         })
       }
+      onClearFilters={() => navigate({ search: {}, replace: true })}
       selectedTag={tagName}
       onTagClick={handleTagClick}
       hasNextPage={hasNextPage}

@@ -203,6 +203,61 @@ describe("ensureCdnCname", () => {
     expect(result.message).toContain("手动添加 CNAME");
   });
 
+  it.each([
+    "zone-name",
+    "zone-list",
+    "record-list",
+    "create",
+    "update",
+  ])("keeps %s network rejection warning-only", async (phase) => {
+    const fetchImpl = vi.fn(
+      async (input: string | URL | Request, init?: RequestInit) => {
+        const url = String(input);
+        if (
+          (phase === "zone-name" && url.includes("zones?name=")) ||
+          (phase === "zone-list" && url.includes("zones?status=")) ||
+          (phase === "record-list" && url.includes("dns_records?")) ||
+          (phase === "create" && init?.method === "POST") ||
+          (phase === "update" && init?.method === "PUT")
+        )
+          throw new Error("network unavailable");
+        return jsonResponse({
+          result:
+            phase === "update" && url.includes("dns_records?")
+              ? [record("r1", "CNAME", "old.example", true)]
+              : [],
+        });
+      },
+    );
+    const result = await ensureCdnCname({
+      ...base,
+      zoneId: phase.startsWith("zone-") ? undefined : base.zoneId,
+      fetchImpl,
+    });
+    expect(result.status).toBe("warning");
+    expect(result.message).toContain("手动添加 CNAME");
+    expect(result.message).not.toContain(base.apiToken);
+  });
+
+  it("bounds a stalled network phase and aborts it", async () => {
+    vi.useFakeTimers();
+    try {
+      let signal: AbortSignal | null | undefined;
+      const fetchImpl = vi.fn(
+        (_input: string | URL | Request, init?: RequestInit) => {
+          signal = init?.signal;
+          return new Promise<Response>(() => undefined);
+        },
+      );
+      const pending = ensureCdnCname({ ...base, fetchImpl });
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect((await pending).status).toBe("warning");
+      expect(signal?.aborted).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("warns when the zone cannot be resolved", async () => {
     const { fetchImpl } = createMockFetch({
       "/zones?": () => jsonResponse({ success: true, result: [] }),

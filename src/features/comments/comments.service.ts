@@ -39,6 +39,26 @@ async function normalizeCommentContent<T extends { content: unknown }>(
   return { ...item, content };
 }
 
+async function normalizePublicComment<
+  T extends {
+    content: unknown;
+    status: string;
+    userId: string | null;
+    aiReason: string | null;
+    user: unknown;
+  },
+>(item: T): Promise<T> {
+  if (item.status !== "deleted") return normalizeCommentContent(item);
+  return {
+    ...item,
+    content: { type: "doc", content: [] },
+    userId: null,
+    user: null,
+    aiReason: null,
+    ...("replyTo" in item ? { replyTo: null } : {}),
+  };
+}
+
 function resolveTarget(data: {
   postId?: number;
   momentId?: number;
@@ -274,7 +294,7 @@ export async function getRootCommentsByTarget(
           status: data.viewerId ? undefined : ["published", "deleted"],
         },
       );
-      return { ...(await normalizeCommentContent(item)), replyCount };
+      return { ...(await normalizePublicComment(item)), replyCount };
     }),
   );
 
@@ -307,7 +327,7 @@ export async function getRepliesByRootId(
   ]);
 
   const normalizedItems = await Promise.all(
-    items.map((item) => normalizeCommentContent(item)),
+    items.map((item) => normalizePublicComment(item)),
   );
 
   return { items: normalizedItems, total };
@@ -575,10 +595,14 @@ export async function updateCommentStatus(
   status: "published" | "pending" | "deleted" | "blocked",
   aiReason?: string,
 ) {
-  return await CommentRepo.updateComment(context.db, commentId, {
-    status,
-    aiReason,
-  });
+  // Automated moderation must never overwrite a user's deletion or an admin's
+  // decision made while the AI request was in flight.
+  return await CommentRepo.updateComment(
+    context.db,
+    commentId,
+    { status, aiReason },
+    "verifying",
+  );
 }
 
 export async function getUserCommentStats(context: DbContext, userId: string) {

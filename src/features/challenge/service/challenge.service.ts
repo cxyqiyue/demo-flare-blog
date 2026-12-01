@@ -133,8 +133,8 @@ function usedChallengeKey(challenge: string): string {
 /**
  * 校验 ALTCHA PoW 解并标记一次性（replay-guarded）。
  *
- * 防重放同时落在 D1（权威，始终可用）与 KV（快路径，经写入保护层）。
- * 全部失败时宽容放行，避免把人挡在门外。
+ * 防重放同时落在 D1（权威）与 KV（快路径，经写入保护层）。
+ * D1 无法确认首次使用时拒绝，避免绕过一次性凭证约束。
  */
 export async function verifyAltchaSolutionPayload(
   env: Env,
@@ -181,7 +181,7 @@ export async function verifyAltchaSolutionPayload(
         error: err instanceof Error ? err.message : String(err),
       }),
     );
-    return { ok: true, reason: "error" };
+    return { ok: false, reason: "error" };
   }
 
   // 3) 尽力写 KV（经保护层，失败不影响——D1 已是权威防重放源）

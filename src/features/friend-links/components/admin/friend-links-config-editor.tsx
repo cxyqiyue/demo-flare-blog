@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Loader2, Plus, Save, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,6 +9,7 @@ import type {
   UpdateSystemConfigSectionInput,
 } from "@/features/config/config.schema";
 import { FRIEND_LINK_APPLY_RULES_MAX } from "@/features/config/config.schema";
+import { CONFIG_KEYS } from "@/features/config/queries";
 import { useSystemSetting } from "@/features/config/hooks/use-system-setting";
 import { isFuwari } from "@/lib/theme-mode";
 import { FRIEND_LINKS_KEYS } from "../../queries";
@@ -35,6 +36,7 @@ export function FriendLinksConfigEditor() {
   >([]);
   const [saving, setSaving] = useState(false);
   const [isLoaded, setIsLoaded] = useState(false);
+  const savingRef = useRef(false);
 
   const config: FriendLinksConfig | undefined = settings?.friendLinks;
 
@@ -75,7 +77,8 @@ export function FriendLinksConfigEditor() {
   };
 
   const handleSave = async () => {
-    if (isLoading || saving) return;
+    if (isLoading || !isLoaded || !config || savingRef.current) return;
+    savingRef.current = true;
     setSaving(true);
     const toastId = toast.loading("Saving friend link info...");
     try {
@@ -103,6 +106,7 @@ export function FriendLinksConfigEditor() {
     } catch {
       toast.error("Save failed", { id: toastId });
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
@@ -113,6 +117,13 @@ export function FriendLinksConfigEditor() {
         <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
       </div>
     );
+  }
+
+  if (!config) {
+    return <div role="alert" className="space-y-3 py-12 text-center">
+      <p>Unable to load friend link configuration.</p>
+      <Button type="button" onClick={() => void queryClient.refetchQueries({ queryKey: CONFIG_KEYS.system })}>Retry</Button>
+    </div>;
   }
 
   if (isFuwari) {
@@ -220,7 +231,7 @@ export function FriendLinksConfigEditor() {
         <div className="lg:col-span-2 flex justify-end pt-2">
           <Button
             onClick={handleSave}
-            disabled={isLoading || saving}
+            disabled={isLoading || !isLoaded || saving}
             className="h-10 px-6 rounded-xl text-sm font-bold active:scale-95 transition-all gap-2"
           >
             {saving ? (
@@ -343,7 +354,7 @@ export function FriendLinksConfigEditor() {
       <div className="lg:col-span-2 flex justify-end pt-4 border-t border-border/30">
         <Button
           onClick={handleSave}
-          disabled={isLoading || saving}
+          disabled={isLoading || !isLoaded || saving}
           className="rounded-none bg-foreground text-background hover:bg-foreground/90 font-mono text-[10px] uppercase tracking-widest gap-2 h-9 px-6"
         >
           {saving ? (

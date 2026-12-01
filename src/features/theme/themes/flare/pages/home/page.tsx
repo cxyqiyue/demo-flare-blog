@@ -57,6 +57,16 @@ export function HomePage({
       ) : (
         <section className="flare-surface p-12 text-center text-muted-foreground">
           {m.posts_no_posts?.() ?? ""}
+          {page > 1 ? (
+            <Pagination
+              page={page}
+              total={total}
+              pageSize={pageSize}
+              hasPrevPage={true}
+              hasNextPage={hasNextPage}
+              onPageChange={onPageChange}
+            />
+          ) : null}
         </section>
       )}
     </div>

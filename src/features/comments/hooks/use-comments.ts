@@ -129,7 +129,7 @@ export function useComments(target?: CommentTargetInput) {
   };
 }
 
-export function useAdminComments() {
+export function useAdminComments({ batch = false }: { batch?: boolean } = {}) {
   const queryClient = useQueryClient();
 
   const moderateMutation = useMutation({
@@ -137,6 +137,7 @@ export function useAdminComments() {
       return await moderateCommentFn(input);
     },
     onSuccess: (result) => {
+      if (batch) return;
       if (result.error) {
         toast.error(m.comments_toast_moderate_not_found());
         return;
@@ -154,6 +155,7 @@ export function useAdminComments() {
       return await adminDeleteCommentFn(input);
     },
     onSuccess: (result) => {
+      if (batch) return;
       if (result.error) {
         toast.error(m.comments_toast_destroy_not_found());
         return;

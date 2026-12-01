@@ -209,6 +209,28 @@ describe("real Hono media routes with current D1 authorization", () => {
     noStore(response);
   });
 
+  it("rejects known Import/Export archives through public R2 aliases", async () => {
+    const task = "00000000-0000-4000-8000-000000000001";
+    for (const prefix of ["imports", "exports"]) {
+      await env.R2.put(`${prefix}/${task}.zip`, "PRIVATE_ARCHIVE_BYTES", {
+        httpMetadata: { contentType: "application/zip" },
+      });
+      for (const url of [
+        `/images/${prefix}/${task}.zip?original=true`,
+        `/images/${prefix}%2F${task}.zip?width=400`,
+        `/media/file/r2/${prefix}/${task}.zip`,
+        `/media/file/r2-native/${prefix}%2F${task}.zip`,
+      ]) {
+        for (const method of ["GET", "HEAD"]) {
+          const response = await testRequest(app, url, { method });
+          expect(response.status).toBe(404);
+          expect(await response.text()).not.toContain("PRIVATE_ARCHIVE_BYTES");
+          noStore(response);
+        }
+      }
+    }
+  });
+
   it("preserves independent site assets and marks missing-object errors private", async () => {
     await env.R2.put("asset/media-site-avatar.png", "site avatar");
     const independent = await testRequest(

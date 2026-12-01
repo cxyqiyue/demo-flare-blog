@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   type AltchaChallenge,
   createAltchaChallenge,
@@ -110,6 +110,36 @@ describe("ALTCHA PoW challenge flow", () => {
     expect(solution).not.toBeNull();
     expect(
       verifyAltchaSolution(solution as NonNullable<typeof solution>, "wrong"),
+    ).toBe(false);
+  });
+
+  it("rejects expired challenges and tampered expiry even with a valid solution", () => {
+    const challenge = createAltchaChallenge({
+      maxNumber: 100,
+      secret: SECRET,
+      number: 10,
+    });
+    const solution = { ...challenge, number: 10 };
+    const clock = vi.spyOn(Date, "now");
+    try {
+      clock.mockReturnValue(Date.now() + 301_000);
+      expect(verifyAltchaSolution(solution, SECRET)).toBe(false);
+    } finally {
+      clock.mockRestore();
+    }
+    const extended = {
+      ...solution,
+      salt: solution.salt.replace(
+        /expires=(\d+)/,
+        (_match, expires: string) => `expires=${Number(expires) - 1}`,
+      ),
+    };
+    expect(verifyAltchaSolution(extended, SECRET)).toBe(false);
+    expect(verifyAltchaSolution({ ...solution, salt: "legacy&" }, SECRET)).toBe(
+      false,
+    );
+    expect(
+      verifyAltchaSolution({ ...solution, maxnumber: Number.NaN }, SECRET),
     ).toBe(false);
   });
 

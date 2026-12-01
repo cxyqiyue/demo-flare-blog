@@ -127,8 +127,7 @@ function setHeading(level: number): InsertFn {
 
 function insertTemplate(template: string): InsertFn {
   return (value, sel) => {
-    const { ls } = lineRange(value, sel.start, sel.end);
-    const before = value.slice(0, ls);
+    const before = value.slice(0, sel.start);
     const after = value.slice(sel.end);
     let next = `${before}${template}${after}`;
     const sIdx = next.indexOf(SEL_START);
@@ -158,6 +157,14 @@ export function AboutMarkdownEditor({
   const [isUploadingImages, setIsUploadingImages] = useState(false);
   const taRef = useRef<HTMLTextAreaElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
+  const markdownRef = useRef(markdown);
+  const titleRef = useRef(title);
+  const saveInProgressRef = useRef(false);
+  const activeRef = useRef(true);
+  useEffect(() => {
+    activeRef.current = true;
+    return () => { activeRef.current = false; };
+  }, []);
 
   useEffect(() => {
     if (pendingSel && taRef.current) {
@@ -174,7 +181,8 @@ export function AboutMarkdownEditor({
     event.target.value = "";
     if (files.length === 0 || tab !== "write") return;
     const ta = taRef.current;
-    const value = ta?.value ?? markdown;
+    const initialValue = markdownRef.current;
+    const value = ta?.value ?? initialValue;
     const start = ta?.selectionStart ?? value.length;
     const end = ta?.selectionEnd ?? value.length;
 
@@ -206,11 +214,19 @@ export function AboutMarkdownEditor({
           }
         }
       }
-      if (snippets.length > 0) {
+      if (activeRef.current && snippets.length > 0) {
+        const currentValue = markdownRef.current;
+        const textarea = taRef.current;
+        const unchanged = currentValue === initialValue;
+        const insertStart = unchanged
+          ? start
+          : (textarea?.selectionStart ?? currentValue.length);
+        const insertEnd = unchanged ? end : insertStart;
         const insertText = `${snippets.join("\n")}\n`;
-        const next = `${value.slice(0, start)}${insertText}${value.slice(end)}`;
+        const next = `${currentValue.slice(0, insertStart)}${insertText}${currentValue.slice(insertEnd)}`;
+        markdownRef.current = next;
         setMarkdown(next);
-        const caret = start + insertText.length;
+        const caret = insertStart + insertText.length;
         setPendingSel({ start: caret, end: caret });
       }
     } finally {
@@ -225,6 +241,7 @@ export function AboutMarkdownEditor({
     const start = ta?.selectionStart ?? value.length;
     const end = ta?.selectionEnd ?? value.length;
     const result = action.run(value, { start, end });
+    markdownRef.current = result.next;
     setMarkdown(result.next);
     setPendingSel({ start: result.selStart, end: result.selEnd });
   };
@@ -314,8 +331,22 @@ export function AboutMarkdownEditor({
   ];
 
   const handleSave = async () => {
-    if (isSubmitting) return;
-    await onSubmit(title, markdown);
+    if (isSubmitting || saveInProgressRef.current || isUploadingImages) return;
+    saveInProgressRef.current = true;
+    const submittedTitle = title;
+    const submittedMarkdown = markdown;
+    try {
+      const saved = await onSubmit(submittedTitle, submittedMarkdown);
+      if (
+        activeRef.current && saved &&
+        titleRef.current === submittedTitle &&
+        markdownRef.current === submittedMarkdown
+      ) {
+        onCancel?.();
+      }
+    } finally {
+      saveInProgressRef.current = false;
+    }
   };
 
   return (
@@ -324,7 +355,10 @@ export function AboutMarkdownEditor({
         <input
           type="text"
           value={title}
-          onChange={(e) => setTitle(e.target.value)}
+          onChange={(e) => {
+            titleRef.current = e.target.value;
+            setTitle(e.target.value);
+          }}
           placeholder={m.about_editor_title_placeholder()}
           className="flex-1 min-w-0 bg-transparent border-b border-border/40 pb-2 text-xl md:text-2xl font-serif font-medium tracking-tight focus:outline-none focus:border-foreground/60 transition-colors"
         />
@@ -344,7 +378,7 @@ export function AboutMarkdownEditor({
             type="button"
             size="sm"
             onClick={handleSave}
-            disabled={isSubmitting}
+            disabled={isSubmitting || isUploadingImages}
           >
             {isSubmitting ? (
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -412,7 +446,10 @@ export function AboutMarkdownEditor({
           <textarea
             ref={taRef}
             value={markdown}
-            onChange={(e) => setMarkdown(e.target.value)}
+            onChange={(e) => {
+              markdownRef.current = e.target.value;
+              setMarkdown(e.target.value);
+            }}
             placeholder={m.about_editor_placeholder()}
             spellCheck={false}
             className="w-full min-h-[50vh] bg-transparent p-4 font-mono text-sm leading-relaxed resize-y focus:outline-none text-foreground placeholder:text-muted-foreground/60"

@@ -36,9 +36,19 @@ export const SearchEnginesTable = sqliteTable(
   (table) => [
     index("search_engines_owner_idx").on(table.ownerId),
     index("search_engines_order_idx").on(table.sortOrder),
-    uniqueIndex("search_engines_default_unique")
+    index("search_engines_owner_default_idx").on(
+      table.ownerId,
+      table.isDefault,
+      table.sortOrder,
+    ),
+    // Each account owns one default engine. The separate legacy index keeps
+    // the historical owner_id=NULL default unique for the super-admin view.
+    uniqueIndex("search_engines_default_owner_unique")
+      .on(table.ownerId)
+      .where(sql`${table.ownerId} IS NOT NULL AND ${table.isDefault} = 1`),
+    uniqueIndex("search_engines_default_legacy_unique")
       .on(table.isDefault)
-      .where(sql`${table.isDefault} = 1`),
+      .where(sql`${table.ownerId} IS NULL AND ${table.isDefault} = 1`),
   ],
 );
 

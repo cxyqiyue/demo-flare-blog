@@ -22,7 +22,7 @@ export function Pagination({
   const [isEditing, setIsEditing] = useState(false);
   const [draft, setDraft] = useState("");
 
-  if (total <= 0) return null;
+  if (total <= 0 && page <= 1) return null;
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 

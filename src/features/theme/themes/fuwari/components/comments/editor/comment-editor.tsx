@@ -4,6 +4,7 @@ import { FileText, Loader2, Send } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
 import { getCommentExtensions } from "@/features/comments/components/editor/config";
 import { useCommentImageUploader } from "@/features/image-hosting/hooks/use-comment-image-upload";
+import { submitUnchangedDraft } from "@/lib/editor/submit-draft";
 import { normalizeLinkHref } from "@/lib/links/normalize-link-href";
 import { useMarkdownMode } from "@/lib/markdown/markdown-mode";
 import { createMarkdownPasteHandler } from "@/lib/markdown/markdown-paste-handler";
@@ -36,6 +37,7 @@ export const FuwariCommentEditor = ({
   const { mode, markdownText, setMarkdownText, converting } = markdownMode;
 
   const editorRef = useRef<TiptapEditor | null>(null);
+  const submittingRef = useRef(false);
   const handlePaste = useCallback(
     createMarkdownPasteHandler(() => editorRef.current),
     [],
@@ -75,6 +77,7 @@ export const FuwariCommentEditor = ({
     if (imageHostingEnabled) {
       // 第三方图床已启用：打开官方上传弹窗
       void openUpload().then((urls) => {
+        if (editor?.isDestroyed) return;
         for (const url of urls) {
           editor?.chain().focus().setImage({ src: url }).run();
         }
@@ -86,10 +89,10 @@ export const FuwariCommentEditor = ({
   }, [editor, imageHostingEnabled, openUpload]);
 
   const handleToggleMode = () => {
-    if (converting) return;
+    if (converting || isSubmitting || submittingRef.current) return;
     if (mode === "markdown") {
       void markdownMode.switchToRich().then((json) => {
-        if (json && editor) editor.commands.setContent(json);
+        if (json && editor && !editor.isDestroyed) editor.commands.setContent(json);
       });
     } else {
       markdownMode.switchToMarkdown(editor ? editor.getJSON() : null);
@@ -97,29 +100,26 @@ export const FuwariCommentEditor = ({
   };
 
   const handleSubmit = async () => {
-    if (isSubmitting || converting) return;
-    if (mode === "markdown") {
-      if (!markdownText.trim()) return;
-      try {
-        const success = await markdownMode.submitInMarkdown(onSubmit);
-        if (success !== false) {
-          editorRef.current?.commands.clearContent();
-        }
-      } catch (error) {
-        // Error handled by parent hook
-      }
-      return;
-    }
-    if (isEmpty || isSubmitting) return;
-
+    if (isSubmitting || converting || submittingRef.current) return;
+    if (mode === "markdown" ? !markdownText.trim() : isEmpty) return;
+    submittingRef.current = true;
     try {
-      const success = await onSubmit(editor.getJSON());
-      // 仅在提交成功后清空内容；失败时保留以便用户重试
-      if (success !== false) {
-        editor.commands.clearContent();
+      if (mode === "markdown") {
+        await markdownMode.submitInMarkdown(onSubmit);
+      } else {
+        await submitUnchangedDraft(
+          editor.getJSON(),
+          onSubmit,
+          () => editor.getJSON(),
+          () => {
+            if (!editor.isDestroyed) editor.commands.clearContent();
+          },
+        );
       }
-    } catch (error) {
-      // Error handled by parent hook
+    } catch {
+      // Error handled by parent hook; retain the current draft for retry.
+    } finally {
+      submittingRef.current = false;
     }
   };
 

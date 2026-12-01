@@ -58,6 +58,15 @@ describe("publish current editor data", () => {
     expect(result.current.isDirty).toBe(false);
   });
 
+  it("retains dirty state and resets the lock for workflow business errors", async () => {
+    api.start.mockResolvedValue({ error: { reason: "POST_STATE_CHANGED" } });
+    const initial = { ...defaultPostData, isSynced: false };
+    const { result } = renderHook(() => usePostActions({ postId: 7, post: initial, initialData: initial, setPost: vi.fn(), setError: vi.fn(), allTags: [], saveBeforePublish: async () => initial }), { wrapper });
+    await act(async () => { result.current.handleProcessData(); await vi.advanceTimersByTimeAsync(0); });
+    expect(result.current.processState).toBe("IDLE"); expect(result.current.isDirty).toBe(true);
+    await act(async () => { result.current.handleProcessData(); await vi.advanceTimersByTimeAsync(0); });
+    expect(api.start).toHaveBeenCalledTimes(2);
+  });
   it("does not publish when the current save fails", async () => {
     const saveBeforePublish = vi.fn().mockRejectedValue(new Error("save failed"));
     const initial = { ...defaultPostData };

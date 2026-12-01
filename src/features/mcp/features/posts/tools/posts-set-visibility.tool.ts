@@ -43,11 +43,19 @@ export const postsSetVisibilityTool = defineMcpTool({
       };
     }
 
-    await PostService.startPostProcessWorkflow(context, {
+    const processResult = await PostService.startPostProcessWorkflow(context, {
       id: args.id,
       status: args.visibility,
       clientToday: args.clientToday ?? toLocalDateString(new Date()),
     });
+    if (processResult.error) {
+      return {
+        content: [
+          { type: "text", text: `Post ${args.id} workflow was not queued` },
+        ],
+        isError: true,
+      };
+    }
 
     const post = await PostService.findPostById(context, { id: args.id });
     if (!post) {

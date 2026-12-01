@@ -8,17 +8,8 @@ import type {
   UpdateAnnouncementInput,
 } from "@/features/announcements/announcements.schema";
 import * as AnnouncementRepo from "@/features/announcements/data/announcements.data";
-import * as EmailService from "@/features/email/service/email.service";
 import { err, ok } from "@/lib/errors";
-
-type SendEmailResult = Awaited<ReturnType<typeof EmailService.sendEmail>>;
-
-function emailErrorMessage(result: SendEmailResult): string {
-  if (!result.error) return "send failed";
-  return "message" in result.error && result.error.message
-    ? result.error.message
-    : result.error.reason;
-}
+import { sendClaimedAnnouncement } from "./send-announcement";
 
 export async function createAnnouncement(
   context: DbContext,
@@ -44,7 +35,7 @@ export async function updateAnnouncement(
     return err({ reason: "ANNOUNCEMENT_NOT_FOUND" });
   }
   // 已发送的公告不可再改内容
-  if (existing.status === "sent") {
+  if (existing.status === "sent" || existing.sendStartedAt) {
     return err({ reason: "ANNOUNCEMENT_ALREADY_SENT" });
   }
 
@@ -56,9 +47,10 @@ export async function updateAnnouncement(
       subject: data.subject,
       bodyHtml: data.bodyHtml,
     },
+    true,
   );
   if (!updated) {
-    return err({ reason: "ANNOUNCEMENT_NOT_FOUND" });
+    return err({ reason: "ANNOUNCEMENT_ALREADY_SENT" });
   }
   return ok(updated);
 }
@@ -121,147 +113,75 @@ export async function sendAnnouncement(
   context: DbContext & { executionCtx: ExecutionContext },
   data: SendAnnouncementInput,
 ) {
-  const announcement = await AnnouncementRepo.findAnnouncementById(
+  const existing = await AnnouncementRepo.findAnnouncementById(
     context.db,
     data.id,
   );
-  if (!announcement) {
-    return err({ reason: "ANNOUNCEMENT_NOT_FOUND" });
-  }
-  if (announcement.status === "sent") {
+  if (!existing) return err({ reason: "ANNOUNCEMENT_NOT_FOUND" });
+  if (existing.status === "sent")
     return err({ reason: "ANNOUNCEMENT_ALREADY_SENT" });
-  }
-
-  // 1. 锁定收件人（未封禁 + 未退订公告）
-  const recipients = await AnnouncementRepo.listAnnouncementRecipients(
-    context.db,
-  );
-
-  // 2. 写入投递记录（pending）
-  await AnnouncementRepo.insertAnnouncementDeliveries(
+  const announcement = await AnnouncementRepo.claimAnnouncementSend(
     context.db,
     data.id,
-    recipients,
+    "draft",
   );
-
-  // 3. 逐封发送，更新投递状态
-  let sentCount = 0;
-  // 一次性拉取全部投递，避免循环内重复全表查询（N+1）；
-  // 仅处理仍为 pending/failed 的投递，已 sent 的不重复发信（幂等重试）。
-  const deliveries = await AnnouncementRepo.findAnnouncementDeliveries(
-    context.db,
-    data.id,
-  );
-  for (const recipient of recipients) {
-    const delivery = deliveries.find((d) => d.userId === recipient.userId);
-    if (!delivery || delivery.status === "sent") continue;
-
-    const result = await EmailService.sendEmail(context, {
-      to: delivery.email,
-      subject: announcement.subject,
-      html: announcement.bodyHtml,
-      unsubscribe: { userId: delivery.userId, type: "announcement" },
+  if (!announcement) return err({ reason: "ANNOUNCEMENT_ALREADY_SENT" });
+  const token = announcement.sendClaimToken!;
+  try {
+    await AnnouncementRepo.initializeAnnouncementRecipients(
+      context.db,
+      announcement,
+    );
+    const result = await sendClaimedAnnouncement(context, announcement);
+    await AnnouncementRepo.finishAnnouncementSend(context.db, data.id, token);
+    return ok({
+      success: true,
+      recipients: result.recipients,
+      sentCount: result.sentCount,
     });
-
-    const increment = {
-      attempts: delivery.attempts + 1,
-    };
-    if (result.error) {
-      await AnnouncementRepo.updateAnnouncementDeliveryStatus(
-        context.db,
-        delivery.id,
-        {
-          status: "failed",
-          error: emailErrorMessage(result),
-          attempts: increment.attempts,
-        },
-      );
-    } else {
-      await AnnouncementRepo.updateAnnouncementDeliveryStatus(
-        context.db,
-        delivery.id,
-        {
-          status: "sent",
-          error: null,
-          attempts: increment.attempts,
-        },
-      );
-      sentCount++;
-    }
+  } finally {
+    await AnnouncementRepo.releaseAnnouncementSendClaim(
+      context.db,
+      data.id,
+      token,
+    );
   }
-
-  // 4. 标记公告已发送
-  await AnnouncementRepo.updateAnnouncement(context.db, data.id, {
-    status: "sent",
-    recipientCount: recipients.length,
-    sentAt: new Date(),
-  });
-
-  return ok({ success: true, recipients: recipients.length, sentCount });
 }
 
 export async function resendAnnouncement(
   context: DbContext & { executionCtx: ExecutionContext },
   data: ResendAnnouncementInput,
 ) {
-  const announcement = await AnnouncementRepo.findAnnouncementById(
+  const existing = await AnnouncementRepo.findAnnouncementById(
     context.db,
     data.id,
   );
-  if (!announcement) {
-    return err({ reason: "ANNOUNCEMENT_NOT_FOUND" });
-  }
-  if (announcement.status !== "sent") {
+  if (!existing) return err({ reason: "ANNOUNCEMENT_NOT_FOUND" });
+  if (existing.status !== "sent")
     return err({ reason: "ANNOUNCEMENT_NOT_YET_SENT" });
-  }
-
-  const targets = await AnnouncementRepo.resetAnnouncementDeliveriesToPending(
+  const announcement = await AnnouncementRepo.claimAnnouncementSend(
     context.db,
     data.id,
-    data.userIds,
+    "sent",
   );
-
-  let sentCount = 0;
-  let failedCount = 0;
-  const deliveries = await AnnouncementRepo.findAnnouncementDeliveries(
-    context.db,
-    data.id,
-  );
-  for (const target of targets) {
-    const delivery = deliveries.find((d) => d.userId === target.userId);
-    if (!delivery) continue;
-
-    const result = await EmailService.sendEmail(context, {
-      to: delivery.email,
-      subject: announcement.subject,
-      html: announcement.bodyHtml,
-      unsubscribe: { userId: delivery.userId, type: "announcement" },
+  if (!announcement) return err({ reason: "ANNOUNCEMENT_ALREADY_SENT" });
+  const token = announcement.sendClaimToken!;
+  try {
+    const result = await sendClaimedAnnouncement(
+      context,
+      announcement,
+      data.userIds,
+    );
+    return ok({
+      success: true,
+      resent: result.sentCount,
+      failed: result.failedCount,
     });
-
-    if (result.error) {
-      await AnnouncementRepo.updateAnnouncementDeliveryStatus(
-        context.db,
-        delivery.id,
-        {
-          status: "failed",
-          error: emailErrorMessage(result),
-          attempts: delivery.attempts + 1,
-        },
-      );
-      failedCount++;
-    } else {
-      await AnnouncementRepo.updateAnnouncementDeliveryStatus(
-        context.db,
-        delivery.id,
-        {
-          status: "sent",
-          error: null,
-          attempts: delivery.attempts + 1,
-        },
-      );
-      sentCount++;
-    }
+  } finally {
+    await AnnouncementRepo.releaseAnnouncementSendClaim(
+      context.db,
+      data.id,
+      token,
+    );
   }
-
-  return ok({ success: true, resent: sentCount, failed: failedCount });
 }

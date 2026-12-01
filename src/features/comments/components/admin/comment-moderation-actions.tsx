@@ -17,11 +17,13 @@ import { useAdminComments } from "../../hooks/use-comments";
 interface CommentModerationActionsProps {
   commentId: number;
   status: string;
+  disabled?: boolean;
 }
 
 export const CommentModerationActions = ({
   commentId,
   status,
+  disabled = false,
 }: CommentModerationActionsProps) => {
   const { moderate, adminDelete, isModerating, isAdminDeleting } =
     useAdminComments();
@@ -43,18 +45,25 @@ export const CommentModerationActions = ({
   const handleStatusChange = (
     newStatus: "published" | "pending" | "deleted" | "blocked",
   ) => {
+    if (disabled || isModerating || isAdminDeleting) return;
     setIsOpen(false);
     moderate({ data: { id: commentId, status: newStatus } });
   };
 
   const confirmDelete = () => {
+    if (!showDeleteConfirm || disabled || isModerating || isAdminDeleting)
+      return;
     adminDelete(
       { data: { id: commentId } },
-      { onSuccess: () => setShowDeleteConfirm(false) },
+      {
+        onSuccess: (result) => {
+          if (!result.error) setShowDeleteConfirm(false);
+        },
+      },
     );
   };
 
-  const isLoading = isModerating || isAdminDeleting;
+  const isLoading = disabled || isModerating || isAdminDeleting;
 
   if (isFlare) {
     return (
@@ -121,7 +130,7 @@ export const CommentModerationActions = ({
           message={m.comments_destroy_modal_desc()}
           confirmLabel={m.comments_destroy_modal_confirm()}
           isDanger
-          isLoading={isAdminDeleting}
+          isLoading={disabled || isAdminDeleting}
         />
       </div>
     );
@@ -145,7 +154,7 @@ export const CommentModerationActions = ({
             )}
           </button>
 
-          {isOpen && (
+          {isOpen && !disabled && (
             <div className="absolute right-0 top-full mt-2 w-52 fuwari-card-base p-1.5 z-50 shadow-lg animate-in fade-in zoom-in-95 duration-200">
               <div className="space-y-0.5">
                 {status !== "published" && (
@@ -213,7 +222,7 @@ export const CommentModerationActions = ({
           message={m.comments_destroy_modal_desc()}
           confirmLabel={m.comments_destroy_modal_confirm()}
           isDanger={true}
-          isLoading={isAdminDeleting}
+          isLoading={disabled || isAdminDeleting}
         />
       </>
     );
@@ -236,7 +245,7 @@ export const CommentModerationActions = ({
         )}
       </Button>
 
-      {isOpen && (
+      {isOpen && !disabled && (
         <div className="absolute right-0 top-full mt-2 w-48 bg-background border border-border/30 z-50 p-1 animate-in fade-in zoom-in-95 duration-200">
           <div className="space-y-0.5">
             {status !== "published" && (
@@ -303,7 +312,7 @@ export const CommentModerationActions = ({
         message={m.comments_destroy_modal_desc()}
         confirmLabel={m.comments_destroy_modal_confirm()}
         isDanger={true}
-        isLoading={isAdminDeleting}
+        isLoading={disabled || isAdminDeleting}
       />
     </div>
   );

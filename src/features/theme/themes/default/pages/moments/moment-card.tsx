@@ -107,9 +107,7 @@ export function MomentCard({
     const images = collectImageUrls(content);
     setIsSubmitting(true);
     try {
-      const ok = await onUpdate(moment.id, content, images, parsed.data);
-      if (ok) setEditing(false);
-      return ok;
+      return await onUpdate(moment.id, content, images, parsed.data);
     } finally {
       setIsSubmitting(false);
     }
@@ -185,6 +183,8 @@ export function MomentCard({
           <Suspense fallback={null}>
             <MomentEditor
               onSubmit={handleEditSubmit}
+              onSaved={() => setEditing(false)}
+              draftKey={videoUrl}
               isSubmitting={isSubmitting}
               initialContent={moment.content}
               allowEmpty={Boolean(videoUrl.trim())}

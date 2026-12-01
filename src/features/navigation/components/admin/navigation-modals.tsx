@@ -2,7 +2,7 @@ import { standardSchemaResolver } from "@hookform/resolvers/standard-schema";
 import { ClientOnly } from "@tanstack/react-router";
 import { Loader2, X } from "lucide-react";
 import type { ComponentProps } from "react";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useForm } from "react-hook-form";
 import { Button } from "@/components/ui/button";
@@ -173,7 +173,7 @@ function ModalActions({
 }) {
   return (
     <div className="flex justify-end gap-2 pt-4">
-      <Button type="button" variant="ghost" onClick={onCancel}>
+      <Button type="button" variant="ghost" onClick={onCancel} disabled={isSubmitting}>
         {m.friend_links_batch_cancel()}
       </Button>
       <Button type="submit" disabled={isSubmitting}>
@@ -187,12 +187,21 @@ function ModalActions({
   );
 }
 
+function useModalSession() {
+  const activeRef = useRef(true);
+  useEffect(() => {
+    activeRef.current = true;
+    return () => { activeRef.current = false; };
+  }, []);
+  return activeRef;
+}
+
 // ==================== Engine Form Modal ====================
 
 interface EngineFormModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSubmit: (data: CreateSearchEngineFormValues) => Promise<boolean>;
+  onSubmit: (data: CreateSearchEngineFormValues, savedId?: number) => Promise<boolean | { id: number }>;
   isSubmitting?: boolean;
   initialData?: NavigationPublicData["engines"][number];
   /** 是否已有其它引擎（决定默认引擎选项） */
@@ -226,16 +235,29 @@ const EngineFormModalInternal = ({
     formState: { errors },
   } = form;
 
+  const persistedIdRef = useRef(initialData?.id);
+  const activeRef = useModalSession();
+  const submittingRef = useRef(false);
+  const busy = isSubmitting || form.formState.isSubmitting;
   const handleClose = () => {
+    if (busy || submittingRef.current) return;
     reset();
     onClose();
   };
 
   const handleConfirm = async (data: CreateSearchEngineFormValues) => {
-    const success = await onSubmit(data);
-    if (success) {
-      reset();
-      onClose();
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    const submitted = JSON.stringify(form.getValues());
+    try {
+      const success = await onSubmit(data, persistedIdRef.current);
+      if (activeRef.current && typeof success === "object") persistedIdRef.current = success.id;
+      if (activeRef.current && success && JSON.stringify(form.getValues()) === submitted) {
+        reset();
+        onClose();
+      }
+    } finally {
+      submittingRef.current = false;
     }
   };
 
@@ -313,7 +335,7 @@ const EngineFormModalInternal = ({
         </div>
         <ModalActions
           onCancel={handleClose}
-          isSubmitting={isSubmitting}
+          isSubmitting={busy}
           submitLabel={m.navigation_admin_edit()}
         />
       </form>
@@ -322,9 +344,10 @@ const EngineFormModalInternal = ({
 };
 
 export function EngineFormModal(props: EngineFormModalProps) {
+  if (!props.isOpen) return null;
   return (
     <ClientOnly>
-      <EngineFormModalInternal {...props} />
+      <EngineFormModalInternal key={props.initialData?.id ?? "new"} {...props} />
     </ClientOnly>
   );
 }
@@ -334,7 +357,7 @@ export function EngineFormModal(props: EngineFormModalProps) {
 interface FolderFormModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSubmit: (data: CreateFolderFormValues) => Promise<boolean>;
+  onSubmit: (data: CreateFolderFormValues, savedId?: number) => Promise<boolean | { id: number }>;
   isSubmitting?: boolean;
   initialData?: NavigationPublicData["folders"][number];
 }
@@ -360,16 +383,29 @@ const FolderFormModalInternal = ({
     formState: { errors },
   } = form;
 
+  const persistedIdRef = useRef(initialData?.id);
+  const activeRef = useModalSession();
+  const submittingRef = useRef(false);
+  const busy = isSubmitting || form.formState.isSubmitting;
   const handleClose = () => {
+    if (busy || submittingRef.current) return;
     reset();
     onClose();
   };
 
   const handleConfirm = async (data: CreateFolderFormValues) => {
-    const success = await onSubmit(data);
-    if (success) {
-      reset();
-      onClose();
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    const submitted = JSON.stringify(form.getValues());
+    try {
+      const success = await onSubmit(data, persistedIdRef.current);
+      if (activeRef.current && typeof success === "object") persistedIdRef.current = success.id;
+      if (activeRef.current && success && JSON.stringify(form.getValues()) === submitted) {
+        reset();
+        onClose();
+      }
+    } finally {
+      submittingRef.current = false;
     }
   };
 
@@ -393,7 +429,7 @@ const FolderFormModalInternal = ({
         />
         <ModalActions
           onCancel={handleClose}
-          isSubmitting={isSubmitting}
+          isSubmitting={busy}
           submitLabel={m.navigation_admin_edit()}
         />
       </form>
@@ -402,9 +438,10 @@ const FolderFormModalInternal = ({
 };
 
 export function FolderFormModal(props: FolderFormModalProps) {
+  if (!props.isOpen) return null;
   return (
     <ClientOnly>
-      <FolderFormModalInternal {...props} />
+      <FolderFormModalInternal key={props.initialData?.id ?? "new"} {...props} />
     </ClientOnly>
   );
 }
@@ -414,7 +451,7 @@ export function FolderFormModal(props: FolderFormModalProps) {
 interface BookmarkFormModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSubmit: (data: CreateBookmarkFormValues) => Promise<boolean>;
+  onSubmit: (data: CreateBookmarkFormValues, savedId?: number) => Promise<boolean | { id: number }>;
   isSubmitting?: boolean;
   initialData?: NavigationPublicData["bookmarks"][number];
   folders: NavigationPublicData["folders"];
@@ -459,13 +496,21 @@ const BookmarkFormModalInternal = ({
   );
   const [newFolderName, setNewFolderName] = useState("");
   const [newFolderError, setNewFolderError] = useState<string | undefined>();
+  const folderDraftRef = useRef({ folderSelection, newFolderName });
+  folderDraftRef.current = { folderSelection, newFolderName };
 
+  const persistedIdRef = useRef(initialData?.id);
+  const activeRef = useModalSession();
+  const submittingRef = useRef(false);
+  const busy = isSubmitting || form.formState.isSubmitting;
   const handleClose = () => {
+    if (busy || submittingRef.current) return;
     reset();
     onClose();
   };
 
   const handleFolderChange = (value: string) => {
+    folderDraftRef.current = { ...folderDraftRef.current, folderSelection: value };
     setFolderSelection(value);
     if (value === NEW_FOLDER_VALUE) {
       setValue("folderId", null);
@@ -476,27 +521,45 @@ const BookmarkFormModalInternal = ({
   };
 
   const handleConfirm = async (data: CreateBookmarkFormValues) => {
-    let folderId = data.folderId ?? null;
-
-    if (folderSelection === NEW_FOLDER_VALUE) {
-      const name = newFolderName.trim();
-      if (!name) {
-        setNewFolderError(
-          m.navigation_validation_required({
-            label: m.navigation_field_folder_name(),
-          }),
-        );
-        return;
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    const submitted = JSON.stringify(form.getValues());
+    const submittedFolder = { ...folderDraftRef.current };
+    let expectedDraft = submitted;
+    let expectedFolder = submittedFolder;
+    try {
+      let folderId = data.folderId ?? null;
+      if (submittedFolder.folderSelection === NEW_FOLDER_VALUE) {
+        const name = submittedFolder.newFolderName.trim();
+        if (!name) {
+          setNewFolderError(m.navigation_validation_required({ label: m.navigation_field_folder_name() }));
+          return;
+        }
+        const createdId = await onCreateFolder({ name });
+        if (!activeRef.current || createdId === null) return;
+        folderId = createdId;
+        const currentFolder = folderDraftRef.current;
+        if (currentFolder.folderSelection === submittedFolder.folderSelection &&
+            currentFolder.newFolderName === submittedFolder.newFolderName) {
+          expectedFolder = { folderSelection: String(createdId), newFolderName: "" };
+          folderDraftRef.current = expectedFolder;
+          setFolderSelection(expectedFolder.folderSelection);
+          setNewFolderName("");
+          setValue("folderId", createdId);
+          expectedDraft = JSON.stringify({ ...JSON.parse(submitted), folderId: createdId });
+        }
       }
-      const createdId = await onCreateFolder({ name });
-      if (createdId === null) return;
-      folderId = createdId;
-    }
-
-    const success = await onSubmit({ ...data, folderId });
-    if (success) {
-      reset();
-      onClose();
+      const success = await onSubmit({ ...data, folderId }, persistedIdRef.current);
+      if (activeRef.current && typeof success === "object") persistedIdRef.current = success.id;
+      if (activeRef.current && success &&
+          JSON.stringify(form.getValues()) === expectedDraft &&
+          folderDraftRef.current.folderSelection === expectedFolder.folderSelection &&
+          folderDraftRef.current.newFolderName === expectedFolder.newFolderName) {
+        reset();
+        onClose();
+      }
+    } finally {
+      submittingRef.current = false;
     }
   };
 
@@ -577,7 +640,7 @@ const BookmarkFormModalInternal = ({
         )}
         <ModalActions
           onCancel={handleClose}
-          isSubmitting={isSubmitting}
+          isSubmitting={busy}
           submitLabel={m.navigation_admin_edit()}
         />
       </form>
@@ -586,9 +649,10 @@ const BookmarkFormModalInternal = ({
 };
 
 export function BookmarkFormModal(props: BookmarkFormModalProps) {
+  if (!props.isOpen) return null;
   return (
     <ClientOnly>
-      <BookmarkFormModalInternal {...props} />
+      <BookmarkFormModalInternal key={props.initialData?.id ?? "new"} {...props} />
     </ClientOnly>
   );
 }

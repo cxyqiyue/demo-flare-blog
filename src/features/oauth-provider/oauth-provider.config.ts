@@ -37,6 +37,27 @@ export function createWorkersOAuthProviderOptions(
     },
     scopesSupported: OAUTH_PROVIDER_SCOPES,
     tokenEndpoint: OAUTH_TOKEN_PATH,
+    tokenExchangeCallback: async ({
+      clientId,
+      userId,
+      requestedScope,
+      scope,
+      props,
+    }) => {
+      const effectiveScopes = requestedScope.filter((value) =>
+        scope.includes(value),
+      );
+      return {
+        accessTokenProps: {
+          ...props,
+          clientId,
+          subject: userId,
+          userId,
+          scopes: effectiveScopes,
+        },
+        accessTokenScope: effectiveScopes,
+      };
+    },
   };
 }
 

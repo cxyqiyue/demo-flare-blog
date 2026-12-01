@@ -1,5 +1,5 @@
 import { count, desc, eq, isNull, like, or, sql } from "drizzle-orm";
-import { CommentsTable, user } from "@/lib/db/schema";
+import { CommentsTable, session, user } from "@/lib/db/schema";
 
 export interface GetUsersOptions {
   offset?: number;
@@ -86,9 +86,20 @@ export async function setUserBan(
   banned: boolean,
   banReason: string | null = null,
 ) {
+  if (banned) {
+    return db.batch([
+      db
+        .update(user)
+        .set({ banned: true, banReason, banExpires: null })
+        .where(eq(user.id, userId))
+        .returning(),
+      db.delete(session).where(eq(session.userId, userId)),
+    ]);
+  }
+
   const [row] = await db
     .update(user)
-    .set({ banned, banReason: banned ? banReason : null })
+    .set({ banned: false, banReason: null, banExpires: null })
     .where(eq(user.id, userId))
     .returning();
 

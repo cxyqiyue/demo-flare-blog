@@ -15,6 +15,7 @@ export const chineseTokenizerConfig: Tokenizer = {
 
 export const searchSchema = {
   id: "string",
+  generation: "number",
   slug: "string",
   title: "string",
   summary: "string",

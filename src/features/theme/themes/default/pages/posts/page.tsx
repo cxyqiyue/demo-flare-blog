@@ -11,6 +11,9 @@ export function PostsPage({
   posts,
   tags,
   selectedTag,
+  selectedCategory,
+  onCategoryClick,
+  onClearFilters,
   onTagClick,
   hasNextPage,
   isFetchingNextPage,
@@ -60,10 +63,13 @@ export function PostsPage({
 
         <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
           <button
-            onClick={() => onTagClick(undefined)}
+            onClick={() => {
+              if (onClearFilters) onClearFilters();
+              else onTagClick(undefined);
+            }}
             className={cn(
               "text-sm font-mono transition-all duration-300 relative group",
-              !selectedTag
+              !selectedTag && !selectedCategory
                 ? "text-foreground font-medium"
                 : "text-muted-foreground hover:text-foreground/80",
             )}
@@ -72,11 +78,36 @@ export function PostsPage({
             <span
               className={cn(
                 "absolute -bottom-1 left-0 h-px bg-foreground transition-all duration-300",
-                !selectedTag ? "w-full" : "w-0 group-hover:w-full",
+                !selectedTag && !selectedCategory
+                  ? "w-full"
+                  : "w-0 group-hover:w-full",
               )}
             />
           </button>
 
+          {selectedCategory ? (
+            <button
+              type="button"
+              onClick={() => onCategoryClick?.(undefined)}
+              aria-label={m.search_filter_clear_category({
+                name: selectedCategory,
+              })}
+              className="text-sm font-mono underline underline-offset-4"
+            >
+              {selectedCategory} ×
+            </button>
+          ) : null}
+          {selectedTag &&
+          !visibleTags.some((tag) => tag.name === selectedTag) ? (
+            <button
+              type="button"
+              onClick={() => onTagClick(undefined)}
+              aria-label={m.search_filter_clear_tag({ name: selectedTag })}
+              className="text-sm font-mono underline underline-offset-4"
+            >
+              #{selectedTag} ×
+            </button>
+          ) : null}
           {visibleTags.map((tag) => (
             <button
               key={tag.id}

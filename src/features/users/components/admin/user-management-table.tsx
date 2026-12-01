@@ -1,12 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import {
-  Loader2,
-  ShieldAlert,
-  ShieldCheck,
-  UserCog,
-  UserX,
-} from "lucide-react";
+import { Loader2, ShieldAlert, ShieldCheck, UserX } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AdminPagination } from "@/components/admin/admin-pagination";
 import { Button } from "@/components/ui/button";
@@ -65,12 +59,11 @@ export const UserManagementTable = ({
   }
 
   if (response.items.length === 0) {
-    return (
-      <div className="py-24 flex flex-col items-center justify-center text-muted-foreground font-serif italic gap-4 border-t border-border">
-        <UserCog size={40} strokeWidth={1} className="opacity-20" />
-        <p>{m.users_empty()}</p>
-      </div>
-    );
+    return <>
+      <div className="py-24 text-center text-muted-foreground"><p>{m.users_empty()}</p></div>
+      <AdminPagination currentPage={page} totalPages={Math.ceil(response.total / PAGE_SIZE)} totalItems={response.total} itemsPerPage={PAGE_SIZE} currentPageItemCount={0}
+        onPageChange={(nextPage) => navigate({ search: ((prev: Record<string, unknown>) => ({ ...prev, page: nextPage })) as never })} />
+    </>;
   }
 
   const totalPages = Math.ceil(response.total / PAGE_SIZE);
@@ -747,12 +740,11 @@ function FuwariUserManagementTable({
   }
 
   if (response.items.length === 0) {
-    return (
-      <div className="fuwari-card-base p-6 sm:p-8 md:p-10 flex flex-col items-center justify-center text-center gap-3 fuwari-text-50">
-        <UserCog size={40} strokeWidth={1} className="opacity-20" />
-        <p className="text-sm">{m.users_empty()}</p>
-      </div>
-    );
+    return <>
+      <div className="py-24 text-center text-muted-foreground"><p>{m.users_empty()}</p></div>
+      <AdminPagination currentPage={page} totalPages={Math.ceil(response.total / PAGE_SIZE)} totalItems={response.total} itemsPerPage={PAGE_SIZE} currentPageItemCount={0}
+        onPageChange={(nextPage) => navigate({ search: ((prev: Record<string, unknown>) => ({ ...prev, page: nextPage })) as never })} />
+    </>;
   }
 
   const totalPages = Math.ceil(response.total / PAGE_SIZE);

@@ -2,6 +2,7 @@ import { blogConfig } from "@/blog.config";
 import * as CacheService from "@/features/cache/cache.service";
 import * as EdgeCacheService from "@/features/cache/edge-cache.service";
 import { disableKv, enableKv } from "@/features/cache/kv-write-guard";
+import { toAdminSystemConfigSummary } from "@/features/config/config.dto";
 import type {
   AiProviderInstance,
   ChallengeProvider,
@@ -503,6 +504,19 @@ function resolveStorageConfig(
   };
 }
 
+/** Apply the latest committed KV preference, even if an older request finishes last. */
+async function syncKvPreference(context: DbContext): Promise<void> {
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const config = await ConfigRepo.getSystemConfig(context.db);
+    const enabled = config?.storage?.kvEnabled ?? true;
+    if (enabled) await enableKv(context.env);
+    else await disableKv(context.env);
+    const latest = await ConfigRepo.getSystemConfig(context.db);
+    if ((latest?.storage?.kvEnabled ?? true) === enabled) return;
+  }
+  throw new Error("Storage preference changed too frequently; retry the save.");
+}
+
 /** 轮换站点配置缓存 generation，使所有 colo 的边缘缓存副本失效 */
 async function bumpConfigCache(context: { env: Env }): Promise<void> {
   await CacheService.bumpVersion({ env: context.env }, "config:system");
@@ -527,6 +541,13 @@ export async function getSystemConfig(
   return resolveSystemConfig(config);
 }
 
+/** Read the limited, credential-free overview for ordinary administrators. */
+export async function getAdminSystemConfigSummary(
+  context: DbContext & { executionCtx: ExecutionContext },
+) {
+  return toAdminSystemConfigSummary(await getSystemConfig(context));
+}
+
 export async function getSiteConfig(
   context: DbContext & { executionCtx: ExecutionContext },
 ) {
@@ -538,29 +559,32 @@ export async function updateSystemConfig(
   context: DbContext & { executionCtx: ExecutionContext },
   data: SystemConfig,
 ) {
-  const currentConfig = await ConfigRepo.getSystemConfig(context.db);
-  const nextConfig = resolveSystemConfig(data);
-
-  await ConfigRepo.upsertSystemConfig(context.db, nextConfig);
+  const mutation = await ConfigRepo.mutateSystemConfig(
+    context.db,
+    (current) => {
+      const next = resolveSystemConfig(data);
+      return {
+        config: next,
+        purgeCdn:
+          hasSiteConfigChanged(current, next) ||
+          hasLinkAccessModeChanged(current, next),
+      };
+    },
+  );
   await bumpConfigCache(context);
 
-  if (hasSiteConfigChanged(currentConfig, nextConfig)) {
+  // The pending generation is committed with the config. If purge fails, a
+  // retry of the same payload observes it and retries instead of skipping it.
+  if (mutation.purgePending) {
     await purgeSiteCDNCache(context.env);
-  }
-
-  if (hasLinkAccessModeChanged(currentConfig, nextConfig)) {
-    // 切换防盗链模式后，边缘已缓存的公开图副本必须清掉，否则
-    // protected 校验对旧缓存不生效
-    await purgeSiteCDNCache(context.env);
+    await ConfigRepo.markCdnPurgeCompleted(
+      context.db,
+      mutation.purgeGeneration,
+    );
   }
 
   // storage 段：根据新的 kvEnabled 同步 KV 限流状态（启用时立即复位自动禁用标记）
-  const kvEnabled = nextConfig.storage?.kvEnabled ?? true;
-  if (kvEnabled) {
-    await enableKv(context.env);
-  } else {
-    await disableKv(context.env);
-  }
+  await syncKvPreference(context);
 
   return { success: true };
 }
@@ -591,48 +615,43 @@ export async function updateSystemConfigSection(
   context: DbContext & { executionCtx: ExecutionContext },
   input: UpdateSystemConfigSectionInput,
 ) {
-  const currentConfig = resolveSystemConfig(
-    await ConfigRepo.getSystemConfig(context.db),
-  );
-  const nextConfig = resolveSystemConfig({
-    ...currentConfig,
-    [input.section]: input.data,
-    ...(input.section === "email" && input.emailNotifications
-      ? {
-          notification: mergeEmailNotificationSettings(
-            currentConfig.notification,
-            input.emailNotifications,
-          ),
-        }
-      : {}),
-  });
+  const mutation = await ConfigRepo.mutateSystemConfig(context.db, (stored) => {
+    const currentConfig = resolveSystemConfig(stored);
+    const nextConfig = resolveSystemConfig({
+      ...currentConfig,
+      [input.section]: input.data,
+      ...(input.section === "email" && input.emailNotifications
+        ? {
+            notification: mergeEmailNotificationSettings(
+              currentConfig.notification,
+              input.emailNotifications,
+            ),
+          }
+        : {}),
+    });
 
-  await ConfigRepo.upsertSystemConfig(context.db, nextConfig);
+    return {
+      config: nextConfig,
+      purgeCdn:
+        (input.section === "site" &&
+          hasSiteConfigChanged(currentConfig, nextConfig)) ||
+        (input.section === "imageHosting" &&
+          hasLinkAccessModeChanged(currentConfig, nextConfig)),
+    };
+  });
   await bumpConfigCache(context);
 
-  if (
-    input.section === "site" &&
-    hasSiteConfigChanged(currentConfig, nextConfig)
-  ) {
+  if (mutation.purgePending) {
     await purgeSiteCDNCache(context.env);
-  }
-
-  if (
-    input.section === "imageHosting" &&
-    hasLinkAccessModeChanged(currentConfig, nextConfig)
-  ) {
-    // 切换防盗链模式后清边缘缓存，保证新校验立即生效
-    await purgeSiteCDNCache(context.env);
+    await ConfigRepo.markCdnPurgeCompleted(
+      context.db,
+      mutation.purgeGeneration,
+    );
   }
 
   // storage 段：根据新的 kvEnabled 同步 KV 限流状态（启用时立即复位自动禁用标记）
   if (input.section === "storage") {
-    const kvEnabled = input.data.kvEnabled ?? true;
-    if (kvEnabled) {
-      await enableKv(context.env);
-    } else {
-      await disableKv(context.env);
-    }
+    await syncKvPreference(context);
   }
 
   return { success: true };

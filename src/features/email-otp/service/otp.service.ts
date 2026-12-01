@@ -1,6 +1,6 @@
 import { hex } from "@better-auth/utils/hex";
 import { sha256 } from "@noble/hashes/sha2.js";
-import { and, eq } from "drizzle-orm";
+import { and, eq, gt, lte } from "drizzle-orm";
 import { renderToStaticMarkup } from "react-dom/server";
 import * as ConfigService from "@/features/config/service/config.service";
 import { AuthEmail } from "@/features/email/templates/AuthEmail";
@@ -253,15 +253,33 @@ export async function verifyAndConsumeOtp(
   }
 
   if (new Date(row.expiresAt).getTime() <= Date.now()) {
-    await db.delete(verification).where(eq(verification.id, row.id));
+    await db
+      .delete(verification)
+      .where(
+        and(
+          eq(verification.id, row.id),
+          lte(verification.expiresAt, new Date()),
+        ),
+      );
     return { ok: false, reason: "EXPIRED" };
   }
 
-  if (!constantTimeEqualHex(row.value, hashOtp(code))) {
+  const expectedHash = hashOtp(code);
+  if (!constantTimeEqualHex(row.value, expectedHash)) {
     return { ok: false, reason: "INVALID" };
   }
 
-  // 校验即销毁：验证码只能成功使用一次
-  await db.delete(verification).where(eq(verification.id, row.id));
-  return { ok: true };
+  // Compare-and-delete is the single-use boundary. Concurrent readers can both
+  // verify the hash, but only one can atomically remove the still-valid row.
+  const [consumed] = await db
+    .delete(verification)
+    .where(
+      and(
+        eq(verification.id, row.id),
+        eq(verification.value, expectedHash),
+        gt(verification.expiresAt, new Date()),
+      ),
+    )
+    .returning({ id: verification.id });
+  return consumed ? { ok: true } : { ok: false, reason: "INVALID" };
 }

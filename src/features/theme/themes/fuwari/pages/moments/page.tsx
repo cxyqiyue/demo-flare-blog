@@ -99,6 +99,16 @@ export function MomentsPage({
         <div className="fuwari-card-base p-6 md:p-8 fuwari-onload-animation flex-1">
           <div className="flex flex-col items-center justify-center py-20 fuwari-text-30 transition-colors">
             <p className="text-lg">{m.moments_empty()}</p>
+            {page > 1 ? (
+              <Pagination
+                page={page}
+                total={total}
+                pageSize={pageSize}
+                hasPrevPage={true}
+                hasNextPage={hasNextPage}
+                onPageChange={onPageChange}
+              />
+            ) : null}
           </div>
         </div>
       )}

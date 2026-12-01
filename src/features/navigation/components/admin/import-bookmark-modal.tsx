@@ -8,6 +8,10 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FlareDialog } from "@/components/ui/flare-dialog";
+import {
+  type ParsedBookmark,
+  parseBookmarkHtml,
+} from "@/features/navigation/bookmark-import";
 import { useAdminNavigation } from "@/features/navigation/hooks/use-navigation";
 import type { ImportBookmarksFormValues } from "@/features/navigation/navigation.schema";
 import { importBookmarksInputSchema } from "@/features/navigation/navigation.schema";
@@ -15,55 +19,18 @@ import { isFlare, isFuwari } from "@/lib/theme-mode";
 import { cn } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
 
-interface ParsedBookmark {
-  name: string;
-  url: string;
-  folderPath: string[];
-}
-
-function parseBookmarkHtml(html: string): ParsedBookmark[] {
-  const doc = new DOMParser().parseFromString(html, "text/html");
-  const bookmarks: ParsedBookmark[] = [];
-  const stack: string[] = [];
-
-  const walk = (node: Element) => {
-    for (const child of Array.from(node.children)) {
-      const tag = child.tagName.toLowerCase();
-      if (tag === "h3" || tag === "h4" || tag === "dt") {
-        if (tag === "h3" || tag === "h4") {
-          stack.push((child.textContent ?? "").trim());
-        } else {
-          const anchor = child.querySelector("a");
-          if (anchor) {
-            const href = anchor.getAttribute("href");
-            if (href) {
-              bookmarks.push({
-                name: (anchor.textContent ?? "").trim(),
-                url: href,
-                folderPath: [...stack],
-              });
-            }
-          }
-        }
-        walk(child);
-      }
-    }
-  };
-
-  walk(doc.body ?? doc);
-  return bookmarks;
-}
-
 interface ImportBookmarkModalProps {
   isOpen: boolean;
   onClose: () => void;
+  ownerId?: string;
 }
 
 const ImportBookmarkModalInternal = ({
   isOpen,
   onClose,
+  ownerId,
 }: ImportBookmarkModalProps) => {
-  const { importBookmarks, isImporting } = useAdminNavigation();
+  const { importBookmarks, isImporting } = useAdminNavigation(ownerId);
   const [fileName, setFileName] = useState<string | null>(null);
   const [parsed, setParsed] = useState<ParsedBookmark[]>([]);
   const [parseError, setParseError] = useState<string | null>(null);
@@ -100,7 +67,9 @@ const ImportBookmarkModalInternal = ({
     }
     const grouped = new Map<string | null, { name: string; url: string }[]>();
     for (const bookmark of parsed) {
-      const folderName = bookmark.folderPath.at(-1) ?? null;
+      const folderName = bookmark.folderPath.length
+        ? bookmark.folderPath.join(" / ")
+        : null;
       const list = grouped.get(folderName) ?? [];
       list.push({ name: bookmark.name, url: bookmark.url });
       grouped.set(folderName, list);

@@ -29,6 +29,7 @@ interface UploadModalProps {
   startFolder?: string;
   loadFolders?: (folder: string) => Promise<MediaFolder[]>;
   onClose: () => void;
+  onBackground: () => void;
   onFileSelect: (files: Array<File>) => void;
   onDragOver: (e: React.DragEvent) => void;
   onDragLeave: (e: React.DragEvent) => void;
@@ -48,6 +49,7 @@ function UploadModalInternal({
   startFolder,
   loadFolders,
   onClose,
+  onBackground,
   onFileSelect,
   onDragOver,
   onDragLeave,
@@ -223,7 +225,7 @@ function UploadModalInternal({
           ) : null}
           <div className="flex flex-wrap justify-end gap-2 border-t border-border/60 pt-4">
             {queue.length > 0 && !isAllComplete ? (
-              <Button type="button" variant="outline" onClick={onClose}>
+              <Button type="button" variant="outline" onClick={onBackground}>
                 {m.media_upload_btn_background()}
               </Button>
             ) : null}
@@ -439,7 +441,7 @@ function UploadModalInternal({
 
           <div className="px-6 pb-6 pt-4 flex justify-end gap-2 shrink-0">
             {queue.length > 0 && !isAllComplete && (
-              <Button variant="ghost" onClick={onClose}>
+              <Button variant="ghost" onClick={onBackground}>
                 {m.media_upload_btn_background()}
               </Button>
             )}
@@ -660,7 +662,7 @@ function UploadModalInternal({
         <div className="px-6 pb-6 pt-4 flex justify-end gap-3 shrink-0">
           {queue.length > 0 && !isAllComplete && (
             <button
-              onClick={onClose}
+              onClick={onBackground}
               className="px-4 py-2.5 text-xs font-mono uppercase tracking-widest text-muted-foreground/60 hover:text-foreground transition-colors"
             >
               {m.media_upload_btn_background()}

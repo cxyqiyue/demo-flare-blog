@@ -416,6 +416,226 @@ describe("NavigationService", () => {
   });
 });
 
+describe("Navigation owner scopes", () => {
+  let superAdmin: ReturnType<typeof createAdminTestContext>;
+
+  const memberSession = (id: string, email: string) =>
+    createMockSession({
+      user: { id, name: "Member Admin", email, role: "admin" },
+    });
+
+  beforeEach(async () => {
+    superAdmin = createAdminTestContext();
+    await seedUser(superAdmin.db, {
+      id: "navigation-owner-member",
+      name: "Member Admin",
+      email: "navigation-member@example.com",
+      emailVerified: true,
+      role: "admin",
+    });
+    await seedUser(superAdmin.db, {
+      id: "navigation-owner-foreign",
+      name: "Foreign Admin",
+      email: "navigation-foreign@example.com",
+      emailVerified: true,
+      role: "admin",
+    });
+  });
+
+  it("keeps read, write, and replace-import scoped to an ordinary admin despite a supplied owner ID", async () => {
+    const member = createAdminTestContext({
+      session: memberSession(
+        "navigation-owner-member",
+        "navigation-member@example.com",
+      ),
+    });
+    const foreignOwnerId = "navigation-owner-foreign";
+    const foreignEngine = await NavigationService.createSearchEngine(
+      superAdmin,
+      {
+        name: "Foreign engine",
+        urlTemplate: "https://foreign.example/?q={query}",
+        domain: "foreign.example",
+        isDefault: true,
+      },
+      foreignOwnerId,
+    );
+    const foreignFolder = await NavigationService.createFolder(
+      superAdmin,
+      { name: "Foreign folder" },
+      foreignOwnerId,
+    );
+    const foreignBookmark = await NavigationService.createBookmark(
+      superAdmin,
+      {
+        name: "Foreign bookmark",
+        url: "https://foreign.example/bookmark",
+        folderId: foreignFolder.data!.id,
+      },
+      foreignOwnerId,
+    );
+    const memberBookmark = await NavigationService.createBookmark(member, {
+      name: "Member bookmark",
+      url: "https://member.example/bookmark",
+    });
+
+    const readAttempt = await NavigationService.getAdminNavigationData(
+      member,
+      foreignOwnerId,
+    );
+    expect(
+      readAttempt.engines.some((item) => item.id === foreignEngine.data!.id),
+    ).toBe(false);
+    expect(
+      readAttempt.folders.some((item) => item.id === foreignFolder.data!.id),
+    ).toBe(false);
+    expect(
+      readAttempt.bookmarks.some(
+        (item) => item.id === foreignBookmark.data!.id,
+      ),
+    ).toBe(false);
+
+    expect(
+      (
+        await NavigationService.updateSearchEngine(
+          member,
+          { id: foreignEngine.data!.id, name: "Hijacked" },
+          foreignOwnerId,
+        )
+      ).error?.reason,
+    ).toBe("NOT_FOUND");
+    expect(
+      (
+        await NavigationService.updateFolder(
+          member,
+          { id: foreignFolder.data!.id, name: "Hijacked" },
+          foreignOwnerId,
+        )
+      ).error?.reason,
+    ).toBe("NOT_FOUND");
+    expect(
+      (
+        await NavigationService.deleteBookmark(
+          member,
+          { id: foreignBookmark.data!.id },
+          foreignOwnerId,
+        )
+      ).error?.reason,
+    ).toBe("NOT_FOUND");
+    expect(
+      (
+        await NavigationService.updateBookmark(
+          member,
+          { id: memberBookmark.data!.id, folderId: foreignFolder.data!.id },
+          foreignOwnerId,
+        )
+      ).error?.reason,
+    ).toBe("FOLDER_NOT_FOUND");
+
+    const importResult = await NavigationService.importBookmarks(
+      member,
+      {
+        replace: true,
+        items: [
+          {
+            folderName: "Member import",
+            bookmarks: [
+              { name: "Imported", url: "https://member.example/imported" },
+            ],
+          },
+        ],
+      },
+      foreignOwnerId,
+    );
+    expect(importResult.data?.imported).toBe(1);
+    const memberAfterImport =
+      await NavigationService.getAdminNavigationData(member);
+    expect(memberAfterImport.bookmarks.map((item) => item.name)).toEqual([
+      "Imported",
+    ]);
+
+    const foreignAfterImport = await NavigationService.getAdminNavigationData(
+      superAdmin,
+      foreignOwnerId,
+    );
+    expect(
+      foreignAfterImport.engines.some(
+        (item) => item.id === foreignEngine.data!.id,
+      ),
+    ).toBe(true);
+    expect(
+      foreignAfterImport.folders.some(
+        (item) => item.id === foreignFolder.data!.id,
+      ),
+    ).toBe(true);
+    expect(
+      foreignAfterImport.bookmarks.some(
+        (item) => item.id === foreignBookmark.data!.id,
+      ),
+    ).toBe(true);
+  });
+
+  it("allows one default search engine per owner while retaining the legacy default", async () => {
+    const member = createAdminTestContext({
+      session: memberSession(
+        "navigation-owner-member",
+        "navigation-member@example.com",
+      ),
+    });
+    const foreignOwnerId = "navigation-owner-foreign";
+    const foreignEngine = await NavigationService.createSearchEngine(
+      superAdmin,
+      {
+        name: "Foreign default",
+        urlTemplate: "https://foreign-default.example/?q={query}",
+        domain: "foreign-default.example",
+        isDefault: true,
+      },
+      foreignOwnerId,
+    );
+    const memberEngine = await NavigationService.createSearchEngine(member, {
+      name: "Member default",
+      urlTemplate: "https://member-default.example/?q={query}",
+      domain: "member-default.example",
+    });
+
+    const foreignData = await NavigationService.getAdminNavigationData(
+      superAdmin,
+      foreignOwnerId,
+    );
+    const memberData = await NavigationService.getAdminNavigationData(member);
+    const legacyData =
+      await NavigationService.getAdminNavigationData(superAdmin);
+    expect(
+      foreignData.engines
+        .filter((item) => item.isDefault)
+        .map((item) => item.id),
+    ).toEqual([foreignEngine.data!.id]);
+    expect(
+      memberData.engines
+        .filter((item) => item.isDefault)
+        .map((item) => item.id),
+    ).toEqual([memberEngine.data!.id]);
+    expect(legacyData.engines.some((item) => item.isDefault)).toBe(true);
+  });
+
+  it("does not list other administrators in the regular-admin owner picker", async () => {
+    const member = createAdminTestContext({
+      session: memberSession(
+        "navigation-owner-member",
+        "navigation-member@example.com",
+      ),
+    });
+    expect(await NavigationService.getNavigationOwnerAccounts(member)).toEqual([
+      {
+        id: "navigation-owner-member",
+        name: "Member Admin",
+        email: "navigation-member@example.com",
+      },
+    ]);
+  });
+});
+
 describe("First-login Navigation seeding", () => {
   let ctx: ReturnType<typeof createAdminTestContext>;
   const memberSession = (id: string, email: string, role: string | null) =>
@@ -479,9 +699,12 @@ describe("First-login Navigation seeding", () => {
     expect(data.bookmarks).toHaveLength(0);
     expect(data.folders).toHaveLength(0);
 
-    // 副本默认引擎标记为空：全局唯一默认仍归属超管/遗留集合，功能上默认一致
+    // 默认引擎按 owner 独立唯一，首次登录副本保留超管当前默认项
     const defaults = data.engines.filter((engine) => engine.isDefault);
-    expect(defaults).toHaveLength(0);
+    expect(defaults).toHaveLength(1);
+    expect(defaults[0].domain).toBe(
+      superAdminSource.engines.find((engine) => engine.isDefault)?.domain,
+    );
   });
 
   it("is idempotent and does not duplicate engines on subsequent logins", async () => {

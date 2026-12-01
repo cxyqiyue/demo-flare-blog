@@ -1,6 +1,7 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
 import theme from "@theme";
+import { useEffect } from "react";
 import { z } from "zod";
 import { siteDomainQuery } from "@/features/config/queries";
 import { publicPostsPageQuery } from "@/features/posts/queries";
@@ -17,13 +18,20 @@ export const Route = createFileRoute("/_public/")({
   loaderDeps: ({ search }) => ({ page: search.page ?? 1 }),
   loader: async ({ context, deps }) => {
     const offset = (deps.page - 1) * postsPerPage;
-    const [, domain] = await Promise.all([
+    const [pageData, domain] = await Promise.all([
       context.queryClient.ensureQueryData(
         publicPostsPageQuery({ offset, limit: postsPerPage, paginatePinned }),
       ),
       context.queryClient.ensureQueryData(siteDomainQuery),
     ]);
 
+    const lastPage = Math.max(1, Math.ceil(pageData.total / postsPerPage));
+    if (deps.page > lastPage)
+      throw redirect({
+        to: "/",
+        search: { page: lastPage > 1 ? lastPage : undefined },
+        replace: true,
+      });
     return {
       canonicalHref: buildCanonicalUrl(domain, "/"),
     };
@@ -44,6 +52,15 @@ function HomeRoute() {
   const { data: pageData } = useSuspenseQuery(
     publicPostsPageQuery({ offset, limit: postsPerPage, paginatePinned }),
   );
+
+  const lastPage = Math.max(1, Math.ceil(pageData.total / postsPerPage));
+  useEffect(() => {
+    if (currentPage > lastPage)
+      void navigate({
+        search: { page: lastPage > 1 ? lastPage : undefined },
+        replace: true,
+      });
+  }, [currentPage, lastPage, navigate]);
 
   const handlePageChange = (nextPage: number) => {
     navigate({

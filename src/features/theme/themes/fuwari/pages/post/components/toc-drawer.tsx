@@ -1,6 +1,7 @@
 import { List, X } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { TableOfContentsItem } from "@/features/posts/utils/toc";
+import { useDialogLifecycle } from "@/hooks/use-dialog-lifecycle";
 import { cn } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
 import TableOfContents from "./table-of-contents";
@@ -15,10 +16,21 @@ export function TocDrawer({
   headers: Array<TableOfContentsItem>;
 }) {
   const [isOpen, setIsOpen] = useState(false);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const close = () => setIsOpen(false);
+  useDialogLifecycle(isOpen && headers.length > 0, panelRef, close);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const closeOnDesktop = () => {
+      if (window.innerWidth >= 1536) setIsOpen(false);
+    };
+    closeOnDesktop();
+    window.addEventListener("resize", closeOnDesktop);
+    return () => window.removeEventListener("resize", closeOnDesktop);
+  }, [isOpen]);
 
   if (headers.length === 0) return null;
-
-  const close = () => setIsOpen(false);
 
   return (
     <>
@@ -32,6 +44,7 @@ export function TocDrawer({
         <List className="w-6 h-6 text-(--fuwari-primary)" strokeWidth={2.5} />
       </button>
 
+      {isOpen ? <>
       {/* Backdrop */}
       <div
         className={cn(
@@ -43,6 +56,8 @@ export function TocDrawer({
 
       {/* Panel */}
       <div
+        ref={panelRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label={m.post_toc()}
@@ -73,6 +88,7 @@ export function TocDrawer({
           />
         </div>
       </div>
+      </> : null}
     </>
   );
 }

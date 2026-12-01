@@ -15,6 +15,7 @@ import {
 import { createViewerAccess } from "@/features/posts/services/post-access.service";
 import * as PostService from "@/features/posts/services/posts.service";
 import { getAuth } from "@/lib/auth/auth.server";
+import { getActiveSession } from "@/lib/auth/session";
 import { dbMiddleware } from "@/lib/middlewares";
 
 /**
@@ -27,9 +28,10 @@ const viewerAccessMiddleware = createMiddleware({ type: "function" })
   .server(async ({ next, context }) => {
     const cookieHeader = getRequestHeader("cookie");
     const session = cookieHeader
-      ? await getAuth({ db: context.db, env: context.env }).api.getSession({
-          headers: getRequestHeaders(),
-        })
+      ? await getActiveSession(
+          getAuth({ db: context.db, env: context.env }),
+          getRequestHeaders(),
+        )
       : null;
     const viewer = createViewerAccess(context.env, session?.user, cookieHeader);
 

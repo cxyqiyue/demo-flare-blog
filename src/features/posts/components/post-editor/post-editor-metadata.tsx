@@ -346,7 +346,7 @@ export function PostEditorMetadata({
               </label>
               <button
                 onClick={onGenerateTags}
-                disabled={isGeneratingTags}
+                disabled={isGeneratingTags || !canEditAuthor}
                 className="flex items-center gap-1.5 text-sm fuwari-text-50 transition-colors hover:text-(--fuwari-primary) disabled:opacity-50"
               >
                 {isGeneratingTags ? (
@@ -358,6 +358,7 @@ export function PostEditorMetadata({
               </button>
             </div>
             <TagSelector
+              disabled={!canEditAuthor}
               value={post.tagIds}
               onChange={(tagIds) => onPostChange({ tagIds })}
             />
@@ -661,7 +662,7 @@ export function PostEditorMetadata({
             </label>
             <button
               onClick={onGenerateTags}
-              disabled={isGeneratingTags}
+              disabled={isGeneratingTags || !canEditAuthor}
               className="flex items-center gap-1 text-[9px] font-mono text-muted-foreground transition-colors hover:text-foreground"
             >
               {isGeneratingTags ? (
@@ -673,6 +674,7 @@ export function PostEditorMetadata({
             </button>
           </div>
           <TagSelector
+            disabled={!canEditAuthor}
             value={post.tagIds}
             onChange={(tagIds) => onPostChange({ tagIds })}
           />

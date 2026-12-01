@@ -18,6 +18,7 @@ export const PostSelectSchema = createSelectSchema(PostsTable, {
   pinnedAt: coercedDateNullable,
   createdAt: coercedDate,
   updatedAt: coercedDate,
+  publicationGeneration: z.number().int().default(0),
 })
   .omit({
     publicContentJson: true,
@@ -51,6 +52,7 @@ export const PostUpdateSchema = createUpdateSchema(PostsTable, {
     id: true,
     createdAt: true,
     publicContentJson: true,
+    publicationGeneration: true,
     passwordHash: true,
     passwordCipher: true,
   })

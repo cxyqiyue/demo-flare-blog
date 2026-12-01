@@ -200,7 +200,7 @@ function RouteComponent() {
     withResolver: true,
   });
 
-  const withSaveProtection = useSystemConfigFormSync(settings, reset, isFlare);
+  const withSaveProtection = useSystemConfigFormSync(settings, reset);
 
   useEffect(() => {
     if (!hasMountedRef.current) {
@@ -246,11 +246,7 @@ function RouteComponent() {
   const onSubmit = async (data: SystemConfig) =>
     withSaveProtection(async () => {
       const section = TAB_SECTION[activeTab];
-      if (!section) {
-        reset(data);
-        saveSucceededRef.current = true;
-        return;
-      }
+      if (!section) return;
 
       try {
         await saveSettingsSection({
@@ -276,23 +272,19 @@ function RouteComponent() {
           } as UpdateSystemConfigSectionInput,
         });
         toast.success(m.settings_toast_save_success());
-        if (isFlare) {
-          // Advance only the saved section's baseline; other sections stay dirty.
-          const baseline = methods.formState.defaultValues ?? DEFAULT_CONFIG;
-          const current = getValues();
-          const state = sectionSaveState(
-            baseline as SystemConfig,
-            data,
-            current,
-            section,
-            section === "email" ? EMAIL_NOTIFICATION_SAVED_PATHS : [],
-          );
-          reset(state.defaults);
-          // Recompute nested dirty fields, not only a dirty section root.
-          reset(current, { keepDefaultValues: true });
-        } else {
-          reset(data);
-        }
+        // Advance only the saved section's baseline; other sections stay dirty.
+        const baseline = methods.formState.defaultValues ?? DEFAULT_CONFIG;
+        const current = getValues();
+        const state = sectionSaveState(
+          baseline as SystemConfig,
+          data,
+          current,
+          section,
+          section === "email" ? EMAIL_NOTIFICATION_SAVED_PATHS : [],
+        );
+        reset(state.defaults);
+        // Recompute nested dirty fields, not only a dirty section root.
+        reset(current, { keepDefaultValues: true });
         saveSucceededRef.current = true;
       } catch {
         toast.error(m.settings_toast_save_error());
@@ -301,32 +293,39 @@ function RouteComponent() {
 
   const handleSaveAndLeave = async () => {
     saveSucceededRef.current = false;
-    if (isFlare) {
-      await withSaveProtection(async () => {
-        await handleSubmit(async (data) => {
-          try {
-            for (const section of new Set(Object.values(TAB_SECTION))) {
-              if (!section || !dirtyFields[section]) continue;
-              await saveSettingsSection({
-                data: {
-                  section,
-                  data: data[section],
-                } as UpdateSystemConfigSectionInput,
-              });
-            }
+    await withSaveProtection(async () => {
+      await handleSubmit(async (data) => {
+        try {
+          for (const section of new Set(Object.values(TAB_SECTION))) {
+            if (!section || !dirtyFields[section]) continue;
+            await saveSettingsSection({
+              data: {
+                section,
+                data: data[section],
+              } as UpdateSystemConfigSectionInput,
+            });
+            // Keep each successful section clean even if a later save fails.
             const current = getValues();
-            const state = formSaveState(data, current);
+            const state = sectionSaveState(
+              (methods.formState.defaultValues ??
+                DEFAULT_CONFIG) as SystemConfig,
+              data,
+              current,
+              section,
+            );
             reset(state.defaults);
             reset(current, { keepDefaultValues: true });
-            saveSucceededRef.current = state.shouldProceed;
-          } catch {
-            toast.error(m.settings_toast_save_error());
           }
-        })();
-      });
-    } else {
-      await handleSubmit(onSubmit)();
-    }
+          const current = getValues();
+          const state = formSaveState(data, current);
+          reset(state.defaults);
+          reset(current, { keepDefaultValues: true });
+          saveSucceededRef.current = state.shouldProceed;
+        } catch {
+          toast.error(m.settings_toast_save_error());
+        }
+      })();
+    });
     if (saveSucceededRef.current) proceed?.();
   };
 

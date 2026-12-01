@@ -39,6 +39,28 @@ import { findProvider } from "./use-media-providers";
 
 const isFolderKey = (key: string) => key.endsWith("/");
 
+type MediaDeleteOutcomeMetadata = {
+  deletedFileKeys: string[];
+  deletedFolderKeys: string[];
+  skippedFiles: number;
+};
+
+function readMediaDeleteOutcomeMetadata(value: unknown): MediaDeleteOutcomeMetadata {
+  if (!value || typeof value !== "object") {
+    return { deletedFileKeys: [], deletedFolderKeys: [], skippedFiles: 0 };
+  }
+  const record = value as Record<string, unknown>;
+  const readKeys = (key: string) =>
+    Array.isArray(record[key])
+      ? record[key].filter((item): item is string => typeof item === "string")
+      : [];
+  return {
+    deletedFileKeys: readKeys("deletedFileKeys"),
+    deletedFolderKeys: readKeys("deletedFolderKeys"),
+    skippedFiles: typeof record.skippedFiles === "number" ? record.skippedFiles : 0,
+  };
+}
+
 // Unified file type for all providers
 export interface MediaFileItem {
   key: string;
@@ -322,7 +344,7 @@ export function useMediaLibrary(providers: MediaProvider[]) {
 
   const renameFolder = useMutation({
     mutationFn: (payload: { key: string; name: string }) =>
-      renameMediaFolderFn({ data: payload }),
+      renameMediaFolderFn({ data: { ...payload, providerId: currentProviderId } }),
     onSuccess: (result, variables) => {
       if (result.error) {
         toast.error(m.media_toast_folder_rename_fail(), {
@@ -342,95 +364,50 @@ export function useMediaLibrary(providers: MediaProvider[]) {
   // ── Delete ──
   const deleteMutation = useMutation({
     mutationFn: async (keys: Array<string>) => {
+      const providerId = currentProviderId;
       const folderKeys = keys.filter(isFolderKey);
-      const fileKeys = keys.filter((k) => !isFolderKey(k));
-
-      // External provider (S3)
-      if (isExternal && currentProvider?.canDelete) {
-        let deletedFiles = 0;
-        let skippedFiles = 0;
-
+      const fileKeys = keys.filter((key) => !isFolderKey(key));
+      const deletedFiles: string[] = [];
+      const deletedFolderKeys: string[] = [];
+      let skippedFiles = 0;
+      let error: { reason: string } | null = null;
+      if (isExternal) {
+        if (!currentProvider?.canDelete) return { providerId, deletedFiles, deletedFolderKeys, deletedFolders: 0, skippedFiles: keys.length, error: { reason: "UNSUPPORTED_PROVIDER" } };
         if (fileKeys.length > 0) {
-          const result = await deleteExternalFilesFn({
-            data: { providerId: currentProviderId, keys: fileKeys },
-          });
-          deletedFiles = result.deleted;
-          skippedFiles = result.skipped;
+          const result = await deleteExternalFilesFn({ data: { providerId, keys: fileKeys } });
+          deletedFiles.push(...result.deletedKeys);
+          skippedFiles += result.skipped;
+          if (result.failedKeys.length > 0) error = { reason: "MEDIA_DELETE_FAILED" };
         }
-
-        let deletedFolders = 0;
-        if (folderKeys.length > 0) {
-          const result = (await deleteMediaFoldersFn({
-            data: { keys: folderKeys, providerId: currentProviderId },
-          })) as unknown as {
-            data: {
-              deletedFolders: number;
-              deletedFiles: number;
-              skippedFiles: number;
-            };
-            error: { reason: string } | null;
-          };
-          if (result.error) {
-            return {
-              deletedFiles: [],
-              deletedFolders: 0,
-              skippedFiles: 0,
-              error: result.error,
-            };
-          }
-          deletedFolders = result.data.deletedFolders;
+      } else {
+        for (const key of fileKeys) {
+          const result = await deleteImageFn({ data: { key } });
+          if (result.error) { skippedFiles++; error = result.error; }
+          else deletedFiles.push(key);
+        }
+      }
+      if (folderKeys.length > 0) {
+        const result = await deleteMediaFoldersFn({ data: { keys: folderKeys, providerId } });
+        if (result.error) {
+          const metadata = readMediaDeleteOutcomeMetadata(result.error);
+          deletedFiles.push(...metadata.deletedFileKeys);
+          deletedFolderKeys.push(...metadata.deletedFolderKeys);
+          skippedFiles += metadata.skippedFiles;
+          error = result.error;
+        } else {
+          deletedFiles.push(...result.data.deletedFileKeys);
+          deletedFolderKeys.push(...result.data.deletedFolderKeys);
           skippedFiles += result.data.skippedFiles;
         }
-
-        return {
-          deletedFiles: fileKeys.slice(0, deletedFiles),
-          deletedFolders,
-          skippedFiles,
-          error: null,
-        };
       }
-
-      // R2 (existing logic)
-      const deletedFiles: Array<string> = [];
-      for (const key of fileKeys) {
-        const result = await deleteImageFn({ data: { key } });
-        if (result.error) {
-          return {
-            deletedFiles,
-            deletedFolders: 0,
-            skippedFiles: 0,
-            error: result.error,
-          };
-        }
-        deletedFiles.push(key);
-      }
-
-      let deletedFolders = 0;
-      let skippedFiles = 0;
-      if (folderKeys.length > 0) {
-        const result = (await deleteMediaFoldersFn({
-          data: { keys: folderKeys },
-        })) as unknown as {
-          data: {
-            deletedFolders: number;
-            deletedFiles: number;
-            skippedFiles: number;
-          };
-          error: { reason: string } | null;
-        };
-        if (result.error) {
-          return {
-            deletedFiles,
-            deletedFolders,
-            skippedFiles,
-            error: result.error,
-          };
-        }
-        deletedFolders = result.data.deletedFolders;
-        skippedFiles = result.data.skippedFiles;
-      }
-
-      return { deletedFiles, deletedFolders, skippedFiles, error: null };
+      return {
+        providerId,
+        deletedFiles: [...new Set(deletedFiles)],
+        deletedFolderKeys: [...new Set(deletedFolderKeys)],
+        deletedFolders: new Set(deletedFolderKeys).size,
+        skippedFiles,
+        error,
+      };
     },
     onSuccess: (result) => {
       const totalDeleted =
@@ -440,7 +417,10 @@ export function useMediaLibrary(providers: MediaProvider[]) {
         queryClient.invalidateQueries({ queryKey: MEDIA_KEYS.all });
         setSelectedKeys((prev) => {
           const next = new Set(prev);
-          result.deletedFiles.forEach((key) => next.delete(key));
+          if (result.providerId === currentProviderId) {
+            result.deletedFiles.forEach((key) => next.delete(key));
+            result.deletedFolderKeys.forEach((key) => next.delete(key));
+          }
           return next;
         });
       }

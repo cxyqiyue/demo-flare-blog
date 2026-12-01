@@ -1,4 +1,14 @@
-import { and, eq, inArray, ne, notInArray, sql } from "drizzle-orm";
+import {
+  and,
+  eq,
+  inArray,
+  isNull,
+  lt,
+  ne,
+  notInArray,
+  or,
+  sql,
+} from "drizzle-orm";
 import type {
   Announcement,
   AnnouncementDelivery,
@@ -40,20 +50,158 @@ export async function updateAnnouncement(
     recipientCount: number;
     sentAt: Date;
   }>,
+  draftOnly = false,
 ): Promise<Announcement | undefined> {
   const [row] = await db
     .update(AnnouncementsTable)
     .set(data)
-    .where(eq(AnnouncementsTable.id, id))
+    .where(
+      and(
+        eq(AnnouncementsTable.id, id),
+        draftOnly
+          ? and(
+              eq(AnnouncementsTable.status, "draft"),
+              isNull(AnnouncementsTable.sendStartedAt),
+            )
+          : undefined,
+      ),
+    )
     .returning();
   return row;
 }
 
 export async function deleteAnnouncement(db: DB, id: number): Promise<boolean> {
-  const found = await findAnnouncementById(db, id);
-  if (!found) return false;
-  await db.delete(AnnouncementsTable).where(eq(AnnouncementsTable.id, id));
-  return true;
+  const [deleted] = await db
+    .delete(AnnouncementsTable)
+    .where(
+      and(
+        eq(AnnouncementsTable.id, id),
+        isNull(AnnouncementsTable.sendClaimToken),
+      ),
+    )
+    .returning({ id: AnnouncementsTable.id });
+  return !!deleted;
+}
+
+const SEND_CLAIM_MS = 5 * 60_000;
+
+/** One durable claim serializes initial sends and failed-delivery retries. */
+export async function claimAnnouncementSend(
+  db: DB,
+  id: number,
+  status: AnnouncementStatus,
+) {
+  const token = crypto.randomUUID();
+  const now = new Date();
+  const [row] = await db
+    .update(AnnouncementsTable)
+    .set({
+      sendClaimToken: token,
+      sendClaimUntil: new Date(now.getTime() + SEND_CLAIM_MS),
+      sendStartedAt: sql`coalesce(${AnnouncementsTable.sendStartedAt}, ${Math.floor(now.getTime() / 1000)})`,
+    })
+    .where(
+      and(
+        eq(AnnouncementsTable.id, id),
+        eq(AnnouncementsTable.status, status),
+        or(
+          isNull(AnnouncementsTable.sendClaimToken),
+          lt(AnnouncementsTable.sendClaimUntil, now),
+        ),
+      ),
+    )
+    .returning();
+  return row;
+}
+
+export async function renewAnnouncementSendClaim(
+  db: DB,
+  id: number,
+  token: string,
+) {
+  const [row] = await db
+    .update(AnnouncementsTable)
+    .set({
+      sendClaimUntil: new Date(Date.now() + SEND_CLAIM_MS),
+    })
+    .where(
+      and(
+        eq(AnnouncementsTable.id, id),
+        eq(AnnouncementsTable.sendClaimToken, token),
+      ),
+    )
+    .returning({ id: AnnouncementsTable.id });
+  if (!row) throw new Error("Announcement send claim was lost; retry later.");
+}
+
+export async function releaseAnnouncementSendClaim(
+  db: DB,
+  id: number,
+  token: string,
+) {
+  await db
+    .update(AnnouncementsTable)
+    .set({ sendClaimToken: null, sendClaimUntil: null })
+    .where(
+      and(
+        eq(AnnouncementsTable.id, id),
+        eq(AnnouncementsTable.sendClaimToken, token),
+      ),
+    );
+}
+
+export async function initializeAnnouncementRecipients(
+  db: DB,
+  announcement: Announcement,
+) {
+  if (announcement.recipientsInitialized) return;
+  const recipients = await listAnnouncementRecipients(db);
+  const inserts = [];
+  // D1 limits the number of bound parameters in one statement.
+  for (let i = 0; i < recipients.length; i += 10) {
+    inserts.push(
+      db
+        .insert(AnnouncementDeliveriesTable)
+        .values(
+          recipients.slice(i, i + 10).map((recipient) => ({
+            announcementId: announcement.id,
+            userId: recipient.userId,
+            email: recipient.email,
+          })),
+        )
+        .onConflictDoNothing(),
+    );
+  }
+  await db.batch([
+    // The NOT NULL column makes a lost claim abort the entire atomic batch,
+    // including the inserts, rather than appending to a successor's snapshot.
+    db
+      .update(AnnouncementsTable)
+      .set({
+        recipientsInitialized: sql`case when ${AnnouncementsTable.sendClaimToken} = ${announcement.sendClaimToken} then 1 else null end`,
+        recipientCount: recipients.length,
+      })
+      .where(eq(AnnouncementsTable.id, announcement.id)),
+    ...inserts,
+  ]);
+}
+
+export async function finishAnnouncementSend(
+  db: DB,
+  id: number,
+  token: string,
+) {
+  const [row] = await db
+    .update(AnnouncementsTable)
+    .set({ status: "sent", sentAt: new Date() })
+    .where(
+      and(
+        eq(AnnouncementsTable.id, id),
+        eq(AnnouncementsTable.sendClaimToken, token),
+      ),
+    )
+    .returning({ id: AnnouncementsTable.id });
+  if (!row) throw new Error("Announcement send claim was lost; retry later.");
 }
 
 export async function findAnnouncementById(
@@ -157,11 +305,22 @@ export async function updateAnnouncementDeliveryStatus(
     error?: string | null;
     attempts?: number;
   },
+  claimToken?: string,
 ): Promise<void> {
-  await db
+  const [updated] = await db
     .update(AnnouncementDeliveriesTable)
     .set(data)
-    .where(eq(AnnouncementDeliveriesTable.id, deliveryId));
+    .where(
+      and(
+        eq(AnnouncementDeliveriesTable.id, deliveryId),
+        claimToken
+          ? sql`exists (select 1 from ${AnnouncementsTable} where ${AnnouncementsTable.id} = ${AnnouncementDeliveriesTable.announcementId} and ${AnnouncementsTable.sendClaimToken} = ${claimToken})`
+          : undefined,
+      ),
+    )
+    .returning({ id: AnnouncementDeliveriesTable.id });
+  if (claimToken && !updated)
+    throw new Error("Announcement send claim was lost; retry later.");
 }
 
 export async function listAnnouncementDeliveries(

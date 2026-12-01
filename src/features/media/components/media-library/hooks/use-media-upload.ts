@@ -103,22 +103,30 @@ export function useMediaUpload({ provider }: UseMediaUploadOptions) {
   const [isDragging, setIsDragging] = useState(false);
 
   const processingRef = useRef(false);
+  const activeAbortRef = useRef<AbortController | null>(null);
+  const generationRef = useRef(0);
+  const uploadSequenceRef = useRef(0);
+  const uploadProvidersRef = useRef(new Map<string, MediaProvider | undefined>());
   const isMountedRef = useRef(true);
 
   useEffect(() => {
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
+      generationRef.current += 1;
+      activeAbortRef.current?.abort();
+      activeAbortRef.current = null;
     };
   }, []);
 
   const updateItem = (
-    waitingIndex: number,
+    itemId: string,
     patch: Partial<UploadItem> | ((item: UploadItem) => Partial<UploadItem>),
   ) => {
+    if (!isMountedRef.current) return;
     setQueue((prev) =>
-      prev.map((q, i) => {
-        if (i !== waitingIndex) return q;
+      prev.map((q) => {
+        if (q.id !== itemId) return q;
         const extra = typeof patch === "function" ? patch(q) : patch;
         return { ...q, ...extra };
       }),
@@ -131,11 +139,16 @@ export function useMediaUpload({ provider }: UseMediaUploadOptions) {
       const waitingIndex = queue.findIndex((item) => item.status === "WAITING");
       const item = queue[waitingIndex];
 
-      if (waitingIndex === -1 || processingRef.current) return;
+      if (waitingIndex === -1 || processingRef.current || !item) return;
       processingRef.current = true;
+      const itemId = item.id;
+      const uploadProvider = uploadProvidersRef.current.get(itemId);
+      const generation = generationRef.current;
+      const abortController = new AbortController();
+      activeAbortRef.current = abortController;
 
       if (!item.file) {
-        updateItem(waitingIndex, {
+        updateItem(itemId, {
           status: "ERROR",
           log: m.media_upload_log_error_no_data(),
         });
@@ -143,7 +156,7 @@ export function useMediaUpload({ provider }: UseMediaUploadOptions) {
         return;
       }
 
-      updateItem(waitingIndex, {
+      updateItem(itemId, {
         status: "UPLOADING",
         progress: 0,
         log: m.media_upload_log_stream_sending(),
@@ -156,9 +169,9 @@ export function useMediaUpload({ provider }: UseMediaUploadOptions) {
           formData.append("folder", item.folder);
         }
         const isProviderUpload =
-          provider && provider.type !== "r2" && Boolean(provider.id);
+          uploadProvider && uploadProvider.type !== "r2" && Boolean(uploadProvider.id);
         if (isProviderUpload) {
-          formData.append("providerId", provider?.id ?? "");
+          formData.append("providerId", uploadProvider?.id ?? "");
         } else {
           formData.append("source", "media-library");
         }
@@ -169,16 +182,18 @@ export function useMediaUpload({ provider }: UseMediaUploadOptions) {
             : "/api/media/upload",
           formData,
           onProgress: (fraction) => {
-            updateItem(waitingIndex, () => ({
+            if (generation !== generationRef.current) return;
+            updateItem(itemId, () => ({
               progress: Math.max(1, Math.round(fraction * 100)),
             }));
           },
+          signal: abortController.signal,
         });
 
-        if (!result.ok || !isMountedRef.current) {
-          if (!result.ok) {
+        if (!result.ok || !isMountedRef.current || generation !== generationRef.current) {
+          if (!result.ok && generation === generationRef.current) {
             const message = result.message || m.media_upload_error_db();
-            updateItem(waitingIndex, {
+            updateItem(itemId, {
               status: "ERROR",
               progress: 0,
               log: m.media_upload_log_error({ message }),
@@ -190,7 +205,7 @@ export function useMediaUpload({ provider }: UseMediaUploadOptions) {
           return;
         }
 
-        updateItem(waitingIndex, {
+        updateItem(itemId, {
           status: "COMPLETE",
           progress: 100,
           log: m.media_upload_log_complete(),
@@ -198,12 +213,12 @@ export function useMediaUpload({ provider }: UseMediaUploadOptions) {
         toast.success(m.media_upload_success({ name: item.name }));
         queryClient.invalidateQueries({ queryKey: MEDIA_KEYS.all });
       } catch (error) {
-        if (isMountedRef.current) {
+        if (isMountedRef.current && generation === generationRef.current) {
           const message =
             error instanceof Error
               ? error.message
               : m.request_error_unknown_title();
-          updateItem(waitingIndex, {
+          updateItem(itemId, {
             status: "ERROR",
             progress: 0,
             log: m.media_upload_log_error({ message }),
@@ -213,7 +228,10 @@ export function useMediaUpload({ provider }: UseMediaUploadOptions) {
           });
         }
       } finally {
-        processingRef.current = false;
+        if (activeAbortRef.current === abortController) {
+          activeAbortRef.current = null;
+        }
+        if (generation === generationRef.current) processingRef.current = false;
       }
     };
 
@@ -247,7 +265,7 @@ export function useMediaUpload({ provider }: UseMediaUploadOptions) {
       // 上传前判断渠道大小限制：超限文件直接标记失败，不发起上传
       if (limitBytes !== null && file.size > limitBytes) {
         return {
-          id: Math.random().toString(36).substr(2, 9),
+          id: `${generationRef.current}:${++uploadSequenceRef.current}`,
           name: displayName,
           size: formatBytes(file.size),
           progress: 0,
@@ -260,7 +278,7 @@ export function useMediaUpload({ provider }: UseMediaUploadOptions) {
         };
       }
       return {
-        id: Math.random().toString(36).substr(2, 9),
+        id: `${generationRef.current}:${++uploadSequenceRef.current}`,
         name: displayName,
         size: formatBytes(file.size),
         progress: 0,
@@ -270,6 +288,7 @@ export function useMediaUpload({ provider }: UseMediaUploadOptions) {
         folder: targetFolder,
       };
     });
+    for (const item of newItems) uploadProvidersRef.current.set(item.id, provider);
     setQueue((prev) => [...prev, ...newItems]);
   };
 
@@ -286,13 +305,19 @@ export function useMediaUpload({ provider }: UseMediaUploadOptions) {
   const handleDrop = async (e: React.DragEvent, folder = "") => {
     e.preventDefault();
     setIsDragging(false);
+    const generation = generationRef.current;
     const files = await extractFilesFromDataTransfer(e.dataTransfer);
+    if (!isMountedRef.current || generation !== generationRef.current) return;
     if (files.length > 0) {
       processFiles(files, folder);
     }
   };
 
   const reset = () => {
+    generationRef.current += 1;
+    activeAbortRef.current?.abort();
+    activeAbortRef.current = null;
+    uploadProvidersRef.current.clear();
     setQueue([]);
     processingRef.current = false;
     setIsOpen(false);

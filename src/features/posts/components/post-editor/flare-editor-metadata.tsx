@@ -208,13 +208,14 @@ export function FlareEditorMetadata(
             type="button"
             variant="outline"
             size="sm"
-            disabled={props.isGeneratingTags}
+            disabled={props.isGeneratingTags || !props.canEditAuthor}
             onClick={props.onGenerateTags}
           >
             {m.editor_meta_auto_generate()}
           </Button>
         </div>
         <TagSelector
+          disabled={!props.canEditAuthor}
           value={post.tagIds}
           onChange={(tagIds) => onPostChange({ tagIds })}
         />

@@ -188,19 +188,58 @@ async function notifySubscribers(
 
     for (let i = 0; i < recipients.length; i += QUEUE_BATCH_SIZE) {
       const batch = recipients.slice(i, i + QUEUE_BATCH_SIZE);
-      await Promise.all(
-        batch.map((recipient) =>
-          context.env.QUEUE.send({
-            type: "EMAIL",
-            data: {
-              to: recipient.email,
-              subject,
-              html,
-            },
-          }),
-        ),
+      const outcomes = await Promise.allSettled(
+        batch.map(async (recipient) => {
+          const key = {
+            contentType: content.contentType,
+            contentId: content.id,
+            contentHash: content.contentHash,
+            userId: recipient.id,
+          };
+          const claim = await SubscriptionData.claimSubscriptionDelivery(
+            context.db,
+            key,
+            recipient.email,
+          );
+          if (claim.state === "queued") return 0;
+          if (claim.state === "busy")
+            throw new Error(
+              "Subscription delivery is in progress; retry later.",
+            );
+          try {
+            await context.env.QUEUE.send({
+              type: "EMAIL",
+              data: { to: claim.email, subject, html },
+            });
+          } catch (error) {
+            await SubscriptionData.finishSubscriptionDelivery(
+              context.db,
+              key,
+              claim.token,
+              false,
+            );
+            throw error;
+          }
+          // Queue acceptance and D1 are separate commits. A lost acknowledgement
+          // or crash here can still duplicate mail; this is not exactly-once.
+          const recorded = await SubscriptionData.finishSubscriptionDelivery(
+            context.db,
+            key,
+            claim.token,
+            true,
+          );
+          if (!recorded)
+            throw new Error(
+              "Subscription delivery claim expired; retry later.",
+            );
+          return 1;
+        }),
       );
-      sentCount += batch.length;
+      for (const outcome of outcomes) {
+        if (outcome.status === "fulfilled") sentCount += outcome.value;
+      }
+      const failure = outcomes.find((outcome) => outcome.status === "rejected");
+      if (failure?.status === "rejected") throw failure.reason;
     }
   }
 

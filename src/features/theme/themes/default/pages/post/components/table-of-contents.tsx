@@ -1,3 +1,4 @@
+import { preferredScrollBehavior } from "@/lib/scroll-behavior";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { scrollToHeadingWithRetry } from "@/features/posts/utils/scroll-to-heading";
@@ -49,12 +50,12 @@ export default function TableOfContents({
         if (linkBottom > container.scrollTop + containerRect.height - padding) {
           container.scrollTo({
             top: linkBottom - containerRect.height + padding,
-            behavior: "smooth",
+            behavior: preferredScrollBehavior(),
           });
         } else if (linkTop < container.scrollTop + padding) {
           container.scrollTo({
             top: Math.max(0, linkTop - padding),
-            behavior: "smooth",
+            behavior: preferredScrollBehavior(),
           });
         }
       }

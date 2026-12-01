@@ -6,6 +6,7 @@ export interface McpToolContext {
   env: Env;
   executionCtx: ExecutionContext;
   principal: OAuthPrincipal;
+  session: Session;
 }
 
 export type McpToolRegistrar = (

@@ -18,8 +18,8 @@ export function Pagination({
   hasNextPage,
   onPageChange,
 }: PaginationProps) {
-  const totalPages = Math.ceil(total / pageSize);
-  if (totalPages <= 1) return null;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  if (totalPages <= 1 && page <= 1) return null;
   const start = Math.max(1, Math.min(page - 1, totalPages - 2));
   const pages = Array.from(
     { length: Math.min(3, totalPages) },

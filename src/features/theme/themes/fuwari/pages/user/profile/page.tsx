@@ -73,9 +73,10 @@ export function ProfilePage({
 
             <form onSubmit={profileForm.handleSubmit} className="space-y-6">
               <div>
-                <label className={labelClassName}>{m.profile_name()}</label>
+                <label htmlFor="profile-name" className={labelClassName}>{m.profile_name()}</label>
                 <input
                   {...profileForm.register("name")}
+                  id="profile-name"
                   className={inputClassName}
                 />
                 {profileForm.errors.name && (
@@ -86,11 +87,12 @@ export function ProfilePage({
               </div>
 
               <div>
-                <label className={labelClassName}>
+                <label htmlFor="profile-image" className={labelClassName}>
                   {m.profile_avatar_url()}
                 </label>
                 <input
                   {...profileForm.register("image")}
+                  id="profile-image"
                   placeholder={m.profile_avatar_url_placeholder()}
                   className={inputClassName}
                 />
@@ -133,12 +135,13 @@ export function ProfilePage({
 
               <form onSubmit={passwordForm.handleSubmit} className="space-y-6">
                 <div>
-                  <label className={labelClassName}>
+                  <label htmlFor="profile-current-password" className={labelClassName}>
                     {m.profile_current_password()}
                   </label>
                   <input
                     type="password"
                     {...passwordForm.register("currentPassword")}
+                  id="profile-current-password"
                     className={inputClassName}
                   />
                   {passwordForm.errors.currentPassword && (
@@ -149,12 +152,13 @@ export function ProfilePage({
                 </div>
 
                 <div>
-                  <label className={labelClassName}>
+                  <label htmlFor="profile-new-password" className={labelClassName}>
                     {m.profile_new_password()}
                   </label>
                   <input
                     type="password"
                     {...passwordForm.register("newPassword")}
+                  id="profile-new-password"
                     className={inputClassName}
                   />
                   {passwordForm.errors.newPassword && (
@@ -165,12 +169,13 @@ export function ProfilePage({
                 </div>
 
                 <div>
-                  <label className={labelClassName}>
+                  <label htmlFor="profile-confirm-password" className={labelClassName}>
                     {m.profile_confirm_password()}
                   </label>
                   <input
                     type="password"
                     {...passwordForm.register("confirmPassword")}
+                  id="profile-confirm-password"
                     className={inputClassName}
                   />
                   {passwordForm.errors.confirmPassword && (

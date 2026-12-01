@@ -10,6 +10,7 @@ interface AdminPaginationProps {
   itemsPerPage: number;
   currentPageItemCount: number;
   onPageChange: (page: number) => void;
+  disabled?: boolean;
 }
 
 /** Generate smart page numbers with ellipsis */
@@ -55,12 +56,20 @@ export function AdminPagination({
   itemsPerPage,
   currentPageItemCount,
   onPageChange,
+  disabled = false,
 }: AdminPaginationProps) {
-  if (totalPages <= 1) return null;
+  const pageCount = Math.max(1, totalPages);
+  if (pageCount <= 1 && currentPage <= 1) return null;
 
-  const pageNumbers = getPageNumbers(currentPage, totalPages);
-  const startItem = Math.min((currentPage - 1) * itemsPerPage + 1, totalItems);
-  const endItem = Math.min(startItem + currentPageItemCount - 1, totalItems);
+  const pageNumbers = getPageNumbers(currentPage, pageCount);
+  const startItem =
+    currentPageItemCount > 0
+      ? Math.min((currentPage - 1) * itemsPerPage + 1, totalItems)
+      : 0;
+  const endItem =
+    currentPageItemCount > 0
+      ? Math.min(startItem + currentPageItemCount - 1, totalItems)
+      : 0;
 
   return (
     <div
@@ -89,15 +98,17 @@ export function AdminPagination({
             : "flex items-center gap-2 max-w-full overflow-x-auto overscroll-x-contain"
         }
         role="navigation"
-        aria-label={m.pagination_page({ page: currentPage, pages: totalPages })}
+        aria-label={m.pagination_page({ page: currentPage, pages: pageCount })}
       >
         {/* Previous Button */}
         <Button
           variant={isFuwari ? "secondary" : "outline"}
           size={isFuwari || isFlare ? "sm" : "icon"}
           aria-label={m.pagination_prev()}
-          onClick={() => onPageChange(currentPage - 1)}
-          disabled={currentPage === 1}
+          onClick={() =>
+            onPageChange(Math.max(1, Math.min(pageCount, currentPage - 1)))
+          }
+          disabled={disabled || currentPage <= 1}
           className={
             isFuwari
               ? "h-9 px-3 active:scale-95 transition-all disabled:opacity-40"
@@ -134,8 +145,9 @@ export function AdminPagination({
                   aria-current={currentPage === pageNumber ? "page" : undefined}
                   aria-label={m.pagination_page({
                     page: pageNumber,
-                    pages: totalPages,
+                    pages: pageCount,
                   })}
+                  disabled={disabled}
                   onClick={() => onPageChange(pageNumber)}
                   className={
                     isFuwari
@@ -163,8 +175,8 @@ export function AdminPagination({
           variant={isFuwari ? "secondary" : "outline"}
           size={isFuwari || isFlare ? "sm" : "icon"}
           aria-label={m.pagination_next()}
-          onClick={() => onPageChange(currentPage + 1)}
-          disabled={currentPage === totalPages}
+          onClick={() => onPageChange(Math.min(pageCount, currentPage + 1))}
+          disabled={disabled || currentPage >= pageCount}
           className={
             isFuwari
               ? "h-9 px-3 active:scale-95 transition-all disabled:opacity-40"

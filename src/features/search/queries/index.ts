@@ -18,7 +18,7 @@ export const SEARCH_KEYS = {
 
 export const searchMetaQuery = queryOptions({
   queryKey: SEARCH_KEYS.meta,
-  queryFn: () => getIndexVersionFn(),
+  queryFn: ({ signal }) => getIndexVersionFn({ signal }),
 });
 
 export const searchDocsQueryOptions = (query: string, version: string) =>
@@ -26,10 +26,10 @@ export const searchDocsQueryOptions = (query: string, version: string) =>
     queryKey: SEARCH_KEYS.results(query, version),
     staleTime: 0,
     refetchOnMount: "always",
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const res = await apiClient.search.$get(
         { query: { q: query, v: `${SEARCH_ACCESS_VERSION}:${version}` } },
-        { init: { cache: "no-store" } },
+        { init: { cache: "no-store", signal } },
       );
       if (!res.ok) throw new Error("Failed to search");
       return res.json();

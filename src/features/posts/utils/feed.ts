@@ -1,4 +1,4 @@
-import { and, desc, eq, lte } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { Feed } from "feed";
 import type { SiteConfig } from "@/features/config/config.schema";
 import * as ConfigService from "@/features/config/service/config.service";
@@ -9,7 +9,7 @@ import { serverEnv } from "@/lib/env/server.env";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-function getPublicFeedEmail(social: SiteConfig["social"]) {
+export function getPublicFeedEmail(social: SiteConfig["social"]) {
   const emailUrl = social.find((link) => link.platform === "email")?.url.trim();
 
   if (!emailUrl) return undefined;
@@ -21,7 +21,12 @@ function getPublicFeedEmail(social: SiteConfig["social"]) {
 
   if (!rawAddress) return undefined;
 
-  const address = decodeURIComponent(rawAddress);
+  let address: string;
+  try {
+    address = decodeURIComponent(rawAddress);
+  } catch {
+    return undefined;
+  }
   return EMAIL_PATTERN.test(address) ? address : undefined;
 }
 
@@ -37,7 +42,7 @@ export async function buildFeed(env: Env, executionCtx: ExecutionContext) {
       id: PostsTable.id,
       title: PostsTable.title,
       summary: PostsTable.summary,
-      contentJson: PostsTable.contentJson,
+      contentJson: PostsTable.publicContentJson,
       slug: PostsTable.slug,
       publishedAt: PostsTable.publishedAt,
       updatedAt: PostsTable.updatedAt,
@@ -47,7 +52,7 @@ export async function buildFeed(env: Env, executionCtx: ExecutionContext) {
       and(
         eq(PostsTable.status, "published"),
         eq(PostsTable.visibility, "public"),
-        lte(PostsTable.publishedAt, new Date()),
+        sql`date(${PostsTable.publishedAt}, 'unixepoch') <= date('now')`,
       ),
     )
     .orderBy(desc(PostsTable.publishedAt))

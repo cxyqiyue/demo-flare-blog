@@ -416,6 +416,7 @@ export function MediaLibrary() {
           startFolder={currentFolder}
           loadFolders={loadSubFolders}
           onClose={resetUpload}
+          onBackground={() => setIsUploadOpen(false)}
           onFileSelect={
             uploadDisabled
               ? () => {}
@@ -778,6 +779,7 @@ export function MediaLibrary() {
         startFolder={currentFolder}
         loadFolders={loadSubFolders}
         onClose={resetUpload}
+          onBackground={() => setIsUploadOpen(false)}
         onFileSelect={
           uploadDisabled
             ? () => {}

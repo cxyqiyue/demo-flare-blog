@@ -2,6 +2,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { scrollToHeadingWithRetry } from "@/features/posts/utils/scroll-to-heading";
 import type { TableOfContentsItem } from "@/features/posts/utils/toc";
+import { preferredScrollBehavior } from "@/lib/scroll-behavior";
 import { cn } from "@/lib/utils";
 
 export default function TableOfContents({
@@ -170,7 +171,7 @@ export default function TableOfContents({
 
           tocRootRef.current.scrollTo({
             top: scrollTarget,
-            behavior: "smooth",
+            behavior: preferredScrollBehavior(),
           });
         }
       }
@@ -201,7 +202,7 @@ export default function TableOfContents({
           tocHeightClass ?? "h-[calc(100vh-20rem)]",
         )}
         style={{
-          scrollBehavior: "smooth",
+          scrollBehavior: preferredScrollBehavior(),
           maskImage:
             "linear-gradient(to bottom, transparent 0%, black 2rem, black calc(100% - 2rem), transparent 100%)",
         }}

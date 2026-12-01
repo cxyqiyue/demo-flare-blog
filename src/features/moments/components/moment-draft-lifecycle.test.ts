@@ -1,0 +1,489 @@
+// @vitest-environment jsdom
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import type { JSONContent } from "@tiptap/react";
+import { createElement, type ReactNode } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { MomentWithStats } from "../moments.schema";
+
+type TestEditor = {
+  isDestroyed: boolean;
+  readonly isEmpty: boolean;
+  isActive: () => boolean;
+  getJSON: () => JSONContent;
+  subscribe: (listener: () => void) => () => void;
+  commands: {
+    clearContent: () => void;
+    setContent: (content: JSONContent) => void;
+  };
+};
+
+// Keep the real MomentEditor, Markdown hook, and six themed callers together.
+// Tiptap's browser surface, Markdown conversion, and unrelated rendering are substituted.
+vi.mock("@tiptap/react", async () => {
+  const { createElement, useEffect, useState, useSyncExternalStore } =
+    await import("react");
+  const textOf = (content: JSONContent): string =>
+    content.text ?? content.content?.map(textOf).join("") ?? "";
+  const doc = (text: string): JSONContent => ({
+    type: "doc",
+    content: text
+      ? [{ type: "paragraph", content: [{ type: "text", text }] }]
+      : [],
+  });
+  return {
+    useEditor: (options: {
+      content: JSONContent | string;
+      onCreate?: (event: { editor: TestEditor }) => void;
+      onDestroy?: () => void;
+    }) => {
+      const [editor] = useState<TestEditor>(() => {
+        let content =
+          typeof options.content === "string"
+            ? doc(options.content)
+            : options.content;
+        const listeners = new Set<() => void>();
+        const setContent = (next: JSONContent) => {
+          content = next;
+          for (const listener of listeners) listener();
+        };
+        return {
+          isDestroyed: false,
+          get isEmpty() {
+            return textOf(content) === "";
+          },
+          isActive: () => false,
+          getJSON: () => content,
+          subscribe: (listener) => {
+            listeners.add(listener);
+            return () => {
+              listeners.delete(listener);
+            };
+          },
+          commands: { clearContent: () => setContent(doc("")), setContent },
+        };
+      });
+      useEffect(() => {
+        editor.isDestroyed = false;
+        options.onCreate?.({ editor });
+        return () => {
+          editor.isDestroyed = true;
+          options.onDestroy?.();
+        };
+      }, [editor]);
+      return editor;
+    },
+    useEditorState: <T>({
+      editor,
+      selector,
+    }: {
+      editor: TestEditor;
+      selector: (context: { editor: TestEditor }) => T;
+    }): T => {
+      useSyncExternalStore(editor.subscribe, editor.getJSON, editor.getJSON);
+      return selector({ editor });
+    },
+    EditorContent: ({ editor }: { editor: TestEditor }) => {
+      const content = useSyncExternalStore(
+        editor.subscribe,
+        editor.getJSON,
+        editor.getJSON,
+      );
+      return createElement("textarea", {
+        "aria-label": "Rich Moment body",
+        value: textOf(content),
+        onChange: (event: { target: { value: string } }) =>
+          editor.commands.setContent(doc(event.target.value)),
+      });
+    },
+  };
+});
+vi.mock("@/lib/theme-mode", () => ({ isFlare: false, isFuwari: false }));
+vi.mock("@tanstack/react-router", () => ({
+  ClientOnly: ({ children }: { children: ReactNode }) => children,
+  useSearch: () => ({}),
+}));
+vi.mock("@/paraglide/messages", () => ({
+  m: new Proxy({}, { get: (_, key) => () => String(key) }),
+}));
+vi.mock("@/lib/utils", () => ({
+  cn: (...values: unknown[]) =>
+    values.filter((value) => typeof value === "string").join(" "),
+  formatDate: () => "date",
+}));
+vi.mock("@/lib/markdown/markdown-paste-handler", () => ({
+  createMarkdownPasteHandler: () => () => false,
+}));
+vi.mock("@/features/import-export/utils/markdown-parser", () => ({
+  markdownToJsonContent: async (text: string): Promise<JSONContent> => ({
+    type: "doc",
+    content: text
+      ? [{ type: "paragraph", content: [{ type: "text", text }] }]
+      : [],
+  }),
+}));
+vi.mock("@/features/import-export/utils/markdown-serializer", () => ({
+  jsonContentToMarkdown: (content: JSONContent) =>
+    content.content?.[0]?.content?.[0]?.text ?? "",
+}));
+vi.mock("@/features/moments/components/moment-editor-config", () => ({
+  getMomentExtensions: () => [],
+  collectImageUrls: () => [],
+}));
+vi.mock("@/features/moments/components/moment-video", () => ({
+  MomentVideo: () => null,
+}));
+vi.mock("@/components/content/zoomable-content-image", () => ({
+  ZoomableContentImage: () => null,
+}));
+vi.mock("@/components/ui/confirmation-modal", () => ({ default: () => null }));
+vi.mock(
+  "@/features/theme/themes/default/components/comments/view/comment-render",
+  () => ({ renderCommentReact: () => null }),
+);
+vi.mock(
+  "@/features/theme/themes/flare/components/comments/view/comment-render",
+  () => ({ renderCommentReact: () => null }),
+);
+vi.mock(
+  "@/features/theme/themes/fuwari/components/comments/view/comment-render",
+  () => ({ renderCommentReact: () => null }),
+);
+vi.mock(
+  "@/features/theme/themes/default/components/comments/view/comment-section",
+  () => ({ CommentSection: () => null }),
+);
+vi.mock(
+  "@/features/theme/themes/flare/components/comments/view/comment-section",
+  () => ({ CommentSection: () => null }),
+);
+vi.mock(
+  "@/features/theme/themes/fuwari/components/comments/view/comment-section",
+  () => ({ FuwariCommentSection: () => null }),
+);
+
+import { MomentCard as DefaultCard } from "@/features/theme/themes/default/pages/moments/moment-card";
+import { MomentComposer as DefaultComposer } from "@/features/theme/themes/default/pages/moments/moment-composer";
+import { MomentCard as FlareCard } from "@/features/theme/themes/flare/pages/moments/moment-card";
+import { MomentComposer as FlareComposer } from "@/features/theme/themes/flare/pages/moments/moment-composer";
+import { MomentCard as FuwariCard } from "@/features/theme/themes/fuwari/pages/moments/moment-card";
+import { MomentComposer as FuwariComposer } from "@/features/theme/themes/fuwari/pages/moments/moment-composer";
+import { MomentEditor } from "./moment-editor";
+
+afterEach(cleanup);
+function deferred() {
+  let resolve!: (value: boolean) => void;
+  const promise = new Promise<boolean>((yes) => {
+    resolve = yes;
+  });
+  return { promise, resolve };
+}
+function doc(text: string): JSONContent {
+  return {
+    type: "doc",
+    content: text
+      ? [{ type: "paragraph", content: [{ type: "text", text }] }]
+      : [],
+  };
+}
+const oldVideo = "https://cdn.example.com/submitted.mp4";
+const nextVideo = "https://cdn.example.com/next.mp4";
+const moment: MomentWithStats = {
+  id: 7,
+  authorUserId: "owner",
+  content: doc("published"),
+  images: [],
+  videoUrl: oldVideo,
+  createdAt: new Date("2026-11-30T00:00:00Z"),
+  updatedAt: new Date("2026-11-30T00:00:00Z"),
+  author: { id: "owner", name: "Owner", image: null },
+  likeCount: 0,
+  commentCount: 0,
+  isLiked: false,
+};
+type Mode = "rich" | "markdown";
+function body(mode: Mode): HTMLTextAreaElement {
+  return mode === "rich"
+    ? screen.getByRole<HTMLTextAreaElement>("textbox", {
+        name: "Rich Moment body",
+      })
+    : screen.getByPlaceholderText<HTMLTextAreaElement>(
+        "moments_composer_placeholder",
+      );
+}
+function typeBody(mode: Mode, text: string) {
+  fireEvent.change(body(mode), { target: { value: text } });
+}
+function submit() {
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: /^moments_(composer_submit|edit_submit)$/,
+    }),
+  );
+}
+async function ready(mode: Mode) {
+  // The first themed caller suspends while its real shared editor loads.
+  await screen.findByRole(
+    "textbox",
+    { name: "Rich Moment body" },
+    { timeout: 5000 },
+  );
+  if (mode === "markdown")
+    fireEvent.click(screen.getByTitle("editor_mode_markdown"));
+}
+async function complete(pending: ReturnType<typeof deferred>) {
+  await act(async () => {
+    pending.resolve(true);
+    await pending.promise;
+  });
+}
+function openEdit(container: HTMLElement) {
+  const pencil = container.querySelector("svg.lucide-pencil");
+  const button = pencil?.closest("button");
+  if (!button) throw new Error("Moment edit control missing");
+  fireEvent.click(button);
+}
+
+const changes = [
+  ["rich", "body"],
+  ["rich", "video"],
+  ["markdown", "body"],
+  ["markdown", "video"],
+] as const;
+describe.each([
+  ["Default", DefaultComposer, DefaultCard],
+  ["Flare", FlareComposer, FlareCard],
+  ["Fuwari", FuwariComposer, FuwariCard],
+] as const)("%s Moment caller integration", (_theme, Composer, Card) => {
+  it.each(
+    changes,
+  )("retains newer %s composer %s until the next save", async (mode, field) => {
+    const pending = deferred();
+    const onCreate = vi
+      .fn()
+      .mockImplementationOnce(() => pending.promise)
+      .mockResolvedValue(true);
+    render(createElement(Composer, { onCreate }));
+    await ready(mode);
+    typeBody(mode, "submitted");
+    fireEvent.change(screen.getByLabelText("moments_video_input_label"), {
+      target: { value: oldVideo },
+    });
+    submit();
+    await waitFor(() => expect(onCreate).toHaveBeenCalledOnce());
+    if (field === "body") typeBody(mode, "next draft");
+    else
+      fireEvent.change(screen.getByLabelText("moments_video_input_label"), {
+        target: { value: nextVideo },
+      });
+    await complete(pending);
+    const expectedText = field === "body" ? "next draft" : "submitted";
+    const expectedVideo = field === "video" ? nextVideo : oldVideo;
+    expect(body(mode).value).toBe(expectedText);
+    expect(
+      (screen.getByLabelText("moments_video_input_label") as HTMLInputElement)
+        .value,
+    ).toBe(expectedVideo);
+    expect(onCreate).toHaveBeenNthCalledWith(1, doc("submitted"), [], oldVideo);
+    submit();
+    await waitFor(() => expect(onCreate).toHaveBeenCalledTimes(2));
+    expect(onCreate).toHaveBeenLastCalledWith(
+      doc(expectedText),
+      [],
+      expectedVideo,
+    );
+    await waitFor(() => expect(body(mode).value).toBe(""));
+    expect(
+      (screen.getByLabelText("moments_video_input_label") as HTMLInputElement)
+        .value,
+    ).toBe("");
+  });
+
+  it.each(
+    changes,
+  )("keeps a newer %s edited %s mounted after an older update succeeds", async (mode, field) => {
+    const pending = deferred();
+    const onUpdate = vi
+      .fn()
+      .mockImplementationOnce(() => pending.promise)
+      .mockResolvedValue(true);
+    const view = render(
+      createElement(Card, {
+        moment,
+        isAdmin: true,
+        isSuperAdmin: true,
+        currentUserId: "owner",
+        onUpdate,
+        onDelete: async () => true,
+        onToggleLike: async () => true,
+      }),
+    );
+    openEdit(view.container);
+    await ready(mode);
+    typeBody(mode, "submitted");
+    submit();
+    await waitFor(() => expect(onUpdate).toHaveBeenCalledOnce());
+    if (field === "body") typeBody(mode, "next draft");
+    else
+      fireEvent.change(screen.getByLabelText("moments_video_input_label"), {
+        target: { value: nextVideo },
+      });
+    // Simulate the route's awaited refetch returning the older saved content.
+    view.rerender(
+      createElement(Card, {
+        moment: { ...moment, content: doc("submitted") },
+        isAdmin: true,
+        isSuperAdmin: true,
+        currentUserId: "owner",
+        onUpdate,
+        onDelete: async () => true,
+        onToggleLike: async () => true,
+      }),
+    );
+    await complete(pending);
+    const expectedText = field === "body" ? "next draft" : "submitted";
+    const expectedVideo = field === "video" ? nextVideo : oldVideo;
+    expect(body(mode).value).toBe(expectedText);
+    expect(
+      (screen.getByLabelText("moments_video_input_label") as HTMLInputElement)
+        .value,
+    ).toBe(expectedVideo);
+    submit();
+    await waitFor(() => expect(onUpdate).toHaveBeenCalledTimes(2));
+    expect(onUpdate).toHaveBeenLastCalledWith(
+      7,
+      doc(expectedText),
+      [],
+      expectedVideo,
+    );
+    await waitFor(() =>
+      expect(screen.queryByLabelText("moments_video_input_label")).toBeNull(),
+    );
+  });
+
+  it("does not close a reopened edit session when the cancelled request completes", async () => {
+    const pending = deferred();
+    const onUpdate = vi.fn(() => pending.promise);
+    const view = render(
+      createElement(Card, {
+        moment,
+        isAdmin: true,
+        isSuperAdmin: true,
+        currentUserId: "owner",
+        onUpdate,
+        onDelete: async () => true,
+        onToggleLike: async () => true,
+      }),
+    );
+    openEdit(view.container);
+    await ready("rich");
+    submit();
+    await waitFor(() => expect(onUpdate).toHaveBeenCalledOnce());
+    fireEvent.click(
+      screen.getByRole("button", { name: "comments_editor_cancel" }),
+    );
+    openEdit(view.container);
+    await ready("rich");
+    typeBody("rich", "new session");
+    await complete(pending);
+    expect(body("rich").value).toBe("new session");
+    expect(screen.getByLabelText("moments_video_input_label")).toBeTruthy();
+  });
+});
+
+describe("shared Moment editor completion", () => {
+  it("locks repeated rich submissions and mode switching before the caller rerenders", async () => {
+    const pending = deferred();
+    const onSubmit = vi.fn(() => pending.promise);
+    const onSaved = vi.fn();
+    render(
+      createElement(MomentEditor, {
+        initialContent: doc("draft"),
+        onSubmit,
+        onSaved,
+      }),
+    );
+    submit();
+    submit();
+    fireEvent.click(screen.getByTitle("editor_mode_markdown"));
+    expect(
+      screen.queryByPlaceholderText("moments_composer_placeholder"),
+    ).toBeNull();
+    expect(onSubmit).toHaveBeenCalledOnce();
+    await complete(pending);
+    expect(body("rich").value).toBe("");
+    expect(onSaved).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    "business failure",
+    "rejection",
+  ] as const)("retains the complete draft after a %s and allows retry", async (failure) => {
+    const onSubmit =
+      failure === "rejection"
+        ? vi
+            .fn()
+            .mockRejectedValueOnce(new Error("save failed"))
+            .mockResolvedValue(true)
+        : vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
+    const onSaved = vi.fn();
+    render(
+      createElement(MomentEditor, {
+        initialContent: doc("draft"),
+        onSubmit,
+        onSaved,
+      }),
+    );
+    await act(async () => {
+      submit();
+    });
+    expect(body("rich").value).toBe("draft");
+    expect(onSaved).not.toHaveBeenCalled();
+    await act(async () => {
+      submit();
+    });
+    expect(onSubmit).toHaveBeenCalledTimes(2);
+    expect(onSaved).toHaveBeenCalledOnce();
+  });
+
+  it("finishes an unchanged video-only Markdown draft", async () => {
+    const onSubmit = vi.fn().mockResolvedValue(true);
+    const onSaved = vi.fn();
+    render(
+      createElement(MomentEditor, {
+        onSubmit,
+        onSaved,
+        allowEmpty: true,
+        draftKey: oldVideo,
+      }),
+    );
+    await ready("markdown");
+    await act(async () => {
+      submit();
+    });
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith(doc(""));
+    expect(onSaved).toHaveBeenCalledOnce();
+  });
+
+  it("ignores completion after the editor unmounts", async () => {
+    const pending = deferred();
+    const onSaved = vi.fn();
+    const view = render(
+      createElement(MomentEditor, {
+        initialContent: doc("draft"),
+        onSubmit: () => pending.promise,
+        onSaved,
+      }),
+    );
+    submit();
+    view.unmount();
+    await complete(pending);
+    expect(onSaved).not.toHaveBeenCalled();
+  });
+});

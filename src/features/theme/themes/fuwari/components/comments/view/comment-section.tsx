@@ -2,7 +2,7 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { Link, useRouterState } from "@tanstack/react-router";
 import type { JSONContent } from "@tiptap/react";
 import { LogIn } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useComments } from "@/features/comments/hooks/use-comments";
 import {
@@ -10,6 +10,7 @@ import {
   rootCommentsByTargetInfiniteQuery,
 } from "@/features/comments/queries";
 import { authClient } from "@/lib/auth/auth.client";
+import { preferredScrollBehavior } from "@/lib/scroll-behavior";
 import { m } from "@/paraglide/messages";
 import { FuwariCommentEditor } from "../editor/comment-editor";
 import { FuwariCommentList } from "./comment-list";
@@ -40,11 +41,19 @@ export function FuwariCommentSection({
         highlightCommentId?: number;
       }) ?? {},
   });
-  const { data, isLoading, fetchNextPage, hasNextPage, isFetchingNextPage } =
-    useInfiniteQuery({
-      ...rootCommentsByTargetInfiniteQuery(target, session?.user.id),
-      enabled: !!session,
-    });
+  const {
+    data,
+    isLoading,
+    isError,
+    isFetching,
+    refetch,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+  } = useInfiniteQuery({
+    ...rootCommentsByTargetInfiniteQuery(target, session?.user.id),
+    enabled: !!session,
+  });
 
   const rootComments = data?.pages.flatMap((page) => page.items) ?? [];
   const totalCount = data?.pages[0]?.total ?? 0;
@@ -56,7 +65,9 @@ export function FuwariCommentSection({
     rootId: number;
     commentId: number;
     userName: string;
+    sessionId: number;
   } | null>(null);
+  const replySessionRef = useRef(0);
 
   const [commentToDelete, setCommentToDelete] = useState<number | null>(null);
 
@@ -74,19 +85,32 @@ export function FuwariCommentSection({
   };
 
   const handleCreateReply = async (content: JSONContent): Promise<boolean> => {
-    if (!replyTarget) return false;
+    const targetReply = replyTarget;
+    if (!targetReply) return false;
+    const sessionAtStart = targetReply.sessionId;
     const result = await createComment({
       data: {
         ...target,
         content,
-        rootId: replyTarget.rootId,
-        replyToCommentId: replyTarget.commentId,
+        rootId: targetReply.rootId,
+        replyToCommentId: targetReply.commentId,
       },
     });
-    if (!result?.error) {
-      setReplyTarget(null);
-    }
-    return !result?.error;
+    if (result?.error || sessionAtStart !== replySessionRef.current)
+      return false;
+    // The editor clears only the submitted draft; keep newer text mounted.
+    return true;
+  };
+
+  const handleReply = (rootId: number, commentId: number, userName: string) => {
+    const sessionId = replySessionRef.current + 1;
+    replySessionRef.current = sessionId;
+    setReplyTarget({ rootId, commentId, userName, sessionId });
+  };
+
+  const handleCancelReply = () => {
+    replySessionRef.current += 1;
+    setReplyTarget(null);
   };
 
   const handleDelete = async () => {
@@ -100,38 +124,43 @@ export function FuwariCommentSection({
   useEffect(() => {
     if (isLoading || !data) return;
 
+    let timeoutId: ReturnType<typeof setTimeout> | null = null;
+    const cancelRetry = () => {
+      if (timeoutId !== null) clearTimeout(timeoutId);
+      timeoutId = null;
+    };
     const handleAnchor = () => {
-      const hash = window.location.hash;
-      if (!hash || !hash.startsWith("#comment-")) return;
-
-      const commentId = parseInt(hash.replace("#comment-", ""), 10);
-      if (isNaN(commentId)) return;
-
+      cancelRetry();
+      const match = /^#comment-(\d+)$/.exec(window.location.hash);
+      if (!match) return;
+      const commentId = Number(match[1]);
+      if (!Number.isSafeInteger(commentId) || commentId <= 0) return;
       let retries = 0;
-      const maxRetries = 20;
-
       const attemptScroll = () => {
+        timeoutId = null;
         const element = document.getElementById(`comment-${commentId}`);
         if (element) {
-          element.scrollIntoView({ behavior: "smooth", block: "center" });
-          return;
-        }
-
-        if (retries < maxRetries) {
+          element.scrollIntoView({
+            behavior: preferredScrollBehavior(),
+            block: "center",
+          });
+        } else if (retries < 20) {
           retries++;
-          setTimeout(attemptScroll, 200);
+          timeoutId = setTimeout(attemptScroll, 200);
         }
       };
-
       attemptScroll();
     };
 
     handleAnchor();
     window.addEventListener("hashchange", handleAnchor);
-    return () => window.removeEventListener("hashchange", handleAnchor);
+    return () => {
+      window.removeEventListener("hashchange", handleAnchor);
+      cancelRetry();
+    };
   }, [isLoading, data]);
 
-  if (session && (isLoading || !data)) {
+  if (session && isLoading && !data && !isError) {
     return <FuwariCommentSectionSkeleton />;
   }
 
@@ -141,6 +170,24 @@ export function FuwariCommentSection({
         <h2 className="text-xl font-bold fuwari-text-90">
           {m.comments_count({ count: totalCount })}
         </h2>
+      )}
+
+      {session && isError && (
+        <div
+          role="alert"
+          aria-busy={isFetching}
+          className="flex items-center justify-between gap-4 rounded-lg border border-red-500/30 bg-red-500/5 px-4 py-3 text-sm fuwari-text-75"
+        >
+          <span>{m.comments_load_failed()}</span>
+          <button
+            type="button"
+            disabled={isFetching}
+            onClick={() => void refetch()}
+            className="fuwari-btn-regular h-9 px-4 rounded-lg disabled:opacity-50"
+          >
+            {m.error_retry()}
+          </button>
+        </div>
       )}
 
       {/* Main Editor */}
@@ -164,17 +211,15 @@ export function FuwariCommentSection({
       )}
 
       {/* Comments List — 仅登录后可见；未登录访客完全封锁评论区内容 */}
-      {session && (
+      {session && data && (
         <>
           <FuwariCommentList
             rootComments={rootComments}
             target={target}
-            onReply={(rootIdArg, commentId, userName) =>
-              setReplyTarget({ rootId: rootIdArg, commentId, userName })
-            }
+            onReply={handleReply}
             onDelete={(id) => setCommentToDelete(id)}
             replyTarget={replyTarget}
-            onCancelReply={() => setReplyTarget(null)}
+            onCancelReply={handleCancelReply}
             onSubmitReply={handleCreateReply}
             isSubmittingReply={isCreating}
             initialExpandedRootId={rootId}

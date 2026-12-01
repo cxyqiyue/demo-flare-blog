@@ -68,12 +68,18 @@ export async function updateMediaKeyAndUrl(
 export async function getMediaByKeyPrefix(
   db: DB,
   prefix: string,
+  provider = "r2",
 ): Promise<Array<Media>> {
   if (!prefix) return [];
   return await db
     .select()
     .from(MediaTable)
-    .where(sql`substr(${MediaTable.key}, 1, ${prefix.length}) = ${prefix}`);
+    .where(
+      and(
+        eq(MediaTable.provider, provider),
+        sql`substr(${MediaTable.key}, 1, ${prefix.length}) = ${prefix}`,
+      ),
+    );
 }
 
 const DEFAULT_PAGE_SIZE = 20;
@@ -212,9 +218,20 @@ export async function getMediaByProvider(
   return { items, nextCursor };
 }
 
-export async function deleteMediaByKeys(db: DB, keys: string[]) {
+export async function deleteMediaByKeys(
+  db: DB,
+  keys: string[],
+  provider?: string,
+) {
   if (keys.length === 0) return;
-  await db.delete(MediaTable).where(inArray(MediaTable.key, keys));
+  await db
+    .delete(MediaTable)
+    .where(
+      and(
+        inArray(MediaTable.key, keys),
+        provider ? eq(MediaTable.provider, provider) : undefined,
+      ),
+    );
 }
 
 /**
@@ -225,6 +242,7 @@ export async function updateMediaKeyPrefix(
   db: DB,
   oldPrefix: string,
   newPrefix: string,
+  provider = "r2",
 ) {
   const suffix = sql`substr(${MediaTable.key}, ${oldPrefix.length + 1})`;
   await db
@@ -234,6 +252,9 @@ export async function updateMediaKeyPrefix(
       url: sql`'/images/' || ${newPrefix} || ${suffix}`,
     })
     .where(
-      sql`substr(${MediaTable.key}, 1, ${oldPrefix.length}) = ${oldPrefix}`,
+      and(
+        eq(MediaTable.provider, provider),
+        sql`substr(${MediaTable.key}, 1, ${oldPrefix.length}) = ${oldPrefix}`,
+      ),
     );
 }
