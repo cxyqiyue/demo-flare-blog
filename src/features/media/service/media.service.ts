@@ -10,12 +10,11 @@ import type {
 } from "@/features/image-hosting/image-hosting.schema";
 import { enforceImageModeration } from "@/features/image-hosting/moderation/moderation.service";
 import {
+  copyS3Object,
+  deleteS3Object,
   deleteS3Objects,
   listAllS3Keys,
   listS3Objects,
-  moveS3Object,
-  moveS3Objects,
-  renameS3Object,
   resolveValidatedS3Config,
   type S3Config,
   uploadToS3,
@@ -518,355 +517,313 @@ export async function getTotalMediaSize(context: DbContext) {
   return await MediaRepo.getTotalMediaSize(context.db);
 }
 
+type MediaPathChangeResult = Result<
+  { success: boolean; cleanupError?: string },
+  { reason: string }
+>;
+
+type MediaPathStorage = {
+  copy: (
+    source: string,
+    target: string,
+    parentVersion?: string,
+  ) => Promise<Result<{ version?: string }, { reason: string }>>;
+  remove: (source: string, version?: string) => Promise<boolean>;
+  url: (key: string) => string;
+};
+
+async function resolveMediaPathStorage(
+  context: DbContext & { executionCtx: ExecutionContext },
+  provider: string,
+): Promise<Result<MediaPathStorage, { reason: string }>> {
+  if (provider === "r2")
+    return ok({
+      copy: async (source, target) =>
+        (await Storage.copyObject(context.env, source, target))
+          ? ok({})
+          : err({ reason: "MEDIA_COPY_FAILED" }),
+      remove: async (source) => {
+        await Storage.deleteFromR2(context.env, source);
+        return true;
+      },
+      url: (key) => "/images/" + key,
+    });
+  const config = await ConfigService.getSystemConfig(context);
+  if (provider === "s3") {
+    const cfg = resolveS3ConfigForMedia(config);
+    if (!cfg) return err({ reason: "S3_NOT_CONFIGURED" });
+    return ok({
+      copy: async (source, target) => {
+        const result = await copyS3Object(cfg, source, target);
+        return result.error
+          ? err({ reason: result.error.reason })
+          : result.data.success
+            ? ok({ version: result.data.sourceEtag })
+            : err({ reason: "S3_COPY_FAILED" });
+      },
+      remove: async (source, version) =>
+        !!version && !(await deleteS3Object(cfg, source, version)).error,
+      url: (key) => buildS3PublicUrl(cfg, key),
+    });
+  }
+  if (provider === "huggingface") {
+    const cfg = resolveHuggingFaceConfig(config);
+    if (!cfg) return err({ reason: "PROVIDER_NOT_CONFIGURED" });
+    return ok({
+      copy: async (source, target, parentVersion) => {
+        const result = parentVersion
+          ? await HuggingFaceChannelApi.copyHuggingFaceFile(
+              cfg,
+              source,
+              target,
+              parentVersion,
+            )
+          : await HuggingFaceChannelApi.copyHuggingFaceFile(
+              cfg,
+              source,
+              target,
+            );
+        return result.error
+          ? err({ reason: result.error.reason })
+          : result.data.success
+            ? ok({ version: result.data.commitOid })
+            : err({ reason: "HUGGINGFACE_COPY_FAILED" });
+      },
+      remove: async (source, version) =>
+        !!version &&
+        !(
+          await HuggingFaceChannelApi.deleteHuggingFaceFiles(
+            cfg,
+            [source],
+            version,
+          )
+        ).error,
+      url: (key) =>
+        HuggingFaceChannelApi.buildHfResolveUrl(cfg.repo!.trim(), key),
+    });
+  }
+  if (provider === "webdav") {
+    const cfg = resolveWebDAVConfig(config);
+    if (!cfg) return err({ reason: "PROVIDER_NOT_CONFIGURED" });
+    return ok({
+      copy: async (source, target) => {
+        const result = await WebDavChannelApi.copyWebDavObject(
+          cfg,
+          source,
+          target,
+        );
+        return result.error
+          ? err({ reason: result.error.reason })
+          : result.data.success
+            ? ok({ version: result.data.sourceEtag })
+            : err({ reason: "WEBDAV_COPY_FAILED" });
+      },
+      remove: async (source, version) => {
+        if (!version) return false;
+        const result = await WebDavChannelApi.deleteWebDavPaths(
+          cfg,
+          [source],
+          version,
+        );
+        return (
+          !result.error &&
+          result.data.deleted === 1 &&
+          result.data.failed.length === 0
+        );
+      },
+      url: (key) => WebDavChannelApi.buildWebDavPublicUrl(cfg, key),
+    });
+  }
+  return err({ reason: "UNSUPPORTED_PROVIDER" });
+}
+
+/**
+ * This is a recoverable copy/commit/cleanup sequence, not a storage/D1 transaction.
+ * A failed/uncertain commit leaves both byte copies intact. Never blindly delete
+ * the destination as compensation: another writer may now own that path.
+ */
+async function changeMediaPath(
+  context: DbContext & { executionCtx: ExecutionContext },
+  provider: string,
+  sourceKey: string,
+  targetKey: string,
+  fileName?: string,
+  allowUntracked = false,
+  storage?: MediaPathStorage,
+): Promise<MediaPathChangeResult> {
+  try {
+    const media = await MediaRepo.getMediaByKey(context.db, sourceKey);
+    if ((!media && !allowUntracked) || (media && media.provider !== provider))
+      return err({ reason: "MEDIA_NOT_FOUND" });
+    if (sourceKey === targetKey) return ok({ success: true });
+    if ((await getCurrentPostMediaKeys(context, [sourceKey], provider)).length)
+      return err({ reason: "MEDIA_IN_USE" });
+    // The key is globally unique in D1, including records for other providers.
+    if (await MediaRepo.getMediaByKey(context.db, targetKey))
+      return err({ reason: "MEDIA_TARGET_EXISTS" });
+    if (!storage) {
+      const resolved = await resolveMediaPathStorage(context, provider);
+      if (resolved.error) return resolved;
+      storage = resolved.data;
+    }
+    const copied = await storage.copy(sourceKey, targetKey);
+    if (copied.error) return copied;
+    // A post may have been saved while the upstream copy was in flight.
+    if ((await getCurrentPostMediaKeys(context, [sourceKey], provider)).length)
+      return err({ reason: "MEDIA_IN_USE" });
+    if (media) {
+      const committed = await MediaRepo.updateMediaPathIfUnchanged(
+        context.db,
+        media,
+        {
+          key: targetKey,
+          fileName: fileName ?? media.fileName,
+          url: storage.url(targetKey),
+        },
+      );
+      if (!committed) return err({ reason: "MEDIA_CHANGED" });
+    } else if (
+      (await MediaRepo.getMediaByKey(context.db, sourceKey)) ||
+      (await MediaRepo.getMediaByKey(context.db, targetKey))
+    ) {
+      return err({ reason: "MEDIA_CHANGED" });
+    }
+    // A new row at the old key belongs to a different operation. Preserve it.
+    try {
+      if (
+        (
+          await getCurrentPostMediaKeys(
+            context,
+            [sourceKey],
+            provider,
+            media ? [media] : [],
+          )
+        ).length ||
+        (await MediaRepo.getMediaByKey(context.db, sourceKey)) ||
+        !(await storage.remove(sourceKey, copied.data.version))
+      ) {
+        return ok({
+          success: true,
+          cleanupError: "MEDIA_SOURCE_DELETE_FAILED",
+        });
+      }
+    } catch {
+      return ok({ success: true, cleanupError: "MEDIA_SOURCE_DELETE_FAILED" });
+    }
+    return ok({ success: true });
+  } catch (error) {
+    console.error(
+      "Media path change failed; source retained",
+      sourceKey,
+      targetKey,
+      error,
+    );
+    return err({ reason: "MEDIA_MOVE_FAILED" });
+  }
+}
+
 export async function updateMediaName(
   context: DbContext & { executionCtx: ExecutionContext },
   data: UpdateMediaNameInput,
-) {
-  // S3: rename the actual file in remote storage
-  if (data.providerId === "s3") {
-    const config = await ConfigService.getSystemConfig(context);
-    const s3Config = resolveS3ConfigForMedia(config);
-    if (!s3Config) return err({ reason: "S3_NOT_CONFIGURED" });
-
+): Promise<MediaPathChangeResult> {
+  const provider = data.providerId ?? "r2";
+  if (provider === "r2") {
+    // R2 only changes the display label; linked image URLs remain unchanged.
     const media = await MediaRepo.getMediaByKey(context.db, data.key);
-    if (!media) return err({ reason: "MEDIA_NOT_FOUND" });
-
-    const oldKey = data.key;
-    const lastSlash = oldKey.lastIndexOf("/");
-    const dir = lastSlash >= 0 ? oldKey.substring(0, lastSlash + 1) : "";
-    const newKey = `${dir}${data.name}`;
-
-    if (oldKey === newKey) {
-      await MediaRepo.updateMediaName(context.db, data.key, data.name);
-      return ok({ success: true });
-    }
-
-    const renameResult = await renameS3Object(s3Config, oldKey, newKey);
-    if (renameResult.error) {
-      console.error(
-        JSON.stringify({
-          message: "s3 rename failed",
-          error: renameResult.error.message,
-        }),
-      );
-      return err({ reason: "S3_RENAME_FAILED" });
-    }
-
-    const newUrl = buildS3PublicUrl(s3Config, newKey);
-    await MediaRepo.updateMediaKeyAndName(
-      context.db,
-      oldKey,
-      newKey,
-      data.name,
-      newUrl,
-    );
+    if (!media || media.provider !== "r2")
+      return err({ reason: "MEDIA_NOT_FOUND" });
+    await MediaRepo.updateMediaName(context.db, data.key, data.name);
     return ok({ success: true });
   }
-
-  // HuggingFace: re-commit the content under the new repo path
-  if (data.providerId === "huggingface") {
-    const config = await ConfigService.getSystemConfig(context);
-    const hfConfig = resolveHuggingFaceConfig(config);
-    if (!hfConfig) return err({ reason: "PROVIDER_NOT_CONFIGURED" });
-
-    const media = await MediaRepo.getMediaByKey(context.db, data.key);
-    if (!media) return err({ reason: "MEDIA_NOT_FOUND" });
-
-    const oldPath = data.key;
-    const lastSlash = oldPath.lastIndexOf("/");
-    const dir = lastSlash >= 0 ? oldPath.substring(0, lastSlash + 1) : "";
-    const newPath = `${dir}${data.name}`;
-
-    if (oldPath === newPath) {
-      await MediaRepo.updateMediaName(context.db, data.key, data.name);
-      return ok({ success: true });
-    }
-
-    const moveResult = await HuggingFaceChannelApi.moveHuggingFaceFile(
-      hfConfig,
-      oldPath,
-      newPath,
-    );
-    if (moveResult.error) {
-      console.error(
-        JSON.stringify({
-          message: "huggingface rename failed",
-          error: moveResult.error.message,
-        }),
-      );
-      return err({ reason: "HUGGINGFACE_RENAME_FAILED" });
-    }
-
-    await MediaRepo.updateMediaKeyAndName(
-      context.db,
-      oldPath,
-      newPath,
-      data.name,
-      HuggingFaceChannelApi.buildHfResolveUrl(hfConfig.repo!.trim(), newPath),
-    );
-    return ok({ success: true });
-  }
-
-  // WebDAV: MOVE the real object on the server
-  if (data.providerId === "webdav") {
-    const config = await ConfigService.getSystemConfig(context);
-    const davConfig = resolveWebDAVConfig(config);
-    if (!davConfig) return err({ reason: "PROVIDER_NOT_CONFIGURED" });
-
-    const media = await MediaRepo.getMediaByKey(context.db, data.key);
-    if (!media) return err({ reason: "MEDIA_NOT_FOUND" });
-
-    const oldPath = data.key;
-    const lastSlash = oldPath.lastIndexOf("/");
-    const dir = lastSlash >= 0 ? oldPath.substring(0, lastSlash + 1) : "";
-    const newPath = `${dir}${data.name}`;
-
-    if (oldPath === newPath) {
-      await MediaRepo.updateMediaName(context.db, data.key, data.name);
-      return ok({ success: true });
-    }
-
-    const moveResult = await WebDavChannelApi.moveWebDavObject(
-      davConfig,
-      oldPath,
-      newPath,
-    );
-    if (moveResult.error) {
-      console.error(
-        JSON.stringify({
-          message: "webdav rename failed",
-          error: moveResult.error.message,
-        }),
-      );
-      return err({ reason: "WEBDAV_RENAME_FAILED" });
-    }
-
-    await MediaRepo.updateMediaKeyAndName(
-      context.db,
-      oldPath,
-      newPath,
-      data.name,
-      WebDavChannelApi.buildWebDavPublicUrl(davConfig, newPath),
-    );
-    return ok({ success: true });
-  }
-
-  // Telegram/Discord messages and R2 objects: display-name only for R2;
-  // message-based channels cannot rename remotely.
-  if (data.providerId === "telegram" || data.providerId === "discord") {
+  if (!["s3", "huggingface", "webdav"].includes(provider))
     return err({ reason: "UNSUPPORTED_PROVIDER" });
-  }
-
-  // R2 (default): just update display name
-  await MediaRepo.updateMediaName(context.db, data.key, data.name);
-  return ok({ success: true });
+  if (
+    data.name.includes("/") ||
+    data.name.includes("\\") ||
+    data.name === "." ||
+    data.name === ".."
+  )
+    return err({ reason: "MEDIA_INVALID_FILE_NAME" });
+  const dir = data.key.slice(0, data.key.lastIndexOf("/") + 1);
+  return changeMediaPath(
+    context,
+    provider,
+    data.key,
+    dir + data.name,
+    data.name,
+  );
 }
 
 export async function moveMediaFile(
   context: DbContext & { executionCtx: ExecutionContext },
   data: MoveMediaFileInput,
-): Promise<Result<{ success: boolean }, { reason: string }>> {
-  const provider = data.providerId;
-
-  if (provider === "s3") {
-    const config = await ConfigService.getSystemConfig(context);
-    const s3Config = resolveS3ConfigForMedia(config);
-    if (!s3Config) return err({ reason: "S3_NOT_CONFIGURED" });
-
-    const media = await MediaRepo.getMediaByKey(context.db, data.key);
-    if (!media) return err({ reason: "MEDIA_NOT_FOUND" });
-
-    const oldKey = data.key;
-    const fileName = oldKey.split("/").pop() ?? oldKey;
-    const targetFolder = normalizeFolderPath(data.targetFolder ?? "");
-    const newKey = targetFolder ? `${targetFolder}/${fileName}` : fileName;
-
-    if (oldKey === newKey) {
-      return ok({ success: true });
-    }
-
-    const moveResult = await moveS3Object(s3Config, oldKey, newKey);
-    if (moveResult.error) {
-      console.error(
-        JSON.stringify({
-          message: "s3 move failed",
-          error: moveResult.error.message,
-        }),
-      );
-      return err({ reason: "S3_MOVE_FAILED" });
-    }
-
-    const newUrl = buildS3PublicUrl(s3Config, newKey);
-    await MediaRepo.updateMediaKeyAndName(
-      context.db,
-      oldKey,
-      newKey,
-      media.fileName,
-      newUrl,
-    );
-    return ok({ success: true });
-  }
-
-  // HuggingFace: re-commit content under the target folder path
-  if (provider === "huggingface") {
-    const config = await ConfigService.getSystemConfig(context);
-    const hfConfig = resolveHuggingFaceConfig(config);
-    if (!hfConfig) return err({ reason: "PROVIDER_NOT_CONFIGURED" });
-
-    const media = await MediaRepo.getMediaByKey(context.db, data.key);
-    if (!media) return err({ reason: "MEDIA_NOT_FOUND" });
-
-    const oldPath = data.key;
-    const fileName = oldPath.split("/").pop() ?? oldPath;
-    const targetFolder = normalizeFolderPath(data.targetFolder ?? "");
-    const newPath = targetFolder ? `${targetFolder}/${fileName}` : fileName;
-
-    if (oldPath === newPath) {
-      return ok({ success: true });
-    }
-
-    const moveResult = await HuggingFaceChannelApi.moveHuggingFaceFile(
-      hfConfig,
-      oldPath,
-      newPath,
-    );
-    if (moveResult.error) {
-      console.error(
-        JSON.stringify({
-          message: "huggingface move failed",
-          error: moveResult.error.message,
-        }),
-      );
-      return err({ reason: "HUGGINGFACE_MOVE_FAILED" });
-    }
-
-    await MediaRepo.updateMediaKeyAndName(
-      context.db,
-      oldPath,
-      newPath,
-      media.fileName,
-      HuggingFaceChannelApi.buildHfResolveUrl(hfConfig.repo!.trim(), newPath),
-    );
-    return ok({ success: true });
-  }
-
-  // WebDAV: MOVE the real object on the server
-  if (provider === "webdav") {
-    const config = await ConfigService.getSystemConfig(context);
-    const davConfig = resolveWebDAVConfig(config);
-    if (!davConfig) return err({ reason: "PROVIDER_NOT_CONFIGURED" });
-
-    const media = await MediaRepo.getMediaByKey(context.db, data.key);
-    if (!media) return err({ reason: "MEDIA_NOT_FOUND" });
-
-    const oldPath = data.key;
-    const fileName = oldPath.split("/").pop() ?? oldPath;
-    const targetFolder = normalizeFolderPath(data.targetFolder ?? "");
-    const newPath = targetFolder ? `${targetFolder}/${fileName}` : fileName;
-
-    if (oldPath === newPath) {
-      return ok({ success: true });
-    }
-
-    const moveResult = await WebDavChannelApi.moveWebDavObject(
-      davConfig,
-      oldPath,
-      newPath,
-    );
-    if (moveResult.error) {
-      console.error(
-        JSON.stringify({
-          message: "webdav move failed",
-          error: moveResult.error.message,
-        }),
-      );
-      return err({ reason: "WEBDAV_MOVE_FAILED" });
-    }
-
-    await MediaRepo.updateMediaKeyAndName(
-      context.db,
-      oldPath,
-      newPath,
-      media.fileName,
-      WebDavChannelApi.buildWebDavPublicUrl(davConfig, newPath),
-    );
-    return ok({ success: true });
-  }
-
-  // Message-based channels have no folder concept to move into.
-  if (provider === "telegram" || provider === "discord") {
+): Promise<MediaPathChangeResult> {
+  const provider = data.providerId ?? "r2";
+  if (!["r2", "s3", "huggingface", "webdav"].includes(provider))
     return err({ reason: "UNSUPPORTED_PROVIDER" });
-  }
-
-  // R2: copy + delete
-  if (!provider || provider === "r2") {
-    const media = await MediaRepo.getMediaByKey(context.db, data.key);
-    if (!media) return err({ reason: "MEDIA_NOT_FOUND" });
-
-    const oldKey = data.key;
-    const fileName = oldKey.split("/").pop() ?? oldKey;
-    const targetFolder = normalizeFolderPath(data.targetFolder ?? "");
-    const newKey = targetFolder ? `${targetFolder}/${fileName}` : fileName;
-
-    if (oldKey === newKey) {
-      return ok({ success: true });
-    }
-
-    await Storage.copyObject(context.env, oldKey, newKey);
-    context.executionCtx.waitUntil(
-      Storage.deleteFromR2(context.env, oldKey).catch((e) =>
-        console.error(
-          JSON.stringify({
-            message: "r2 move delete failed",
-            key: oldKey,
-            error: e instanceof Error ? e.message : String(e),
-          }),
-        ),
-      ),
-    );
-
-    const newUrl = `/images/${newKey}`;
-    await MediaRepo.updateMediaKeyAndName(
-      context.db,
-      oldKey,
-      newKey,
-      media.fileName,
-      newUrl,
-    );
-    return ok({ success: true });
-  }
-
-  return err({ reason: "UNSUPPORTED_PROVIDER" });
+  const name = getBasename(data.key);
+  const folder = normalizeFolderPath(data.targetFolder ?? "");
+  return changeMediaPath(
+    context,
+    provider,
+    data.key,
+    folder ? folder + "/" + name : name,
+  );
 }
 
-/**
- * 批量移动文件：仅移动文件 key，文件夹 key（尾斜杠）跳过。
- * 任意一个文件移动失败即中止并上报已移动数量。
- */
+export interface MoveMediaFilesOutcome {
+  moved: number;
+  skipped: number;
+  movedKeys: string[];
+  failedKeys: string[];
+  skippedKeys: string[];
+  error?: string;
+}
+
+/** Process every unique selection; failures never erase earlier committed keys. */
 export async function moveMediaFiles(
   context: DbContext & { executionCtx: ExecutionContext },
   data: { keys: string[]; targetFolder: string; providerId?: string },
-): Promise<{ moved: number; skipped: number; error?: { reason: string } }> {
-  let moved = 0;
-  let skipped = 0;
-
-  for (const key of data.keys) {
-    if (key.endsWith("/")) {
-      skipped += 1;
+): Promise<MoveMediaFilesOutcome> {
+  const movedKeys: string[] = [];
+  const failedKeys: string[] = [];
+  const skippedKeys: string[] = [];
+  let error: string | undefined;
+  const targetFolder = normalizeFolderPath(data.targetFolder);
+  for (const key of new Set(data.keys)) {
+    if (
+      key.endsWith("/") ||
+      normalizeFolderPath(getParentFolder(key)) === targetFolder
+    ) {
+      skippedKeys.push(key);
       continue;
     }
-    const result = await moveMediaFile(context, {
-      key,
-      targetFolder: data.targetFolder,
-      providerId: data.providerId,
-    });
-    if (result.error) {
-      return { moved, skipped, error: { reason: result.error.reason } };
+    try {
+      const result = await moveMediaFile(context, {
+        key,
+        targetFolder,
+        providerId: data.providerId,
+      });
+      if (result.error) {
+        failedKeys.push(key);
+        error ??= result.error.reason;
+      } else {
+        movedKeys.push(key);
+        error ??= result.data.cleanupError;
+      }
+    } catch {
+      failedKeys.push(key);
+      error ??= "MEDIA_MOVE_FAILED";
     }
-    moved += 1;
   }
-
-  return { moved, skipped };
+  return {
+    moved: movedKeys.length,
+    skipped: skippedKeys.length,
+    movedKeys,
+    failedKeys,
+    skippedKeys,
+    ...(error ? { error } : {}),
+  };
 }
 
 async function enrichDirectoryFiles(
@@ -974,196 +931,169 @@ export async function renameFolder(
 ) {
   const folderKey = Storage.normalizeFolderKey(data.key);
   const name = data.name.replace(/^\/+|\/+$/g, "").trim();
-  if (!folderKey || !name || name.includes("/")) {
+  if (!folderKey || !name || name.includes("/"))
     return err({ reason: "MEDIA_INVALID_FOLDER_NAME" });
-  }
-
   const newKey = joinFolderKey(getParentFolder(folderKey), name);
-  if (newKey === folderKey) {
-    return ok({ key: folderKey });
-  }
-
-  // S3 folder rename
-  if (data.providerId === "s3") {
-    const config = await ConfigService.getSystemConfig(context);
-    const s3Config = resolveS3ConfigForMedia(config);
-    if (!s3Config) return err({ reason: "S3_NOT_CONFIGURED" });
-
-    const mediaRecords = await MediaRepo.getMediaByKeyPrefix(
+  if (newKey === folderKey) return ok({ key: folderKey });
+  const provider = data.providerId ?? "r2";
+  if (!["r2", "s3", "huggingface", "webdav"].includes(provider))
+    return err({ reason: "UNSUPPORTED_PROVIDER" });
+  try {
+    const resolved = await resolveMediaPathStorage(context, provider);
+    if (resolved.error) return resolved;
+    const storage = resolved.data;
+    const records = await MediaRepo.getMediaByKeyPrefix(
       context.db,
       folderKey,
-      data.providerId ?? "r2",
+      provider,
     );
-
-    const keysResult = await listAllS3Keys(s3Config, folderKey);
-    if (keysResult.error) return err({ reason: "S3_RENAME_FAILED" });
-
-    const keys = keysResult.data;
-    if ((await getCurrentPostMediaKeys(context, keys, "s3")).length > 0)
-      return err({ reason: "MEDIA_IN_USE" });
-    if (keys.length > 0) {
-      const operations = keys.map((sourceKey) => ({
-        oldKey: sourceKey,
-        newKey: `${newKey}${sourceKey.slice(folderKey.length)}`,
-      }));
-      const moveResult = await moveS3Objects(s3Config, operations);
-      if (moveResult.error) return err({ reason: "S3_RENAME_FAILED" });
-    }
-
-    // Rewrite D1 records with the new full key and a rebuilt public URL.
-    for (const record of mediaRecords) {
-      const recordNewKey = `${newKey}${record.key.slice(folderKey.length)}`;
-      await MediaRepo.updateMediaKeyAndUrl(
-        context.db,
-        record.key,
-        recordNewKey,
-        buildS3PublicUrl(s3Config, recordNewKey),
-      );
-    }
-    return ok({ key: newKey });
-  }
-
-  // HuggingFace folder rename: re-commit every file under the new prefix
-  if (data.providerId === "huggingface") {
-    const config = await ConfigService.getSystemConfig(context);
-    const hfConfig = resolveHuggingFaceConfig(config);
-    if (!hfConfig) return err({ reason: "PROVIDER_NOT_CONFIGURED" });
-
-    const mediaRecords = await MediaRepo.getMediaByKeyPrefix(
-      context.db,
-      folderKey,
-      data.providerId ?? "r2",
-    );
-
-    const pathsResult = await HuggingFaceChannelApi.listAllHuggingFacePaths(
-      hfConfig,
-      normalizeFolderPath(folderKey),
-    );
-    if (pathsResult.error) return err({ reason: "HUGGINGFACE_RENAME_FAILED" });
-    if (
-      (await getCurrentPostMediaKeys(context, pathsResult.data, "huggingface"))
-        .length > 0
-    )
-      return err({ reason: "MEDIA_IN_USE" });
-
-    for (const sourcePath of pathsResult.data) {
-      const targetPath = `${normalizeFolderPath(newKey)}${sourcePath.slice(normalizeFolderPath(folderKey).length)}`;
-      const moveResult = await HuggingFaceChannelApi.moveHuggingFaceFile(
-        hfConfig,
-        sourcePath,
-        targetPath,
-      );
-      if (moveResult.error) {
-        console.error(
-          JSON.stringify({
-            message: "huggingface folder rename failed",
-            path: sourcePath,
-            error: moveResult.error.message,
-          }),
+    let keys: string[];
+    if (provider === "r2")
+      keys = await Storage.listAllKeys(context.env, folderKey);
+    else {
+      const config = await ConfigService.getSystemConfig(context);
+      if (provider === "s3") {
+        const cfg = resolveS3ConfigForMedia(config);
+        if (!cfg) return err({ reason: "S3_NOT_CONFIGURED" });
+        const listed = await listAllS3Keys(cfg, folderKey);
+        if (listed.error) return listed;
+        keys = listed.data;
+      } else if (provider === "huggingface") {
+        const cfg = resolveHuggingFaceConfig(config);
+        if (!cfg) return err({ reason: "PROVIDER_NOT_CONFIGURED" });
+        const listed = await HuggingFaceChannelApi.listAllHuggingFacePaths(
+          cfg,
+          normalizeFolderPath(folderKey),
         );
-        return err({ reason: "HUGGINGFACE_RENAME_FAILED" });
+        if (listed.error) return listed;
+        keys = listed.data;
+      } else {
+        const cfg = resolveWebDAVConfig(config);
+        if (!cfg) return err({ reason: "PROVIDER_NOT_CONFIGURED" });
+        const listed = await WebDavChannelApi.listAllWebDavFilePaths(
+          cfg,
+          normalizeFolderPath(folderKey),
+        );
+        if (listed.error) return listed;
+        keys = listed.data;
       }
     }
-
-    // Rewrite D1 records with the new full key and a rebuilt resolve URL.
-    const cleanFolderKey = normalizeFolderPath(folderKey);
-    const cleanNewKey = normalizeFolderPath(newKey);
-    for (const record of mediaRecords) {
-      if (!record.key.startsWith(cleanFolderKey)) continue;
-      const recordNewKey = `${cleanNewKey}${record.key.slice(cleanFolderKey.length)}`;
-      await MediaRepo.updateMediaKeyAndUrl(
-        context.db,
-        record.key,
-        recordNewKey,
-        HuggingFaceChannelApi.buildHfResolveUrl(
-          hfConfig.repo!.trim(),
-          recordNewKey,
-        ),
-      );
-    }
-    return ok({ key: newKey });
-  }
-
-  // WebDAV folder rename: MOVE the collection on the server
-  if (data.providerId === "webdav") {
-    const config = await ConfigService.getSystemConfig(context);
-    const davConfig = resolveWebDAVConfig(config);
-    if (!davConfig) return err({ reason: "PROVIDER_NOT_CONFIGURED" });
-
-    const mediaRecords = await MediaRepo.getMediaByKeyPrefix(
-      context.db,
-      folderKey,
-      data.providerId ?? "r2",
-    );
-
-    const pathsResult = await WebDavChannelApi.listAllWebDavFilePaths(
-      davConfig,
-      normalizeFolderPath(folderKey),
-    );
-    if (pathsResult.error) return err({ reason: "WEBDAV_RENAME_FAILED" });
-    if (
-      (
-        await getCurrentPostMediaKeys(
-          context,
-          [
-            ...new Set([
-              ...pathsResult.data,
-              ...mediaRecords.map((record) => record.key),
-            ]),
-          ],
-          "webdav",
-        )
-      ).length > 0
-    )
+    keys = [...new Set([...keys, ...records.map((record) => record.key)])];
+    if (keys.some((key) => !key.startsWith(folderKey)))
+      return err({ reason: "MEDIA_INVALID_FOLDER_NAME" });
+    if ((await getCurrentPostMediaKeys(context, keys, provider)).length)
       return err({ reason: "MEDIA_IN_USE" });
-
-    const moveResult = await WebDavChannelApi.moveWebDavObject(
-      davConfig,
-      normalizeFolderPath(folderKey),
-      normalizeFolderPath(newKey),
-    );
-    if (moveResult.error) {
-      console.error(
-        JSON.stringify({
-          message: "webdav folder rename failed",
-          error: moveResult.error.message,
-        }),
-      );
-      return err({ reason: "WEBDAV_RENAME_FAILED" });
+    const targetFor = (key: string) => newKey + key.slice(folderKey.length);
+    for (const key of keys) {
+      if (await MediaRepo.getMediaByKey(context.db, targetFor(key)))
+        return err({ reason: "MEDIA_TARGET_EXISTS" });
     }
-
-    for (const record of mediaRecords) {
-      if (!record.key.startsWith(folderKey)) continue;
-      const recordNewKey = `${newKey}${record.key.slice(folderKey.length)}`;
-      await MediaRepo.updateMediaKeyAndUrl(
+    if (provider === "webdav" && keys.length === 0) {
+      const cfg = resolveWebDAVConfig(
+        await ConfigService.getSystemConfig(context),
+      );
+      if (!cfg) return err({ reason: "PROVIDER_NOT_CONFIGURED" });
+      const created = await WebDavChannelApi.ensureWebDavFolder(
+        cfg,
+        normalizeFolderPath(newKey),
+      );
+      if (created.error) return created;
+    }
+    const copies: Array<{ key: string; version?: string }> = [];
+    // Copy every object before committing any metadata or deleting any source.
+    for (const key of keys) {
+      const copied = await storage.copy(
+        key,
+        targetFor(key),
+        provider === "huggingface" ? copies.at(-1)?.version : undefined,
+      );
+      if (copied.error) return copied;
+      copies.push({ key, version: copied.data.version });
+    }
+    if ((await getCurrentPostMediaKeys(context, keys, provider)).length)
+      return err({ reason: "MEDIA_IN_USE" });
+    const tracked = new Set(records.map((record) => record.key));
+    for (const key of keys.filter((key) => !tracked.has(key))) {
+      if (
+        (await MediaRepo.getMediaByKey(context.db, key)) ||
+        (await MediaRepo.getMediaByKey(context.db, targetFor(key)))
+      )
+        return err({ reason: "MEDIA_CHANGED" });
+    }
+    if (
+      !(await MediaRepo.updateMediaPathsIfUnchanged(
         context.db,
-        record.key,
-        recordNewKey,
-        WebDavChannelApi.buildWebDavPublicUrl(davConfig, recordNewKey),
-      );
+        records.map((source) => ({
+          source,
+          target: {
+            key: targetFor(source.key),
+            url: storage.url(targetFor(source.key)),
+          },
+        })),
+      ))
+    )
+      return err({ reason: "MEDIA_CHANGED" });
+    let cleanupError: string | undefined;
+    try {
+      if (provider === "huggingface" && copies.length) {
+        // Chained copies contain the same source snapshot. Never rebase cleanup
+        // or recursively remove a prefix containing unknown concurrent files.
+        const config = resolveHuggingFaceConfig(
+          await ConfigService.getSystemConfig(context),
+        );
+        const version = copies.at(-1)?.version;
+        if (
+          !config ||
+          !version ||
+          copies.length > 50 ||
+          (await MediaRepo.getMediaByKeys(context.db, keys)).length ||
+          (await getCurrentPostMediaKeys(context, keys, provider, records))
+            .length ||
+          (
+            await HuggingFaceChannelApi.deleteHuggingFaceFiles(
+              config,
+              keys,
+              version,
+            )
+          ).error
+        )
+          cleanupError = "MEDIA_SOURCE_DELETE_FAILED";
+      } else {
+        for (const copy of copies) {
+          try {
+            if (
+              (
+                await getCurrentPostMediaKeys(
+                  context,
+                  [copy.key],
+                  provider,
+                  records,
+                )
+              ).length ||
+              (await MediaRepo.getMediaByKey(context.db, copy.key)) ||
+              !(await storage.remove(copy.key, copy.version))
+            )
+              cleanupError = "MEDIA_SOURCE_DELETE_FAILED";
+          } catch {
+            cleanupError = "MEDIA_SOURCE_DELETE_FAILED";
+          }
+        }
+      }
+    } catch {
+      cleanupError = "MEDIA_SOURCE_DELETE_FAILED";
     }
-    return ok({ key: newKey });
+    // Do not recursively DELETE a WebDAV collection: a concurrently uploaded
+    // child was never part of this operation. Its empty containers may remain.
+    return ok({ key: newKey, ...(cleanupError ? { cleanupError } : {}) });
+  } catch (error) {
+    console.error(
+      "Media folder change failed; source retained",
+      folderKey,
+      newKey,
+      error,
+    );
+    return err({ reason: "MEDIA_MOVE_FAILED" });
   }
-
-  // Unknown external providers must never fall through to R2 operations.
-  if (data.providerId && data.providerId !== "r2") {
-    return err({ reason: "UNSUPPORTED_PROVIDER" });
-  }
-
-  // R2 folder rename (default)
-  const keys = await Storage.listAllKeys(context.env, folderKey);
-  if ((await getCurrentPostMediaKeys(context, keys, "r2")).length > 0)
-    return err({ reason: "MEDIA_IN_USE" });
-  for (const sourceKey of keys) {
-    const targetKey = `${newKey}${sourceKey.slice(folderKey.length)}`;
-    await Storage.copyObject(context.env, sourceKey, targetKey);
-  }
-  if (keys.length > 0) {
-    context.executionCtx.waitUntil(Storage.deleteKeys(context.env, keys));
-  }
-
-  await MediaRepo.updateMediaKeyPrefix(context.db, folderKey, newKey, "r2");
-  return ok({ key: newKey });
 }
 
 export async function deleteFolders(

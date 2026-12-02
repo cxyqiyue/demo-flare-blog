@@ -71,11 +71,12 @@ describe("MediaService external channels", () => {
       HuggingFaceChannelApi,
       "listAllHuggingFacePaths",
     ).mockResolvedValue(ok([]));
-    vi.spyOn(HuggingFaceChannelApi, "deleteHuggingFaceFiles").mockResolvedValue(
-      ok({ deleted: 0 }),
-    );
-    vi.spyOn(HuggingFaceChannelApi, "moveHuggingFaceFile").mockResolvedValue(
-      ok({ success: true }),
+    vi.spyOn(
+      HuggingFaceChannelApi,
+      "deleteHuggingFaceFiles",
+    ).mockImplementation(async (_cfg, keys) => ok({ deleted: keys.length }));
+    vi.spyOn(HuggingFaceChannelApi, "copyHuggingFaceFile").mockResolvedValue(
+      ok({ success: true, commitOid: "a".repeat(40) }),
     );
     vi.spyOn(
       HuggingFaceChannelApi,
@@ -90,11 +91,11 @@ describe("MediaService external channels", () => {
     vi.spyOn(WebDavChannelApi, "listAllWebDavFilePaths").mockResolvedValue(
       ok([]),
     );
-    vi.spyOn(WebDavChannelApi, "deleteWebDavPaths").mockResolvedValue(
-      ok({ deleted: 0, failed: [] }),
+    vi.spyOn(WebDavChannelApi, "deleteWebDavPaths").mockImplementation(
+      async (_cfg, keys) => ok({ deleted: keys.length, failed: [] }),
     );
-    vi.spyOn(WebDavChannelApi, "moveWebDavObject").mockResolvedValue(
-      ok({ success: true }),
+    vi.spyOn(WebDavChannelApi, "copyWebDavObject").mockResolvedValue(
+      ok({ success: true, sourceEtag: '"source-etag"' }),
     );
     vi.spyOn(WebDavChannelApi, "ensureWebDavFolder").mockResolvedValue(
       ok({ success: true }),
@@ -444,7 +445,7 @@ describe("MediaService external channels", () => {
         }),
       );
 
-      expect(HuggingFaceChannelApi.moveHuggingFaceFile).toHaveBeenCalledWith(
+      expect(HuggingFaceChannelApi.copyHuggingFaceFile).toHaveBeenCalledWith(
         expect.objectContaining({ repo: "user/test-dataset" }),
         "images/old.png",
         "images/new.png",
@@ -480,7 +481,7 @@ describe("MediaService external channels", () => {
         }),
       );
 
-      expect(HuggingFaceChannelApi.moveHuggingFaceFile).toHaveBeenCalledWith(
+      expect(HuggingFaceChannelApi.copyHuggingFaceFile).toHaveBeenCalledWith(
         expect.anything(),
         "images/moveme.png",
         "archive/moveme.png",
@@ -617,7 +618,7 @@ describe("MediaService external channels", () => {
       expect(result.folders.map((f) => f.key)).toEqual(["photos/sub/"]);
     });
 
-    it("should rename via MOVE and rewrite the D1 record", async () => {
+    it("should copy then commit D1 then conditionally delete the source", async () => {
       await MediaRepo.insertMedia(adminContext.db, {
         provider: "webdav",
         key: "photos/old.jpg",
@@ -635,7 +636,7 @@ describe("MediaService external channels", () => {
         }),
       );
 
-      expect(WebDavChannelApi.moveWebDavObject).toHaveBeenCalledWith(
+      expect(WebDavChannelApi.copyWebDavObject).toHaveBeenCalledWith(
         expect.objectContaining({ baseUrl: "https://dav.example.com" }),
         "photos/old.jpg",
         "photos/new.jpg",
@@ -649,7 +650,7 @@ describe("MediaService external channels", () => {
       expect(updated?.url).toBe("https://cdn-dav.example.com/photos/new.jpg");
     });
 
-    it("should rename a folder via MOVE and rewrite all D1 keys + urls", async () => {
+    it("should copy folder files before rewriting all D1 keys + urls", async () => {
       await MediaRepo.insertMedia(adminContext.db, {
         provider: "webdav",
         key: "gallery/nested/pic.png",
@@ -668,10 +669,10 @@ describe("MediaService external channels", () => {
       );
       expect(result.key).toBe("gallery/renamed/");
 
-      expect(WebDavChannelApi.moveWebDavObject).toHaveBeenCalledWith(
+      expect(WebDavChannelApi.copyWebDavObject).toHaveBeenCalledWith(
         expect.anything(),
-        "gallery/nested",
-        "gallery/renamed",
+        "gallery/nested/pic.png",
+        "gallery/renamed/pic.png",
       );
 
       const updated = await MediaRepo.getMediaByKey(

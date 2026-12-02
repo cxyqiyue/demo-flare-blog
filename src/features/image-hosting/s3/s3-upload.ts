@@ -84,8 +84,9 @@ export interface S3UploadInput {
   contentType: string;
 }
 
-function createS3Client(cfg: S3Config): S3Client {
+function createS3Client(cfg: S3Config, maxAttempts?: number): S3Client {
   return new S3Client({
+    ...(maxAttempts ? { maxAttempts } : {}),
     region: cfg.region?.trim() || "auto",
     endpoint: cfg.endpoint,
     credentials: {
@@ -291,16 +292,18 @@ export async function listS3Objects(
 export async function deleteS3Object(
   cfg: S3Config,
   key: string,
+  ifMatch?: string,
 ): Promise<
   Result<{ success: boolean }, { reason: "S3_DELETE_FAILED"; message: string }>
 > {
   try {
-    const client = createS3Client(cfg);
+    const client = createS3Client(cfg, ifMatch ? 1 : undefined);
 
     await client.send(
       new DeleteObjectCommand({
         Bucket: cfg.bucket,
         Key: key,
+        ...(ifMatch ? { IfMatch: ifMatch } : {}),
       }),
     );
 
@@ -328,6 +331,56 @@ export async function deleteS3Objects(
     deleted++;
   }
   return ok({ deleted });
+}
+
+/** Copy without replacing a destination, leaving source deletion to the caller. */
+export async function copyS3Object(
+  cfg: S3Config,
+  oldKey: string,
+  newKey: string,
+): Promise<
+  Result<
+    { success: boolean; sourceEtag?: string },
+    { reason: string; message: string }
+  >
+> {
+  try {
+    // Do not replay a streamed conditional mutation after an ambiguous response.
+    const client = createS3Client(cfg, 1);
+    const source = await client.send(
+      new GetObjectCommand({ Bucket: cfg.bucket, Key: oldKey }),
+    );
+    if (!source.Body || source.ContentLength == null) {
+      return err({
+        reason: "S3_COPY_FAILED",
+        message: "Source body or length unavailable",
+      });
+    }
+    // A conditional PUT is supported by the installed SDK. Stream the source;
+    // never buffer a potentially large media-library object just to move it.
+    await client.send(
+      new PutObjectCommand({
+        Bucket: cfg.bucket,
+        Key: newKey,
+        Body: source.Body.transformToWebStream(),
+        ContentLength: source.ContentLength,
+        ContentType: source.ContentType,
+        CacheControl: source.CacheControl,
+        ContentDisposition: source.ContentDisposition,
+        ContentEncoding: source.ContentEncoding,
+        ContentLanguage: source.ContentLanguage,
+        Expires: source.Expires,
+        Metadata: source.Metadata,
+        IfNoneMatch: "*",
+      }),
+    );
+    return ok({ success: true, sourceEtag: source.ETag });
+  } catch (error) {
+    return err({
+      reason: "S3_COPY_FAILED",
+      message: error instanceof Error ? error.message : String(error),
+    });
+  }
 }
 
 // ── Rename Object (Copy + Delete) ────────────────────────────

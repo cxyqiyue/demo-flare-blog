@@ -49,6 +49,61 @@ export async function updateMediaKeyAndName(
     .where(eq(MediaTable.key, oldKey));
 }
 
+/** A competing move/rename must not commit against an obsolete source row. */
+export async function updateMediaPathIfUnchanged(
+  db: DB,
+  source: Media,
+  target: { key: string; fileName: string; url: string },
+): Promise<boolean> {
+  const rows = await db
+    .update(MediaTable)
+    .set(target)
+    .where(
+      and(
+        eq(MediaTable.id, source.id),
+        eq(MediaTable.key, source.key),
+        eq(MediaTable.provider, source.provider),
+        eq(MediaTable.url, source.url),
+        eq(MediaTable.fileName, source.fileName),
+      ),
+    )
+    .returning({ id: MediaTable.id });
+  return rows.length === 1;
+}
+
+/** One SQLite statement commits a folder's tracked rows, or none after drift. */
+export async function updateMediaPathsIfUnchanged(
+  db: DB,
+  changes: Array<{ source: Media; target: { key: string; url: string } }>,
+): Promise<boolean> {
+  if (!changes.length) return true;
+  if (new Set(changes.map(({ source }) => source.id)).size !== changes.length)
+    return false;
+  // One JSON parameter avoids D1's bind limit. Materialize the source guard
+  // before UPDATE so later rows cannot observe earlier rows' rewritten keys.
+  const rows = await db.all<{ id: number }>(sql`
+    WITH changes AS MATERIALIZED (SELECT value FROM json_each(${JSON.stringify(changes)})),
+    valid AS MATERIALIZED (
+      SELECT NOT EXISTS (
+        SELECT 1 FROM changes AS change
+        LEFT JOIN ${MediaTable} AS current ON current.id = json_extract(change.value, '$.source.id')
+        WHERE current.id IS NULL
+          OR current.key IS NOT json_extract(change.value, '$.source.key')
+          OR current.provider IS NOT json_extract(change.value, '$.source.provider')
+          OR current.url IS NOT json_extract(change.value, '$.source.url')
+          OR current.file_name IS NOT json_extract(change.value, '$.source.fileName')
+      ) AS unchanged
+    )
+    UPDATE ${MediaTable}
+    SET key = (SELECT json_extract(value, '$.target.key') FROM changes WHERE json_extract(value, '$.source.id') = media.id),
+        url = (SELECT json_extract(value, '$.target.url') FROM changes WHERE json_extract(value, '$.source.id') = media.id)
+    WHERE id IN (SELECT json_extract(value, '$.source.id') FROM changes)
+      AND (SELECT unchanged FROM valid)
+    RETURNING id
+  `);
+  return rows.length === changes.length;
+}
+
 export async function updateMediaKeyAndUrl(
   db: DB,
   oldKey: string,

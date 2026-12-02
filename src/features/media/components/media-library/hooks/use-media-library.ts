@@ -39,13 +39,21 @@ import { findProvider } from "./use-media-providers";
 
 const isFolderKey = (key: string) => key.endsWith("/");
 
+function showMediaCleanupWarning() {
+  toast.warning(m.media_toast_cleanup_warning(), {
+    description: m.media_toast_cleanup_warning_desc(),
+  });
+}
+
 type MediaDeleteOutcomeMetadata = {
   deletedFileKeys: string[];
   deletedFolderKeys: string[];
   skippedFiles: number;
 };
 
-function readMediaDeleteOutcomeMetadata(value: unknown): MediaDeleteOutcomeMetadata {
+function readMediaDeleteOutcomeMetadata(
+  value: unknown,
+): MediaDeleteOutcomeMetadata {
   if (!value || typeof value !== "object") {
     return { deletedFileKeys: [], deletedFolderKeys: [], skippedFiles: 0 };
   }
@@ -57,7 +65,8 @@ function readMediaDeleteOutcomeMetadata(value: unknown): MediaDeleteOutcomeMetad
   return {
     deletedFileKeys: readKeys("deletedFileKeys"),
     deletedFolderKeys: readKeys("deletedFolderKeys"),
-    skippedFiles: typeof record.skippedFiles === "number" ? record.skippedFiles : 0,
+    skippedFiles:
+      typeof record.skippedFiles === "number" ? record.skippedFiles : 0,
   };
 }
 
@@ -344,15 +353,21 @@ export function useMediaLibrary(providers: MediaProvider[]) {
 
   const renameFolder = useMutation({
     mutationFn: (payload: { key: string; name: string }) =>
-      renameMediaFolderFn({ data: { ...payload, providerId: currentProviderId } }),
-    onSuccess: (result, variables) => {
+      renameMediaFolderFn({
+        data: { ...payload, providerId: currentProviderId },
+      }),
+    onSuccess: async (result, variables) => {
       if (result.error) {
         toast.error(m.media_toast_folder_rename_fail(), {
           description: m.media_toast_folder_rename_fail_desc(),
         });
         return;
       }
-      queryClient.invalidateQueries({ queryKey: MEDIA_KEYS.all });
+      await queryClient.invalidateQueries({ queryKey: MEDIA_KEYS.all });
+      if ("cleanupError" in result.data && result.data.cleanupError) {
+        showMediaCleanupWarning();
+        return;
+      }
       toast.success(m.media_toast_folder_rename_success(), {
         description: m.media_toast_folder_rename_success_desc({
           name: variables.name,
@@ -372,22 +387,37 @@ export function useMediaLibrary(providers: MediaProvider[]) {
       let skippedFiles = 0;
       let error: { reason: string } | null = null;
       if (isExternal) {
-        if (!currentProvider?.canDelete) return { providerId, deletedFiles, deletedFolderKeys, deletedFolders: 0, skippedFiles: keys.length, error: { reason: "UNSUPPORTED_PROVIDER" } };
+        if (!currentProvider?.canDelete)
+          return {
+            providerId,
+            deletedFiles,
+            deletedFolderKeys,
+            deletedFolders: 0,
+            skippedFiles: keys.length,
+            error: { reason: "UNSUPPORTED_PROVIDER" },
+          };
         if (fileKeys.length > 0) {
-          const result = await deleteExternalFilesFn({ data: { providerId, keys: fileKeys } });
+          const result = await deleteExternalFilesFn({
+            data: { providerId, keys: fileKeys },
+          });
           deletedFiles.push(...result.deletedKeys);
           skippedFiles += result.skipped;
-          if (result.failedKeys.length > 0) error = { reason: "MEDIA_DELETE_FAILED" };
+          if (result.failedKeys.length > 0)
+            error = { reason: "MEDIA_DELETE_FAILED" };
         }
       } else {
         for (const key of fileKeys) {
           const result = await deleteImageFn({ data: { key } });
-          if (result.error) { skippedFiles++; error = result.error; }
-          else deletedFiles.push(key);
+          if (result.error) {
+            skippedFiles++;
+            error = result.error;
+          } else deletedFiles.push(key);
         }
       }
       if (folderKeys.length > 0) {
-        const result = await deleteMediaFoldersFn({ data: { keys: folderKeys, providerId } });
+        const result = await deleteMediaFoldersFn({
+          data: { keys: folderKeys, providerId },
+        });
         if (result.error) {
           const metadata = readMediaDeleteOutcomeMetadata(result.error);
           deletedFiles.push(...metadata.deletedFileKeys);
@@ -466,8 +496,16 @@ export function useMediaLibrary(providers: MediaProvider[]) {
       }
       return updateMediaNameFn(payload);
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: MEDIA_KEYS.all });
+    onSuccess: async (result) => {
+      if (result.error) {
+        toast.error(m.request_error_unknown_title());
+        return;
+      }
+      await queryClient.invalidateQueries({ queryKey: MEDIA_KEYS.all });
+      if (result.data.cleanupError) {
+        showMediaCleanupWarning();
+        return;
+      }
       toast.success(m.media_toast_metadata_updated(), {
         description: m.media_toast_metadata_updated_desc(),
       });
@@ -483,14 +521,18 @@ export function useMediaLibrary(providers: MediaProvider[]) {
           providerId: isExternal ? currentProviderId : undefined,
         },
       }),
-    onSuccess: (result) => {
+    onSuccess: async (result) => {
       if (result.error) {
         toast.error(m.media_toast_move_fail(), {
           description: m.media_toast_move_fail_desc(),
         });
         return;
       }
-      queryClient.invalidateQueries({ queryKey: MEDIA_KEYS.all });
+      await queryClient.invalidateQueries({ queryKey: MEDIA_KEYS.all });
+      if (result.data.cleanupError) {
+        showMediaCleanupWarning();
+        return;
+      }
       toast.success(m.media_toast_move_success(), {
         description: m.media_toast_move_success_desc(),
       });
@@ -499,22 +541,36 @@ export function useMediaLibrary(providers: MediaProvider[]) {
 
   // Batch move files (folders skipped on the server)
   const moveFiles = useMutation({
-    mutationFn: (payload: { keys: string[]; targetFolder: string }) =>
-      moveMediaFilesFn({
+    mutationFn: async (payload: { keys: string[]; targetFolder: string }) => {
+      const providerId = currentProviderId;
+      const result = await moveMediaFilesFn({
         data: {
           ...payload,
-          providerId: isExternal ? currentProviderId : undefined,
+          providerId: isExternal ? providerId : undefined,
         },
-      }),
+      });
+      return { ...result, providerId };
+    },
     onSuccess: (result) => {
-      if (result.error) {
+      if (result.movedKeys.length > 0) {
+        queryClient.invalidateQueries({ queryKey: MEDIA_KEYS.all });
+        if (result.providerId === currentProviderId) {
+          setSelectedKeys((selected) => {
+            const remaining = new Set(selected);
+            for (const key of result.movedKeys) remaining.delete(key);
+            return remaining;
+          });
+        }
+      }
+      const cleanupWarning = result.error === "MEDIA_SOURCE_DELETE_FAILED";
+      if (cleanupWarning && result.movedKeys.length > 0)
+        showMediaCleanupWarning();
+      if (result.failedKeys.length > 0 || (result.error && !cleanupWarning)) {
         toast.error(m.media_toast_move_fail(), {
           description: m.media_toast_move_fail_desc(),
         });
         return;
       }
-      queryClient.invalidateQueries({ queryKey: MEDIA_KEYS.all });
-      setSelectedKeys(new Set());
       if (result.skipped > 0) {
         toast.warning(m.media_toast_move_partial(), {
           description: m.media_toast_move_partial_desc({
@@ -522,9 +578,11 @@ export function useMediaLibrary(providers: MediaProvider[]) {
           }),
         });
       }
-      toast.success(m.media_toast_move_success(), {
-        description: m.media_toast_move_success_desc(),
-      });
+      if (result.movedKeys.length > 0 && !cleanupWarning) {
+        toast.success(m.media_toast_move_success(), {
+          description: m.media_toast_move_success_desc(),
+        });
+      }
     },
   });
 

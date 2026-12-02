@@ -118,13 +118,28 @@ export async function getCurrentPostMediaKeys(
   context: DbContext,
   keys: readonly string[],
   provider = "r2",
+  previousReferences: readonly ManagedMediaReference[] = [],
 ): Promise<string[]> {
   if (keys.length === 0) return [];
-  const [posts, references, linkedKeys] = await Promise.all([
+  const [posts, storedReferences, linkedKeys] = await Promise.all([
     getCurrentMediaAccessPosts(context.db),
     getManagedMediaReferences(context.db),
-    getLinkedMediaKeys(context.db, [...keys]),
+    (async () => {
+      const linked: string[] = [];
+      for (let offset = 0; offset < keys.length; offset += 80) {
+        linked.push(
+          ...(await getLinkedMediaKeys(
+            context.db,
+            keys.slice(offset, offset + 80),
+          )),
+        );
+      }
+      return linked;
+    })(),
   ]);
+  // Path changes still need the old external URL alias during source cleanup,
+  // after the persisted Media row already points at its destination.
+  const references = [...storedReferences, ...previousReferences];
   const used = new Set<string>();
   for (const record of references) {
     if (!linkedKeys.includes(record.key)) continue;

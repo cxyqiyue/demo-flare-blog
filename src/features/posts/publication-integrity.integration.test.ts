@@ -654,19 +654,60 @@ describe("publication generations and provider integrity", () => {
     vi.spyOn(WebDav, "listAllWebDavFilePaths").mockResolvedValue(
       ok([external.key]),
     );
+    const sourceEtag = '"folder-source-etag"';
+    const copy = vi
+      .spyOn(WebDav, "copyWebDavObject")
+      .mockImplementation(async () => {
+        expect(await MediaRepo.getMediaByKey(ctx.db, external.key)).toEqual(
+          external,
+        );
+        expect(
+          await MediaRepo.getMediaByKey(ctx.db, "renamed/external.png"),
+        ).toBeUndefined();
+        return ok({ success: true, sourceEtag });
+      });
+    const remove = vi
+      .spyOn(WebDav, "deleteWebDavPaths")
+      .mockImplementation(async () => {
+        expect(
+          await MediaRepo.getMediaByKey(ctx.db, external.key),
+        ).toBeUndefined();
+        expect(
+          await MediaRepo.getMediaByKey(ctx.db, "renamed/external.png"),
+        ).toMatchObject({
+          id: external.id,
+          provider: "webdav",
+          url: "https://dav.example/renamed/external.png",
+        });
+        return ok({ deleted: 1, failed: [] });
+      });
     const move = vi
       .spyOn(WebDav, "moveWebDavObject")
       .mockResolvedValue(ok({ success: true }));
+    const result = unwrap(
+      await MediaService.renameFolder(ctx, {
+        providerId: "webdav",
+        key: "folder/",
+        name: "renamed",
+      }),
+    );
+    expect(result.key).toBe("renamed/");
     expect(
-      unwrap(
-        await MediaService.renameFolder(ctx, {
-          providerId: "webdav",
-          key: "folder/",
-          name: "renamed",
-        }),
-      ).key,
-    ).toBe("renamed/");
+      "cleanupError" in result ? result.cleanupError : undefined,
+    ).toBeUndefined();
+    expect(copy).toHaveBeenCalledExactlyOnceWith(
+      expect.any(Object),
+      external.key,
+      "renamed/external.png",
+    );
+    expect(remove).toHaveBeenCalledExactlyOnceWith(
+      expect.any(Object),
+      [external.key],
+      sourceEtag,
+    );
+    expect(move).not.toHaveBeenCalled();
     expect(await MediaRepo.getMediaByKey(ctx.db, native.key)).toBeDefined();
+    expect(await MediaRepo.getMediaByKey(ctx.db, native.key)).toEqual(native);
     const renamed = (await MediaRepo.getMediaByKey(
       ctx.db,
       "renamed/external.png",
@@ -676,6 +717,8 @@ describe("publication generations and provider integrity", () => {
     vi.mocked(WebDav.listAllWebDavFilePaths).mockResolvedValue(
       ok([renamed.key]),
     );
+    copy.mockClear();
+    remove.mockClear();
     move.mockClear();
     expect(
       (
@@ -686,6 +729,8 @@ describe("publication generations and provider integrity", () => {
         })
       ).error?.reason,
     ).toBe("MEDIA_IN_USE");
+    expect(copy).not.toHaveBeenCalled();
+    expect(remove).not.toHaveBeenCalled();
     expect(move).not.toHaveBeenCalled();
   });
 
