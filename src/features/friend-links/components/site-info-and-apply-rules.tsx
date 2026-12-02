@@ -25,7 +25,7 @@ function getThemeStyles(): ThemeStyles {
           "py-3 text-left font-bold text-base tracking-tight fuwari-text-90",
         siteInfoCell: "text-sm font-medium fuwari-text-75 break-all",
         ruleIndex:
-          "w-4 shrink-0 text-right font-bold text-xs fuwari-text-30 leading-6",
+          "min-w-6 shrink-0 whitespace-nowrap text-right font-bold text-xs fuwari-text-30 leading-6",
         valueLink:
           "text-sm font-medium fuwari-text-50 hover:text-(--fuwari-primary) transition-colors break-all no-underline",
         valueText: "text-sm font-medium fuwari-text-75 break-all",
@@ -41,7 +41,7 @@ function getThemeStyles(): ThemeStyles {
           "py-3 text-left font-serif font-medium tracking-tight text-foreground text-base",
         siteInfoCell: "text-sm text-foreground break-all",
         ruleIndex:
-          "w-4 shrink-0 text-right font-mono text-xs text-muted-foreground/50 leading-6",
+          "min-w-6 shrink-0 whitespace-nowrap text-right font-mono text-xs text-muted-foreground/50 leading-6",
         valueLink:
           "text-sm text-muted-foreground hover:text-foreground transition-colors break-all no-underline",
         valueText: "text-sm text-foreground break-all",

@@ -3,6 +3,7 @@ import { X } from "lucide-react";
 import type React from "react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useDialogLifecycle } from "@/hooks/use-dialog-lifecycle";
 import { cn } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
 
@@ -23,38 +24,34 @@ function Lightbox({
   alt,
   isOpen,
   onClose,
+  triggerRef,
 }: {
   src: string;
   alt: string;
   isOpen: boolean;
   onClose: () => void;
+  triggerRef: React.RefObject<HTMLElement | null>;
 }) {
-  useEffect(() => {
-    if (isOpen) {
-      document.body.style.overflow = "hidden";
-    } else {
-      document.body.style.overflow = "";
-    }
-    return () => {
-      document.body.style.overflow = "";
-    };
-  }, [isOpen]);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  useDialogLifecycle(
+    isOpen && Boolean(src),
+    panelRef,
+    onClose,
+    closeButtonRef,
+    triggerRef,
+  );
 
-  useEffect(() => {
-    const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", handleEsc);
-    return () => window.removeEventListener("keydown", handleEsc);
-  }, [onClose]);
+  if (!isOpen || !src) return null;
 
   return createPortal(
     <div
-      className={`fixed inset-0 z-200 flex items-center justify-center transition-all duration-500 ease-[cubic-bezier(0.23,1,0.32,1)] ${
-        isOpen
-          ? "opacity-100 pointer-events-auto"
-          : "opacity-0 pointer-events-none"
-      }`}
+      ref={panelRef}
+      role="dialog"
+      aria-modal="true"
+      aria-label={alt || m.common_image_preview()}
+      tabIndex={-1}
+      className="fixed inset-0 z-200 flex items-center justify-center transition-all duration-500 ease-[cubic-bezier(0.23,1,0.32,1)] opacity-100"
     >
       {/* Backdrop */}
       <div
@@ -79,6 +76,7 @@ function Lightbox({
 
         <div className="flex items-center">
           <button
+            ref={closeButtonRef}
             type="button"
             onClick={onClose}
             aria-label={m.common_close()}
@@ -122,6 +120,7 @@ export default function ZoomableImage({
   const [isOpen, setIsOpen] = useState(false);
   const [isLoaded, setIsLoaded] = useState(false);
   const imgRef = useRef<HTMLImageElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   // 处理 SSR hydration 时图片已加载的情况
   useEffect(() => {
@@ -136,9 +135,18 @@ export default function ZoomableImage({
 
   return (
     <>
-      <div
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-label={
+          alt
+            ? m.common_view_full_image() + ": " + alt
+            : m.common_view_full_image()
+        }
+        aria-haspopup="dialog"
+        aria-expanded={isOpen}
         className={cn(
-          "relative group cursor-zoom-in block overflow-hidden bg-muted/20",
+          "relative group cursor-zoom-in block overflow-hidden border-0 bg-muted/20 p-0 text-left",
           isPortrait
             ? "flex items-center justify-center w-full max-h-[70vh]"
             : "w-full max-h-[80vh]",
@@ -177,7 +185,7 @@ export default function ZoomableImage({
             </div>
           </div>
         )}
-      </div>
+      </button>
 
       {/* Lightbox Portal - Client Only */}
       <ClientOnly>
@@ -186,6 +194,7 @@ export default function ZoomableImage({
           alt={alt}
           isOpen={isOpen}
           onClose={() => setIsOpen(false)}
+          triggerRef={triggerRef}
         />
       </ClientOnly>
     </>

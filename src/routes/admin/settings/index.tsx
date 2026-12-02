@@ -89,7 +89,14 @@ export const Route = createFileRoute("/admin/settings/")({
 });
 
 function RouteComponent() {
-  const { settings, saveSettingsSection, isLoading } = useSystemSetting();
+  const {
+    settings,
+    saveSettingsSection,
+    isLoading,
+    isFetching,
+    hasLoadedSettings,
+    refetch,
+  } = useSystemSetting();
   const { testEmailConnection } = useEmailConnection();
   const { testAiConnection } = useAiConnection();
   const { testImageHostingConnection } = useImageHostingConnection();
@@ -196,7 +203,7 @@ function RouteComponent() {
     reset: resetBlocker,
     status: blockerStatus,
   } = useBlocker({
-    shouldBlockFn: () => isDirty,
+    shouldBlockFn: () => hasLoadedSettings && isDirty,
     withResolver: true,
   });
 
@@ -245,6 +252,7 @@ function RouteComponent() {
 
   const onSubmit = async (data: SystemConfig) =>
     withSaveProtection(async () => {
+      if (!hasLoadedSettings) return;
       const section = TAB_SECTION[activeTab];
       if (!section) return;
 
@@ -293,6 +301,7 @@ function RouteComponent() {
 
   const handleSaveAndLeave = async () => {
     saveSucceededRef.current = false;
+    if (!hasLoadedSettings) return;
     await withSaveProtection(async () => {
       await handleSubmit(async (data) => {
         try {
@@ -328,6 +337,23 @@ function RouteComponent() {
     });
     if (saveSucceededRef.current) proceed?.();
   };
+
+  if (!hasLoadedSettings && !isLoading) {
+    return (
+      <div role="alert" className="space-y-4 pb-20">
+        <h1 className="text-xl font-semibold">{m.settings_header_title()}</h1>
+        <p>{m.error_title()}</p>
+        <p className="text-sm text-muted-foreground">{m.error_desc()}</p>
+        <Button
+          type="button"
+          disabled={isFetching}
+          onClick={() => void refetch()}
+        >
+          {isFetching ? m.error_retrying() : m.error_retry()}
+        </Button>
+      </div>
+    );
+  }
 
   if (isFuwari || isFlare) {
     if (isLoading) {

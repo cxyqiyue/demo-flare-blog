@@ -42,7 +42,13 @@ export function useDeleteAnnouncement(onSuccess?: () => void) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: deleteAnnouncementFn,
-    onSuccess: () => {
+    onSuccess: (result) => {
+      if (result.error) {
+        toast.error(m.announcements_delete_error());
+        if (result.error.reason === "ANNOUNCEMENT_NOT_FOUND")
+          invalidateAnnouncements(queryClient);
+        return;
+      }
       invalidateAnnouncements(queryClient);
       toast.success(m.announcements_delete_success());
       onSuccess?.();

@@ -17,6 +17,7 @@ import {
 } from "@/lib/auth/auth-errors";
 import type { Messages } from "@/lib/i18n";
 import { m } from "@/paraglide/messages";
+import { useAuthFormRequest } from "./use-auth-form-request";
 
 const OTP_CODE_PATTERN = /^\d{6}$/;
 
@@ -62,6 +63,9 @@ export function useRegisterForm(options: UseRegisterFormOptions) {
     resolver: standardSchemaResolver(registerSchema),
   });
 
+  const otpRequest = useAuthFormRequest();
+  const formSession = otpRequest.captureSession();
+
   // 重发冷却倒计时
   useEffect(() => {
     if (resendSecondsLeft <= 0) return;
@@ -72,103 +76,155 @@ export function useRegisterForm(options: UseRegisterFormOptions) {
   }, [resendSecondsLeft]);
 
   const handleSendCode = async (data: RegisterSchema): Promise<void> => {
-    if (challenge.isPending) {
-      toast.error(m.challenge_pending_hint());
-      return;
-    }
-
-    const result = await requestSendOtp({
-      email: data.email,
-      purpose: "register",
-      turnstileToken: challenge.token,
-      altchaSolution: challenge.altchaSolution,
-    });
-    challenge.reset();
-
-    if (!result.ok) {
-      if (result.code === "RATE_LIMITED" && result.retryAfterMs) {
-        setResendSecondsLeft(Math.ceil(result.retryAfterMs / 1000));
+    const request = otpRequest.begin("send");
+    if (!request) return;
+    const isCurrent = () => {
+      const current = form.getValues();
+      return (
+        otpRequest.isCurrent(request) &&
+        current.email === data.email &&
+        current.password === data.password &&
+        current.name === data.name &&
+        current.confirmPassword === data.confirmPassword
+      );
+    };
+    try {
+      if (challenge.isPending) {
+        toast.error(m.challenge_pending_hint());
+        return;
       }
-      const description =
-        getOtpSendErrorMessage(result, m) ?? m.register_error_default();
-      toast.error(m.otp_toast_send_failed(), { description });
-      return;
+      const result = await requestSendOtp({
+        email: data.email,
+        purpose: "register",
+        turnstileToken: challenge.token,
+        altchaSolution: challenge.altchaSolution,
+      });
+      if (!isCurrent()) return;
+      challenge.reset();
+      if (!result.ok) {
+        if (result.code === "RATE_LIMITED" && result.retryAfterMs) {
+          setResendSecondsLeft(Math.ceil(result.retryAfterMs / 1000));
+        }
+        const description =
+          getOtpSendErrorMessage(result, m) ?? m.register_error_default();
+        toast.error(m.otp_toast_send_failed(), { description });
+        return;
+      }
+      setOtpEmail(data.email.toLowerCase());
+      setResendSecondsLeft(OTP_RESEND_COOLDOWN_SECONDS);
+      setStep("OTP");
+      form.setValue("otp", "");
+      toast.success(m.otp_toast_sent(), {
+        description: m.otp_toast_sent_desc(),
+      });
+    } catch {
+      if (isCurrent()) {
+        challenge.reset();
+        toast.error(m.otp_toast_send_failed(), {
+          description: m.register_error_default(),
+        });
+      }
+    } finally {
+      otpRequest.finish(request);
     }
-
-    setOtpEmail(data.email.toLowerCase());
-    setResendSecondsLeft(OTP_RESEND_COOLDOWN_SECONDS);
-    setStep("OTP");
-    form.setValue("otp", "");
-    toast.success(m.otp_toast_sent(), { description: m.otp_toast_sent_desc() });
   };
 
   const handleVerify = async (data: RegisterSchema): Promise<void> => {
-    if (challenge.isPending) {
-      toast.error(m.challenge_pending_hint());
-      return;
-    }
+    const request = otpRequest.begin("verify");
+    if (!request) return;
+    const isCurrent = () => {
+      const current = form.getValues();
+      return (
+        otpRequest.isCurrent(request) &&
+        current.email === data.email &&
+        current.password === data.password &&
+        current.name === data.name &&
+        current.confirmPassword === data.confirmPassword
+      );
+    };
+    try {
+      if (challenge.isPending) {
+        toast.error(m.challenge_pending_hint());
+        return;
+      }
+      const code = data.otp?.trim() ?? "";
+      if (!OTP_CODE_PATTERN.test(code)) {
+        form.setError("otp", {
+          type: "manual",
+          message: m.otp_code_invalid_format(),
+        });
+        return;
+      }
+      setStep("VERIFYING");
 
-    const code = data.otp?.trim() ?? "";
-    if (!OTP_CODE_PATTERN.test(code)) {
-      form.setError("otp", {
-        type: "manual",
-        message: m.otp_code_invalid_format(),
-      });
-      return;
-    }
-    setStep("VERIFYING");
-
-    const { error } = await authClient.signUp.email({
-      email: data.email,
-      password: data.password,
-      name: data.name,
-      callbackURL: `${window.location.origin}/verify-email`,
-      fetchOptions: {
-        headers: {
-          "X-Otp": code,
-          "X-Turnstile-Token": challenge.token || "",
-          "X-Altcha-Solution": challenge.altchaSolution || "",
+      const { error } = await authClient.signUp.email({
+        email: data.email,
+        password: data.password,
+        name: data.name,
+        callbackURL: `${window.location.origin}/verify-email`,
+        fetchOptions: {
+          headers: {
+            "X-Otp": code,
+            "X-Turnstile-Token": challenge.token || "",
+            "X-Altcha-Solution": challenge.altchaSolution || "",
+          },
         },
-      },
-    });
-    challenge.reset();
-
-    if (error) {
-      // 验证码一次性：失败或过期时回到输入态，重新获取后再试
-      setStep("OTP");
-      toast.error(m.register_toast_failed(), {
-        description:
-          getRegisterAuthErrorMessage(error, m) ?? m.register_error_default(),
       });
-      return;
-    }
+      if (!isCurrent()) return;
+      challenge.reset();
 
-    queryClient.removeQueries({ queryKey: AUTH_KEYS.session });
-    setIsSuccess(true);
-    setStep("SUCCESS");
+      if (error) {
+        // 验证码一次性：失败或过期时回到输入态，重新获取后再试
+        setStep("OTP");
+        toast.error(m.register_toast_failed(), {
+          description:
+            getRegisterAuthErrorMessage(error, m) ?? m.register_error_default(),
+        });
+        return;
+      }
 
-    setTimeout(() => {
-      if (isEmailConfigured) {
-        toast.success(m.register_toast_success(), {
-          description: m.register_toast_activated(),
+      queryClient.removeQueries({ queryKey: AUTH_KEYS.session });
+      setIsSuccess(true);
+      setStep("SUCCESS");
+
+      setTimeout(() => {
+        if (!isCurrent()) return;
+        if (isEmailConfigured) {
+          toast.success(m.register_toast_success(), {
+            description: m.register_toast_activated(),
+          });
+        }
+        navigate({ to: previousLocation });
+      }, 800);
+    } catch {
+      if (isCurrent()) {
+        challenge.reset();
+        setStep("OTP");
+        toast.error(m.register_toast_failed(), {
+          description: m.register_error_default(),
         });
       }
-      navigate({ to: previousLocation });
-    }, 800);
+    } finally {
+      otpRequest.finish(request);
+    }
   };
 
   const onSubmit = (data: RegisterSchema) => {
+    if (!otpRequest.isSessionCurrent(formSession)) return;
     if (step === "OTP") return handleVerify(data);
-    return handleSendCode(data);
+    if (step === "IDLE" && resendSecondsLeft <= 0) return handleSendCode(data);
   };
 
   const handleResendCode = async () => {
-    if (resendSecondsLeft > 0) return;
+    if (!otpRequest.isSessionCurrent(formSession)) return;
+    if (step !== "OTP" || resendSecondsLeft > 0) return;
     const data = form.getValues();
     await handleSendCode(data);
   };
 
   const handleBackToCredentials = () => {
+    otpRequest.invalidate();
+    challenge.reset();
     setStep("IDLE");
     setOtpEmail(null);
     setResendSecondsLeft(0);
@@ -180,7 +236,8 @@ export function useRegisterForm(options: UseRegisterFormOptions) {
     register: form.register,
     errors: form.formState.errors,
     handleSubmit: form.handleSubmit(onSubmit),
-    isSubmitting: form.formState.isSubmitting,
+    isSubmitting: form.formState.isSubmitting || otpRequest.isVerifying,
+    isSendingOtp: otpRequest.isSendingOtp,
     challengePending: challenge.isPending,
     isSuccess,
     registerStep: step,

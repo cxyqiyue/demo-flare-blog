@@ -35,7 +35,7 @@ export function buildSnippet({
     terms.length > 0 ? terms : fallbackTerm ? [fallbackTerm] : [];
 
   if (activeTerms.length === 0) {
-    return source.slice(0, snippetSlice);
+    return escapeHtml(source.slice(0, snippetSlice));
   }
 
   const lowerSource = source.toLowerCase();
@@ -44,7 +44,7 @@ export function buildSnippet({
     findApproxMatch(source, activeTerms, scanLimit, fuzzyMaxDistance);
 
   if (!match) {
-    return source.slice(0, snippetSlice);
+    return escapeHtml(source.slice(0, snippetSlice));
   }
 
   const { idx, len, token } = match;

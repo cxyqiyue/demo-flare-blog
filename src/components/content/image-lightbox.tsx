@@ -1,6 +1,7 @@
 import { X } from "lucide-react";
-import { useEffect } from "react";
+import { type RefObject, useRef } from "react";
 import { createPortal } from "react-dom";
+import { useDialogLifecycle } from "@/hooks/use-dialog-lifecycle";
 import { m } from "@/paraglide/messages";
 
 interface ImageLightboxProps {
@@ -8,6 +9,7 @@ interface ImageLightboxProps {
   alt: string;
   isOpen: boolean;
   onClose: () => void;
+  returnFocusRef?: RefObject<HTMLElement | null>;
 }
 
 export function ImageLightbox({
@@ -15,31 +17,24 @@ export function ImageLightbox({
   alt,
   isOpen,
   onClose,
+  returnFocusRef,
 }: ImageLightboxProps) {
-  useEffect(() => {
-    if (!isOpen) return;
-
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = previousOverflow;
-    };
-  }, [isOpen]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, onClose]);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  useDialogLifecycle(
+    isOpen && Boolean(src),
+    panelRef,
+    onClose,
+    closeButtonRef,
+    returnFocusRef,
+  );
 
   if (!isOpen || !src) return null;
 
   return createPortal(
     <div
+      ref={panelRef}
+      tabIndex={-1}
       role="dialog"
       aria-modal="true"
       aria-label={alt || m.common_image_preview()}
@@ -47,6 +42,8 @@ export function ImageLightbox({
       onContextMenu={(event) => event.preventDefault()}
     >
       <button
+        tabIndex={-1}
+        aria-hidden="true"
         type="button"
         aria-label={m.common_close()}
         className="absolute inset-0 cursor-zoom-out bg-black/95 backdrop-blur-sm"
@@ -62,6 +59,7 @@ export function ImageLightbox({
       />
 
       <button
+        ref={closeButtonRef}
         type="button"
         aria-label={m.common_close()}
         title={m.common_close()}

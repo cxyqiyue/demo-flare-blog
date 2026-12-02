@@ -12,6 +12,7 @@ export function RegisterPage({
     errors,
     handleSubmit,
     isSubmitting,
+    isSendingOtp,
     challengePending,
     registerStep,
     otpEmail,
@@ -72,7 +73,7 @@ export function RegisterPage({
                   type="text"
                   {...register("name")}
                   placeholder={m.register_nickname_placeholder()}
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || isSendingOtp}
                   className="w-full bg-(--fuwari-input-bg) border border-(--fuwari-input-border) rounded-xl px-4 py-3 text-(--fuwari-text-90) placeholder:text-black/30 dark:placeholder:text-white/30 focus:outline-none focus:border-(--fuwari-primary)/50 focus:bg-(--fuwari-primary)/5 transition-all text-sm outline-none"
                 />
                 {errors.name && (
@@ -92,7 +93,7 @@ export function RegisterPage({
                   type="email"
                   {...register("email")}
                   placeholder={m.login_email_placeholder()}
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || isSendingOtp}
                   className="w-full bg-(--fuwari-input-bg) border border-(--fuwari-input-border) rounded-xl px-4 py-3 text-(--fuwari-text-90) placeholder:text-black/30 dark:placeholder:text-white/30 focus:outline-none focus:border-(--fuwari-primary)/50 focus:bg-(--fuwari-primary)/5 transition-all text-sm outline-none"
                 />
                 {errors.email && (
@@ -116,7 +117,7 @@ export function RegisterPage({
                     type="password"
                     {...register("password")}
                     placeholder={m.login_password_placeholder()}
-                    disabled={isSubmitting}
+                    disabled={isSubmitting || isSendingOtp}
                     className="w-full bg-(--fuwari-input-bg) border border-(--fuwari-input-border) rounded-xl px-4 py-3 text-(--fuwari-text-90) placeholder:text-black/30 dark:placeholder:text-white/30 focus:outline-none focus:border-(--fuwari-primary)/50 focus:bg-(--fuwari-primary)/5 transition-all text-sm outline-none"
                   />
                   {errors.password && (
@@ -139,7 +140,7 @@ export function RegisterPage({
                     type="password"
                     {...register("confirmPassword")}
                     placeholder={m.login_password_placeholder()}
-                    disabled={isSubmitting}
+                    disabled={isSubmitting || isSendingOtp}
                     className="w-full bg-(--fuwari-input-bg) border border-(--fuwari-input-border) rounded-xl px-4 py-3 text-(--fuwari-text-90) placeholder:text-black/30 dark:placeholder:text-white/30 focus:outline-none focus:border-(--fuwari-primary)/50 focus:bg-(--fuwari-primary)/5 transition-all text-sm outline-none"
                   />
                   {errors.confirmPassword && (
@@ -153,7 +154,10 @@ export function RegisterPage({
               <button
                 type="submit"
                 disabled={
-                  isSubmitting || resendSecondsLeft > 0 || challengePending
+                  isSubmitting ||
+                  isSendingOtp ||
+                  resendSecondsLeft > 0 ||
+                  challengePending
                 }
                 className="mt-4 flex w-full items-center justify-center py-3.5 rounded-xl fuwari-btn-primary font-bold text-sm tracking-wide active:scale-[0.98] transition-all gap-2"
               >
@@ -194,7 +198,9 @@ export function RegisterPage({
                   maxLength={6}
                   {...register("otp")}
                   placeholder="000000"
-                  disabled={isSubmitting || registerStep === "SUCCESS"}
+                  disabled={
+                    isSubmitting || isSendingOtp || registerStep === "SUCCESS"
+                  }
                   className="w-full bg-(--fuwari-input-bg) border border-(--fuwari-input-border) rounded-xl px-4 py-3 text-center text-lg font-mono tracking-[0.5em] text-(--fuwari-text-90) placeholder:text-black/30 dark:placeholder:text-white/30 focus:outline-none focus:border-(--fuwari-primary)/50 focus:bg-(--fuwari-primary)/5 transition-all text-sm outline-none"
                 />
                 {errors.otp && (
@@ -207,7 +213,10 @@ export function RegisterPage({
               <button
                 type="submit"
                 disabled={
-                  isSubmitting || challengePending || registerStep === "SUCCESS"
+                  isSubmitting ||
+                  isSendingOtp ||
+                  challengePending ||
+                  registerStep === "SUCCESS"
                 }
                 className="mt-4 flex w-full items-center justify-center py-3.5 rounded-xl fuwari-btn-primary font-bold text-sm tracking-wide active:scale-[0.98] transition-all gap-2"
               >
@@ -233,9 +242,11 @@ export function RegisterPage({
                 <button
                   type="button"
                   onClick={handleResendCode}
+                  aria-busy={isSendingOtp}
                   disabled={
                     resendSecondsLeft > 0 ||
                     isSubmitting ||
+                    isSendingOtp ||
                     challengePending ||
                     registerStep === "SUCCESS"
                   }

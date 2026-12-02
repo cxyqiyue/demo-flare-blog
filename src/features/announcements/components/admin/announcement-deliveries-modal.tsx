@@ -1,7 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ClientOnly } from "@tanstack/react-router";
 import { Loader2, RefreshCw, X } from "lucide-react";
+import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { AdminPagination } from "@/components/admin/admin-pagination";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { FlareDialog } from "@/components/ui/flare-dialog";
@@ -22,11 +24,36 @@ function AnnouncementDeliveriesModalInternal({
   announcementId,
 }: AnnouncementDeliveriesModalProps) {
   const queryClient = useQueryClient();
+  const [page, setPage] = useState(1);
+  const pageSize = 100;
   const deliveriesQuery = useQuery({
-    ...announcementDeliveriesQuery(announcementId ?? 0, { limit: 100 }),
+    ...announcementDeliveriesQuery(announcementId ?? 0, {
+      limit: pageSize,
+      offset: (page - 1) * pageSize,
+    }),
     enabled: isOpen && !!announcementId,
   });
   const resendMutation = useResendAnnouncement();
+  const deliveryStats = deliveriesQuery.data?.deliveryStats ?? null;
+  const deliveries = deliveriesQuery.data?.items ?? [];
+  const total = deliveriesQuery.data?.total;
+  const totalPages = Math.max(1, Math.ceil((total ?? 0) / pageSize));
+  useEffect(() => {
+    if (total !== undefined && !deliveriesQuery.isFetching && page > totalPages)
+      setPage(totalPages);
+  }, [total, totalPages, page, deliveriesQuery.isFetching]);
+  const pagination =
+    total === undefined ? null : (
+      <AdminPagination
+        currentPage={page}
+        totalPages={totalPages}
+        totalItems={total}
+        itemsPerPage={pageSize}
+        currentPageItemCount={deliveries.length}
+        onPageChange={setPage}
+        disabled={deliveriesQuery.isFetching}
+      />
+    );
 
   if (!isOpen || !announcementId) return null;
 
@@ -38,9 +65,6 @@ function AnnouncementDeliveriesModalInternal({
       },
     );
   };
-
-  const deliveryStats = deliveriesQuery.data?.deliveryStats ?? null;
-  const deliveries = deliveriesQuery.data?.items ?? [];
 
   if (isFlare)
     return (
@@ -121,6 +145,7 @@ function AnnouncementDeliveriesModalInternal({
             ))}
           </ul>
         )}
+        {pagination}
       </FlareDialog>
     );
 
@@ -219,6 +244,7 @@ function AnnouncementDeliveriesModalInternal({
                 ))}
               </div>
             )}
+            {pagination}
           </div>
         </div>
       </div>,
@@ -342,6 +368,7 @@ function AnnouncementDeliveriesModalInternal({
               ))}
             </div>
           )}
+          {pagination}
         </div>
       </div>
     </div>,
@@ -372,9 +399,13 @@ function FuwariDeliveryStatus({ status }: { status: string }) {
 }
 
 function AnnouncementDeliveriesModal(props: AnnouncementDeliveriesModalProps) {
+  if (!props.isOpen || !props.announcementId) return null;
   return (
     <ClientOnly>
-      <AnnouncementDeliveriesModalInternal {...props} />
+      <AnnouncementDeliveriesModalInternal
+        key={props.announcementId}
+        {...props}
+      />
     </ClientOnly>
   );
 }

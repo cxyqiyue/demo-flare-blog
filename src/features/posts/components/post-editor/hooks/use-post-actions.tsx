@@ -15,7 +15,10 @@ import type { Tag } from "@/features/tags/tags.schema";
 import { useDebounce } from "@/hooks/use-debounce";
 import { toLocalDateString } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
-import { arePostEditorSnapshotsEqual, toPostEditorSnapshot } from "../post-editor-save-state";
+import {
+  arePostEditorSnapshotsEqual,
+  toPostEditorSnapshot,
+} from "../post-editor-save-state";
 
 interface UsePostActionsOptions {
   postId: number;
@@ -86,8 +89,99 @@ export function usePostActions({
     );
   }, [post, kvSnapshot, initialData.isSynced, sessionSynced]);
 
-  // Keep track of how slug was requested to control noisy toasts
-  const slugGenerationMode = useRef<"manual" | "auto">("manual");
+  const [isGeneratingSlug, setIsGeneratingSlug] = useState(false);
+  // Revisions include manual edits even if a later value returns to its original text.
+  const generationRef = useRef({
+    postId,
+    session: 0,
+    initialTitle: initialData.title,
+    titleReady: true,
+    title: post.title,
+    content: post.contentJson,
+    slug: post.slug,
+    summary: post.summary,
+    titleRevision: 0,
+    contentRevision: 0,
+    slugRevision: 0,
+    summaryRevision: 0,
+    titleSlugRevision: 0,
+  });
+  const generation = generationRef.current;
+  if (generation.postId !== postId) {
+    generation.postId = postId;
+    generation.session += 1;
+    generation.initialTitle = initialData.title;
+    generation.titleReady = false;
+  }
+  if (generation.title !== post.title) {
+    generation.titleRevision += 1;
+    generation.titleSlugRevision = generation.slugRevision;
+  }
+  if (generation.content !== post.contentJson) generation.contentRevision += 1;
+  if (generation.slug !== post.slug) generation.slugRevision += 1;
+  if (generation.summary !== post.summary) generation.summaryRevision += 1;
+  Object.assign(generation, {
+    title: post.title,
+    content: post.contentJson,
+    slug: post.slug,
+    summary: post.summary,
+  });
+  type GenerationRequest = {
+    postId: number;
+    session: number;
+    sourceRevision: number;
+    targetRevision: number;
+    title: string;
+    contentJson: PostEditorData["contentJson"];
+    slug: string;
+    summary: string;
+    mode: "manual" | "auto";
+  };
+  const slugRequestRef = useRef<GenerationRequest | null>(null);
+  const summaryRequestRef = useRef<GenerationRequest | null>(null);
+  const canApplyGeneration = (
+    request: GenerationRequest,
+    field: "slug" | "summary",
+  ) => {
+    const current = generationRef.current;
+    return (
+      current.postId === request.postId &&
+      current.session === request.session &&
+      (field === "slug"
+        ? current.titleRevision === request.sourceRevision &&
+          current.slugRevision === request.targetRevision
+        : current.contentRevision === request.sourceRevision &&
+          current.summaryRevision === request.targetRevision)
+    );
+  };
+  const createGenerationRequest = (
+    field: "slug" | "summary",
+    mode: "manual" | "auto",
+  ): GenerationRequest => ({
+    postId,
+    session: generationRef.current.session,
+    sourceRevision:
+      field === "slug"
+        ? generationRef.current.titleRevision
+        : generationRef.current.contentRevision,
+    targetRevision:
+      field === "slug"
+        ? generationRef.current.slugRevision
+        : generationRef.current.summaryRevision,
+    title: post.title,
+    contentJson: post.contentJson,
+    slug: post.slug,
+    summary: post.summary,
+    mode,
+  });
+  useEffect(
+    () => () => {
+      generationRef.current.session += 1;
+      slugRequestRef.current = null;
+      summaryRequestRef.current = null;
+    },
+    [],
+  );
   // Track previous values to detect actual changes & skip first mount
   const prevTitleRef = useRef(post.title);
   const prevContentRef = useRef(post.contentJson);
@@ -148,66 +242,108 @@ export function usePostActions({
     processDataMutation.mutate();
   };
 
-  // Slug generation mutation
+  // Requests carry their own source and target snapshots, including the fallback path.
   const slugMutation = useMutation({
-    mutationFn: (title: string) =>
+    mutationFn: (request: GenerationRequest) =>
       generateSlugFn({
-        data: {
-          title,
-          excludeId: postId,
-        },
+        data: { title: request.title, excludeId: request.postId },
       }),
-    onSuccess: (result) => {
-      setPost((prev) => ({ ...prev, slug: result.slug }));
-      if (slugGenerationMode.current === "manual") {
+    onSuccess: (result, request) => {
+      if (!canApplyGeneration(request, "slug")) return;
+      setPost((prev) =>
+        canApplyGeneration(request, "slug") &&
+        prev.title === request.title &&
+        prev.slug === request.slug
+          ? { ...prev, slug: result.slug }
+          : prev,
+      );
+      if (request.mode === "manual") {
         toast.success(m.editor_action_slug_set(), {
           description: m.editor_action_slug_set_desc({ slug: result.slug }),
         });
       }
     },
-    onSettled: (_data, error) => {
-      if (!error) return;
+    onError: (error, request) => {
+      if (!canApplyGeneration(request, "slug")) return;
       console.error("Slug generation failed:", error);
       setError(m.editor_action_slug_error());
-      const fallbackSlug = slugify(post.title) || "untitled-log";
-      setPost((prev) => ({ ...prev, slug: fallbackSlug }));
+      const fallbackSlug = slugify(request.title) || "untitled-log";
+      setPost((prev) =>
+        canApplyGeneration(request, "slug") &&
+        prev.title === request.title &&
+        prev.slug === request.slug
+          ? { ...prev, slug: fallbackSlug }
+          : prev,
+      );
+    },
+    onSettled: (_data, _error, request) => {
+      if (slugRequestRef.current !== request) return;
+      slugRequestRef.current = null;
+      setIsGeneratingSlug(false);
     },
   });
 
   const previewSummaryMutation = useMutation({
-    mutationFn: () =>
-      previewSummaryFn({
-        data: {
-          contentJson: post.contentJson,
-        },
-      }),
-    onSuccess: (result) => {
-      setPost((prev) => ({ ...prev, summary: result.summary }));
+    mutationFn: (request: GenerationRequest) =>
+      previewSummaryFn({ data: { contentJson: request.contentJson } }),
+    onSuccess: (result, request) => {
+      if (!canApplyGeneration(request, "summary")) return;
+      setPost((prev) =>
+        canApplyGeneration(request, "summary") &&
+        prev.contentJson === request.contentJson &&
+        prev.summary === request.summary
+          ? { ...prev, summary: result.summary }
+          : prev,
+      );
+    },
+    onSettled: (_data, _error, request) => {
+      if (summaryRequestRef.current !== request) return;
+      summaryRequestRef.current = null;
+      setIsGeneratingSummary(false);
     },
   });
 
-  // Auto-generate slug on title change (debounced)
   useEffect(() => {
-    // Skip first mount to avoid regenerating slug on edit page load
+    slugRequestRef.current = null;
+    summaryRequestRef.current = null;
+    setIsGeneratingSlug(false);
+    setIsGeneratingSummary(false);
+    prevTitleRef.current = initialData.title;
+    setKvSnapshot(initialData);
+    setSessionSynced(false);
+  }, [postId]);
+
+  // Leave the newest title unconsumed while a request is pending; settlement retries it.
+  useEffect(() => {
+    const session = generationRef.current;
+    if (!session.titleReady) {
+      if (post.title !== session.initialTitle) return;
+      session.titleReady = true;
+      prevTitleRef.current = post.title;
+    }
     if (isFirstTitleMount.current) {
       isFirstTitleMount.current = false;
       prevTitleRef.current = debouncedTitle;
       return;
     }
-
-    // Only run if title actually changed
-    if (debouncedTitle === prevTitleRef.current) {
+    if (
+      debouncedTitle !== post.title ||
+      debouncedTitle === prevTitleRef.current ||
+      slugRequestRef.current
+    )
       return;
-    }
     prevTitleRef.current = debouncedTitle;
-
-    if (!debouncedTitle.trim()) {
+    if (
+      !debouncedTitle.trim() ||
+      generationRef.current.slugRevision !==
+        generationRef.current.titleSlugRevision
+    )
       return;
-    }
-    if (slugMutation.isPending) return;
-    slugGenerationMode.current = "auto";
-    slugMutation.mutate(debouncedTitle);
-  }, [debouncedTitle]);
+    const request = createGenerationRequest("slug", "auto");
+    slugRequestRef.current = request;
+    setIsGeneratingSlug(true);
+    slugMutation.mutate(request);
+  }, [debouncedTitle, post.title, postId, isGeneratingSlug]);
 
   const runReadTimeCalculation = (options?: { silent?: boolean }) => {
     const silent = options?.silent ?? false;
@@ -269,8 +405,12 @@ export function usePostActions({
       setError(m.editor_action_title_empty());
       return;
     }
-    slugGenerationMode.current = "manual";
-    slugMutation.mutate(post.title);
+    if (slugRequestRef.current) return;
+    const request = createGenerationRequest("slug", "manual");
+    slugRequestRef.current = request;
+    prevTitleRef.current = post.title;
+    setIsGeneratingSlug(true);
+    slugMutation.mutate(request);
   };
 
   const handleCalculateReadTime = () => {
@@ -284,12 +424,11 @@ export function usePostActions({
       });
       return;
     }
+    if (summaryRequestRef.current) return;
+    const request = createGenerationRequest("summary", "manual");
+    summaryRequestRef.current = request;
     setIsGeneratingSummary(true);
-    previewSummaryMutation.mutate(undefined, {
-      onSettled: () => {
-        setIsGeneratingSummary(false);
-      },
-    });
+    previewSummaryMutation.mutate(request);
   };
 
   const handleGenerateTags = async () => {
@@ -366,7 +505,7 @@ export function usePostActions({
   };
 
   return {
-    isGeneratingSlug: slugMutation.isPending,
+    isGeneratingSlug,
     isCalculatingReadTime,
     isGeneratingSummary,
     handleGenerateSlug,

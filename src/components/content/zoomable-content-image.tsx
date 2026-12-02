@@ -1,5 +1,5 @@
 import { ClientOnly } from "@tanstack/react-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ImageLightbox } from "@/components/content/image-lightbox";
 import { cn } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
@@ -18,11 +18,15 @@ export function ZoomableContentImage({
   containerClassName,
 }: ZoomableContentImageProps) {
   const [isOpen, setIsOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   return (
     <>
       <button
+        ref={triggerRef}
         type="button"
+        aria-haspopup="dialog"
+        aria-expanded={isOpen}
         aria-label={m.common_view_full_image()}
         onClick={() => setIsOpen(true)}
         className={cn(
@@ -44,6 +48,7 @@ export function ZoomableContentImage({
           alt={alt}
           isOpen={isOpen}
           onClose={() => setIsOpen(false)}
+          returnFocusRef={triggerRef}
         />
       </ClientOnly>
     </>

@@ -64,7 +64,13 @@ export async function deleteAnnouncement(
     data.id,
   );
   if (!deleted) {
-    return err({ reason: "ANNOUNCEMENT_NOT_FOUND" });
+    const existing = await AnnouncementRepo.findAnnouncementById(
+      context.db,
+      data.id,
+    );
+    return err({
+      reason: existing ? "ANNOUNCEMENT_BUSY" : "ANNOUNCEMENT_NOT_FOUND",
+    });
   }
   return ok({ success: true });
 }
@@ -73,8 +79,11 @@ export async function listAnnouncements(
   context: DbContext,
   data: ListAnnouncementsInput,
 ) {
-  const items = await AnnouncementRepo.listAnnouncements(context.db, data);
-  return { items };
+  const [items, total] = await Promise.all([
+    AnnouncementRepo.listAnnouncements(context.db, data),
+    AnnouncementRepo.countAnnouncements(context.db),
+  ]);
+  return { items, total };
 }
 
 export async function getAnnouncementDetail(
@@ -106,7 +115,8 @@ export async function listAnnouncementDeliveries(
     context.db,
     data.announcementId,
   );
-  return { items, deliveryStats };
+  const total = data.status ? deliveryStats[data.status] : deliveryStats.total;
+  return { items, deliveryStats, total };
 }
 
 export async function sendAnnouncement(

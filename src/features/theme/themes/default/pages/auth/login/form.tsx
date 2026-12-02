@@ -16,6 +16,7 @@ export function LoginForm({ form, isEmailConfigured }: LoginFormProps) {
     handleSubmit,
     loginStep,
     isSubmitting,
+    isSendingOtp,
     challengePending,
     otpEmail,
     resendSecondsLeft,
@@ -45,7 +46,7 @@ export function LoginForm({ form, isEmailConfigured }: LoginFormProps) {
                 className="w-full bg-transparent border-0 border-b border-border/40 rounded-none py-3 text-sm font-light focus-visible:ring-0 focus:border-foreground focus:outline-none transition-all placeholder:text-muted-foreground/30 shadow-none px-0"
                 placeholder={m.login_email_placeholder()}
                 autoComplete="username"
-                disabled={isSubmitting || otpLocked}
+                disabled={isSubmitting || isSendingOtp || otpLocked}
               />
               {errors.email && (
                 <span className="text-[9px] font-mono text-destructive uppercase tracking-widest mt-1 block">
@@ -65,7 +66,7 @@ export function LoginForm({ form, isEmailConfigured }: LoginFormProps) {
                 {isEmailConfigured && (
                   <Link
                     to="/forgot-password"
-                                        className="text-[9px] font-mono text-muted-foreground/40 hover:text-foreground transition-colors"
+                    className="text-[9px] font-mono text-muted-foreground/40 hover:text-foreground transition-colors"
                   >
                     [ {m.login_forgot_password()} ]
                   </Link>
@@ -78,7 +79,7 @@ export function LoginForm({ form, isEmailConfigured }: LoginFormProps) {
                 className="w-full bg-transparent border-0 border-b border-border/40 rounded-none py-3 text-sm font-light focus-visible:ring-0 focus:border-foreground focus:outline-none transition-all placeholder:text-muted-foreground/30 shadow-none px-0"
                 placeholder={m.login_password_placeholder()}
                 autoComplete="current-password"
-                disabled={isSubmitting || otpLocked}
+                disabled={isSubmitting || isSendingOtp || otpLocked}
               />
               {errors.password && (
                 <span className="text-[9px] font-mono text-destructive uppercase tracking-widest mt-1 block">
@@ -90,7 +91,12 @@ export function LoginForm({ form, isEmailConfigured }: LoginFormProps) {
 
           <button
             type="submit"
-            disabled={isSubmitting || resendSecondsLeft > 0 || challengePending}
+            disabled={
+              isSubmitting ||
+              isSendingOtp ||
+              resendSecondsLeft > 0 ||
+              challengePending
+            }
             className="w-full py-4 bg-foreground text-background text-[10px] font-mono uppercase tracking-[0.3em] hover:opacity-80 transition-all disabled:opacity-30 flex items-center justify-center gap-3"
           >
             {isSubmitting ? (
@@ -134,7 +140,7 @@ export function LoginForm({ form, isEmailConfigured }: LoginFormProps) {
               {...register("otp")}
               className="w-full bg-transparent border-0 border-b border-border/40 rounded-none py-3 text-center text-lg font-mono tracking-[0.5em] focus-visible:ring-0 focus:border-foreground focus:outline-none transition-all placeholder:text-muted-foreground/30 shadow-none px-0"
               placeholder="000000"
-              disabled={isSubmitting || loginStep === "SUCCESS"}
+              disabled={isSubmitting || isSendingOtp || loginStep === "SUCCESS"}
             />
             {errors.otp && (
               <span className="text-[9px] font-mono text-destructive uppercase tracking-widest mt-1 block">
@@ -146,7 +152,10 @@ export function LoginForm({ form, isEmailConfigured }: LoginFormProps) {
           <button
             type="submit"
             disabled={
-              isSubmitting || challengePending || loginStep === "SUCCESS"
+              isSubmitting ||
+              isSendingOtp ||
+              challengePending ||
+              loginStep === "SUCCESS"
             }
             className="w-full py-4 bg-foreground text-background text-[10px] font-mono uppercase tracking-[0.3em] hover:opacity-80 transition-all disabled:opacity-30 flex items-center justify-center gap-3"
           >
@@ -169,9 +178,11 @@ export function LoginForm({ form, isEmailConfigured }: LoginFormProps) {
             <button
               type="button"
               onClick={handleResendCode}
+              aria-busy={isSendingOtp}
               disabled={
                 resendSecondsLeft > 0 ||
                 isSubmitting ||
+                isSendingOtp ||
                 challengePending ||
                 loginStep === "SUCCESS"
               }

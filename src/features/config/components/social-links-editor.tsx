@@ -74,7 +74,8 @@ export function SocialLinksEditor() {
                   <div className="w-full sm:flex-1 shrink-0 min-w-0">
                     <AssetUploadField
                       name={`site.social.${index}.icon`}
-                      assetPath={`social/custom-${index}`}
+                      assetPath={`social/custom-${field.id}`}
+                      identity={field.id}
                       accept=".svg,.png,.webp"
                       label={m.settings_social_icon()}
                     />
@@ -172,7 +173,8 @@ export function SocialLinksEditor() {
                 <div className="w-full sm:flex-1 shrink-0 min-w-0">
                   <AssetUploadField
                     name={`site.social.${index}.icon`}
-                    assetPath={`social/custom-${index}`}
+                    assetPath={`social/custom-${field.id}`}
+                    identity={field.id}
                     accept=".svg,.png,.webp"
                     label={m.settings_social_icon()}
                   />

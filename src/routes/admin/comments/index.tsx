@@ -1,6 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { User } from "lucide-react";
-import { useEffect, useState } from "react";
 import { z } from "zod";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -9,6 +8,7 @@ import {
   FlareAdminHeader,
   FlareAdminPanel,
 } from "@/features/theme/themes/flare/components/admin/page";
+import { useUrlSearchInput } from "@/hooks/use-url-search-input";
 import { requireSuperAdminRoute } from "@/lib/auth/route-guards";
 import type { CommentStatus } from "@/lib/db/schema";
 import { isFlare, isFuwari } from "@/lib/theme-mode";
@@ -46,24 +46,15 @@ export const Route = createFileRoute("/admin/comments/")({
 function CommentAdminPage() {
   const { status, userName, page } = Route.useSearch();
   const navigate = Route.useNavigate();
-  const [searchInput, setSearchInput] = useState(userName || "");
-
-  // Debounce search input
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      if (searchInput !== userName) {
-        navigate({
-          search: (prev: ReturnType<typeof Route.useSearch>) => ({
-            ...prev,
-            userName: searchInput || undefined,
-            page: 1, // Reset page on search
-          }),
-        });
-      }
-    }, 500);
-
-    return () => clearTimeout(timer);
-  }, [searchInput, navigate, userName]);
+  const [searchInput, setSearchInput] = useUrlSearchInput(userName, (value) => {
+    void navigate({
+      search: (prev: ReturnType<typeof Route.useSearch>) => ({
+        ...prev,
+        userName: value || undefined,
+        page: 1,
+      }),
+    });
+  });
 
   const handleStatusChange = (newStatus: string) => {
     navigate({

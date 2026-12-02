@@ -16,6 +16,7 @@ export function LoginForm({ form, isEmailConfigured }: LoginFormProps) {
     handleSubmit,
     loginStep,
     isSubmitting,
+    isSendingOtp,
     challengePending,
     otpEmail,
     resendSecondsLeft,
@@ -48,7 +49,7 @@ export function LoginForm({ form, isEmailConfigured }: LoginFormProps) {
                 className={inputClassName}
                 placeholder={m.login_email_placeholder()}
                 autoComplete="username"
-                disabled={isSubmitting || otpLocked}
+                disabled={isSubmitting || isSendingOtp || otpLocked}
               />
               {errors.email && (
                 <span className="text-xs text-destructive block">
@@ -81,7 +82,7 @@ export function LoginForm({ form, isEmailConfigured }: LoginFormProps) {
                 className={inputClassName}
                 placeholder={m.login_password_placeholder()}
                 autoComplete="current-password"
-                disabled={isSubmitting || otpLocked}
+                disabled={isSubmitting || isSendingOtp || otpLocked}
               />
               {errors.password && (
                 <span className="text-xs text-destructive block">
@@ -93,7 +94,12 @@ export function LoginForm({ form, isEmailConfigured }: LoginFormProps) {
 
           <button
             type="submit"
-            disabled={isSubmitting || resendSecondsLeft > 0 || challengePending}
+            disabled={
+              isSubmitting ||
+              isSendingOtp ||
+              resendSecondsLeft > 0 ||
+              challengePending
+            }
             className="w-full h-11 rounded-lg bg-foreground text-background text-sm font-medium hover:opacity-90 transition-all disabled:opacity-50 flex items-center justify-center gap-2"
           >
             {isSubmitting ? (
@@ -137,7 +143,7 @@ export function LoginForm({ form, isEmailConfigured }: LoginFormProps) {
               {...register("otp")}
               className="h-12 rounded-lg border border-border/60 bg-background/60 px-3 text-center text-lg font-mono tracking-[0.4em] shadow-none focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:border-border"
               placeholder="••••••"
-              disabled={isSubmitting || loginStep === "SUCCESS"}
+              disabled={isSubmitting || isSendingOtp || loginStep === "SUCCESS"}
             />
             {errors.otp && (
               <span className="text-xs text-destructive block">
@@ -149,7 +155,10 @@ export function LoginForm({ form, isEmailConfigured }: LoginFormProps) {
           <button
             type="submit"
             disabled={
-              isSubmitting || challengePending || loginStep === "SUCCESS"
+              isSubmitting ||
+              isSendingOtp ||
+              challengePending ||
+              loginStep === "SUCCESS"
             }
             className="w-full h-11 rounded-lg bg-foreground text-background text-sm font-medium hover:opacity-90 transition-all disabled:opacity-50 flex items-center justify-center gap-2"
           >
@@ -172,9 +181,11 @@ export function LoginForm({ form, isEmailConfigured }: LoginFormProps) {
             <button
               type="button"
               onClick={handleResendCode}
+              aria-busy={isSendingOtp}
               disabled={
                 resendSecondsLeft > 0 ||
                 isSubmitting ||
+                isSendingOtp ||
                 challengePending ||
                 loginStep === "SUCCESS"
               }

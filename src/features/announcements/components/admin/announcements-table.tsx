@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Edit3, Eye, Loader2, Send, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
+import { AdminPagination } from "@/components/admin/admin-pagination";
 import { Button } from "@/components/ui/button";
 import ConfirmationModal from "@/components/ui/confirmation-modal";
 import {
@@ -20,8 +21,30 @@ export function AnnouncementsTable({
   onEdit: (announcement: Announcement) => void;
   onNew: () => void;
 }) {
-  const listQuery = useQuery(announcementsListQuery({ limit: 50 }));
+  const [page, setPage] = useState(1);
+  const pageSize = 50;
+  const listQuery = useQuery(
+    announcementsListQuery({ limit: pageSize, offset: (page - 1) * pageSize }),
+  );
   const [viewId, setViewId] = useState<number | null>(null);
+  const total = listQuery.data?.total;
+  const totalPages = Math.max(1, Math.ceil((total ?? 0) / pageSize));
+  useEffect(() => {
+    if (total !== undefined && !listQuery.isFetching && page > totalPages)
+      setPage(totalPages);
+  }, [total, totalPages, page, listQuery.isFetching]);
+  const pagination =
+    total === undefined ? null : (
+      <AdminPagination
+        currentPage={page}
+        totalPages={totalPages}
+        totalItems={total}
+        itemsPerPage={pageSize}
+        currentPageItemCount={listQuery.data?.items.length ?? 0}
+        onPageChange={setPage}
+        disabled={listQuery.isFetching}
+      />
+    );
 
   if (isFlare) {
     return (
@@ -57,6 +80,7 @@ export function AnnouncementsTable({
             </Button>
           </div>
         )}
+        {pagination}
         <AnnouncementDeliveriesModal
           isOpen={viewId !== null}
           onClose={() => setViewId(null)}
@@ -69,6 +93,7 @@ export function AnnouncementsTable({
   if (isFuwari) {
     return (
       <FuwariAnnouncementsTable
+        pagination={pagination}
         isLoading={listQuery.isLoading}
         items={listQuery.data?.items ?? []}
         onView={(id) => setViewId(id)}
@@ -118,6 +143,7 @@ export function AnnouncementsTable({
         </div>
       )}
 
+      {pagination}
       <AnnouncementDeliveriesModal
         isOpen={viewId !== null}
         onClose={() => setViewId(null)}
@@ -139,7 +165,7 @@ function AnnouncementRow({
   const sendMutation = useSendAnnouncement();
   const [confirmSend, setConfirmSend] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const deleteMutation = useDeleteAnnouncement();
+  const deleteMutation = useDeleteAnnouncement(() => setConfirmDelete(false));
 
   return (
     <div
@@ -253,6 +279,7 @@ function AnnouncementRow({
 }
 
 function FuwariAnnouncementsTable({
+  pagination,
   isLoading,
   items,
   onView,
@@ -261,6 +288,7 @@ function FuwariAnnouncementsTable({
   viewId,
   onCloseView,
 }: {
+  pagination: ReactNode;
   isLoading: boolean;
   items: Announcement[];
   onView: (id: number) => void;
@@ -313,6 +341,7 @@ function FuwariAnnouncementsTable({
         </div>
       )}
 
+      {pagination}
       <AnnouncementDeliveriesModal
         isOpen={viewId !== null}
         onClose={onCloseView}
@@ -334,7 +363,7 @@ function FuwariAnnouncementRow({
   const sendMutation = useSendAnnouncement();
   const [confirmSend, setConfirmSend] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const deleteMutation = useDeleteAnnouncement();
+  const deleteMutation = useDeleteAnnouncement(() => setConfirmDelete(false));
 
   return (
     <div className="grid grid-cols-[1fr_auto_auto_auto_auto] gap-3 items-center px-2 py-3 border-t border-(--fuwari-input-border) hover:bg-(--fuwari-btn-regular-bg) transition-colors">

@@ -16,6 +16,7 @@ export function LoginPage({
     handleSubmit,
     loginStep,
     isSubmitting,
+    isSendingOtp,
     challengePending: emailChallengePending,
     otpEmail,
     resendSecondsLeft,
@@ -30,7 +31,7 @@ export function LoginPage({
   } = socialLogin;
 
   const isIdle = loginStep === "IDLE";
-  const isFormDisabled = isSubmitting || !isIdle;
+  const isFormDisabled = isSubmitting || isSendingOtp || !isIdle;
   const isSocialDisabled = socialIsLoading || challengePending;
 
   return (
@@ -86,7 +87,7 @@ export function LoginPage({
                     </label>
                     <Link
                       to="/forgot-password"
-                                            className="text-xs font-medium hover:text-(--fuwari-primary) transition-colors"
+                      className="text-xs font-medium hover:text-(--fuwari-primary) transition-colors"
                     >
                       {m.login_forgot_password_fuwari()}
                     </Link>
@@ -111,6 +112,7 @@ export function LoginPage({
                   type="submit"
                   disabled={
                     isSubmitting ||
+                    isSendingOtp ||
                     resendSecondsLeft > 0 ||
                     emailChallengePending
                   }
@@ -155,7 +157,9 @@ export function LoginPage({
                     maxLength={6}
                     {...register("otp")}
                     placeholder="000000"
-                    disabled={isSubmitting || loginStep === "SUCCESS"}
+                    disabled={
+                      isSubmitting || isSendingOtp || loginStep === "SUCCESS"
+                    }
                     className="w-full bg-(--fuwari-input-bg) border border-(--fuwari-input-border) rounded-xl px-4 py-3 text-center text-lg font-mono tracking-[0.5em] text-(--fuwari-text-90) placeholder:text-black/30 dark:placeholder:text-white/30 focus:outline-none focus:border-(--fuwari-primary)/50 focus:bg-(--fuwari-primary)/5 transition-all text-sm outline-none"
                   />
                   {errors.otp && (
@@ -169,6 +173,7 @@ export function LoginPage({
                   type="submit"
                   disabled={
                     isSubmitting ||
+                    isSendingOtp ||
                     emailChallengePending ||
                     loginStep === "SUCCESS"
                   }
@@ -196,9 +201,11 @@ export function LoginPage({
                   <button
                     type="button"
                     onClick={handleResendCode}
+                    aria-busy={isSendingOtp}
                     disabled={
                       resendSecondsLeft > 0 ||
                       isSubmitting ||
+                      isSendingOtp ||
                       emailChallengePending ||
                       loginStep === "SUCCESS"
                     }

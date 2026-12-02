@@ -1,12 +1,12 @@
 import type { FieldErrors, UseFormRegister } from "react-hook-form";
 import type { FriendLinksConfig } from "@/features/config/config.schema";
 import type {
-  FriendLinkWithUser,
+  PublicFriendLink,
   SubmitFriendLinkInput,
 } from "@/features/friend-links/friend-links.schema";
 
 export interface FriendLinksPageProps {
-  links: Array<Omit<FriendLinkWithUser, "createdAt" | "updatedAt">>;
+  links: Array<PublicFriendLink>;
   /** 本站信息（展示给申请者的博主/站点元信息） */
   siteInfo: NonNullable<FriendLinksConfig["siteInfo"]>;
   /** 申请须知（Markdown 文本，最多 5 条，按序逐行渲染） */
