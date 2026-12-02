@@ -14,6 +14,7 @@ export const mediaDeleteTool = defineMcpTool({
   name: "media_delete",
   description: "Delete a media item if it is not in use.",
   requiredScopes: MEDIA_DELETE_REQUIRED_SCOPES,
+  requiredRole: "super-admin",
   inputSchema: McpMediaByKeyInputSchema,
   outputSchema: McpMediaDeleteOutputSchema,
   async handler(args, context) {

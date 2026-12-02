@@ -65,6 +65,23 @@ export async function getAllFriendLinks(
   return items;
 }
 
+/** Public card data only; contact and moderation fields never leave this query. */
+export async function getApprovedFriendLinks(db: DB) {
+  return await db
+    .select({
+      id: FriendLinksTable.id,
+      siteName: FriendLinksTable.siteName,
+      siteUrl: FriendLinksTable.siteUrl,
+      description: FriendLinksTable.description,
+      logoUrl: FriendLinksTable.logoUrl,
+      user: { image: user.image },
+    })
+    .from(FriendLinksTable)
+    .leftJoin(user, eq(FriendLinksTable.userId, user.id))
+    .where(eq(FriendLinksTable.status, "approved"))
+    .orderBy(desc(FriendLinksTable.createdAt));
+}
+
 export async function getAllFriendLinksCount(
   db: DB,
   options: { status?: FriendLinkStatus } = {},
@@ -109,9 +126,12 @@ export async function transitionFriendLinkStatus(
   status: FriendLinkStatus,
   rejectionReason: string | null = null,
 ) {
-  const [friendLink] = await db.update(FriendLinksTable)
+  const [friendLink] = await db
+    .update(FriendLinksTable)
     .set({ status, rejectionReason })
-    .where(and(eq(FriendLinksTable.id, id), ne(FriendLinksTable.status, status)))
+    .where(
+      and(eq(FriendLinksTable.id, id), ne(FriendLinksTable.status, status)),
+    )
     .returning();
   return friendLink;
 }

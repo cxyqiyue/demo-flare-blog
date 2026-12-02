@@ -14,6 +14,7 @@ export const commentsSetStatusTool = defineMcpTool({
   name: "comments_set_status",
   description: "Update a comment moderation status.",
   requiredScopes: COMMENTS_SET_STATUS_REQUIRED_SCOPES,
+  requiredRole: "super-admin",
   inputSchema: McpCommentStatusUpdateInputSchema,
   outputSchema: McpCommentStatusUpdateOutputSchema,
   async handler(args, context) {

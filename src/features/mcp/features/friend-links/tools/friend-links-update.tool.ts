@@ -16,6 +16,7 @@ export const friendLinksUpdateTool = defineMcpTool({
   description:
     "Update friend link fields or change moderation status to approved or rejected.",
   requiredScopes: FRIEND_LINKS_UPDATE_REQUIRED_SCOPES,
+  requiredRole: "super-admin",
   inputSchema: McpFriendLinkUpdateInputSchema,
   outputSchema: McpFriendLinkSchema,
   async handler(args, context) {

@@ -14,6 +14,7 @@ export const friendLinksDeleteTool = defineMcpTool({
   name: "friend_links_delete",
   description: "Delete a friend link.",
   requiredScopes: FRIEND_LINKS_DELETE_REQUIRED_SCOPES,
+  requiredRole: "super-admin",
   inputSchema: McpFriendLinkByIdInputSchema,
   outputSchema: McpFriendLinkDeleteOutputSchema,
   async handler(args, context) {

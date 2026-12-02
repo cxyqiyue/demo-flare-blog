@@ -15,6 +15,7 @@ export const friendLinksCreateTool = defineMcpTool({
   name: "friend_links_create",
   description: "Create an approved friend link entry.",
   requiredScopes: FRIEND_LINKS_CREATE_REQUIRED_SCOPES,
+  requiredRole: "super-admin",
   inputSchema: McpFriendLinkCreateInputSchema,
   outputSchema: McpFriendLinkSchema,
   async handler(args, context) {

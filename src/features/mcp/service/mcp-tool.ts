@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { output, ZodType } from "zod";
 import type { OAuthScopeRequest } from "@/features/oauth-provider/schema/oauth-provider.schema";
+import { isSuperAdmin } from "@/lib/auth/access";
 import type { McpToolContext } from "./mcp.types";
 import { canAccessTool, createScopeErrorResult } from "./mcp-tool-utils";
 
@@ -27,6 +28,8 @@ interface McpToolBase<TOutputSchema extends ZodType | undefined = ZodType> {
   name: string;
   outputSchema?: TOutputSchema;
   requiredScopes: OAuthScopeRequest;
+  /** Match the Web permission for global management writes, including implicit writes. */
+  requiredRole?: "super-admin";
 }
 
 interface McpToolWithInput<
@@ -63,6 +66,27 @@ export function defineMcpTool(tool: McpToolDefinition): McpToolDefinition {
   return tool;
 }
 
+function getToolAccessError(
+  context: McpToolContext,
+  tool: McpToolDefinition,
+): McpToolErrorResult | null {
+  if (!canAccessTool(context, tool.requiredScopes)) {
+    return createScopeErrorResult(context, tool.requiredScopes);
+  }
+  if (
+    tool.requiredRole === "super-admin" &&
+    (!context.session || !isSuperAdmin(context.session.user, context.env))
+  ) {
+    return {
+      content: [
+        { type: "text", text: "Super-admin access is required for this tool." },
+      ],
+      isError: true,
+    };
+  }
+  return null;
+}
+
 export function registerMcpTool(
   server: McpServer,
   context: McpToolContext,
@@ -77,9 +101,8 @@ export function registerMcpTool(
         outputSchema: tool.outputSchema,
       },
       async (args: output<typeof tool.inputSchema>) => {
-        if (!canAccessTool(context, tool.requiredScopes)) {
-          return createScopeErrorResult(context, tool.requiredScopes);
-        }
+        const accessError = getToolAccessError(context, tool);
+        if (accessError) return accessError;
 
         return await tool.handler(args, context);
       },
@@ -95,9 +118,8 @@ export function registerMcpTool(
       outputSchema: tool.outputSchema,
     },
     async (_extra) => {
-      if (!canAccessTool(context, tool.requiredScopes)) {
-        return createScopeErrorResult(context, tool.requiredScopes);
-      }
+      const accessError = getToolAccessError(context, tool);
+      if (accessError) return accessError;
 
       return await tool.handler(context);
     },

@@ -74,6 +74,17 @@ export type GetPublicMomentsPageInput = z.infer<
   typeof GetPublicMomentsPageInputSchema
 >;
 
+export const GetMomentLikeStateInputSchema = z.object({
+  momentIds: z.array(z.number().int().positive()).max(100),
+});
+export type GetMomentLikeStateInput = z.infer<
+  typeof GetMomentLikeStateInputSchema
+>;
+export interface MomentLikeState {
+  likedIds: number[];
+  likeCounts: Record<number, number>;
+}
+
 // === Cache ===
 export const MomentsResponseSchema = z.array(MomentWithStatsSchema);
 
