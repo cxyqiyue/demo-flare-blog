@@ -15,6 +15,8 @@ export interface RegisterFormData {
   errors: FieldErrors<RegisterSchema>;
   handleSubmit: (e?: React.BaseSyntheticEvent) => Promise<void>;
   isSubmitting: boolean;
+  /** OTP 发送独立于 RHF 提交状态，重发时同样阻止验证。 */
+  isSendingOtp: boolean;
   /** 人机验证未通过时阻止注册请求 */
   challengePending: boolean;
   isSuccess: boolean;

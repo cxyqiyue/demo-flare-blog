@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { markdownToJsonContent } from "@/features/import-export/utils/markdown-parser";
 
 describe("markdownToJsonContent", () => {
+  // The first call lazily imports the complete Tiptap schema and DOM parser.
+  // Budget cold module loading separately from subsequent warm conversions.
   it("should convert heading + bold + list", async () => {
     const json = await markdownToJsonContent(
       "# Hello\n\nSome **bold** text.\n\n- item 1\n- item 2",
@@ -15,7 +17,7 @@ describe("markdownToJsonContent", () => {
     expect(types).toContain("heading");
     expect(types).toContain("paragraph");
     expect(types).toContain("bulletList");
-  });
+  }, 20_000);
 
   it("should convert code block with language", async () => {
     const json = await markdownToJsonContent("```js\nconsole.log('hi');\n```");

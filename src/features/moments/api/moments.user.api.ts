@@ -7,6 +7,7 @@ import {
 } from "@/lib/middlewares";
 import { findMomentPage } from "../data/moments.data";
 import {
+  GetMomentLikeStateInputSchema,
   GetPublicMomentsPageInputSchema,
   ToggleMomentLikeInputSchema,
 } from "../moments.schema";
@@ -23,6 +24,13 @@ export const getPublicMomentsPageFn = createServerFn()
   .handler(async ({ data, context }) => {
     return await MomentService.getPublicMomentsPage(context, data);
   });
+
+export const getMomentLikeStateFn = createServerFn()
+  .middleware([authMiddleware])
+  .inputValidator(GetMomentLikeStateInputSchema)
+  .handler(({ data, context }) =>
+    MomentService.getMomentLikeState(context, data),
+  );
 
 export const toggleMomentLikeFn = createServerFn({
   method: "POST",

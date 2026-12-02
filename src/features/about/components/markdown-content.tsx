@@ -26,6 +26,7 @@ export function MarkdownContent({
   className,
 }: MarkdownContentProps) {
   const rootRef = useRef<HTMLDivElement>(null);
+  const imageTriggerRef = useRef<HTMLImageElement | null>(null);
   const [previewImage, setPreviewImage] = useState<{
     src: string;
     alt: string;
@@ -35,6 +36,7 @@ export function MarkdownContent({
     () => preRenderedHtml ?? renderMarkdownToHtml(markdown),
     [markdown, preRenderedHtml],
   );
+  const htmlContent = useMemo(() => ({ __html: html }), [html]);
 
   // 仅在非预渲染模式下执行客户端 Shiki 高亮
   const needsClientHighlight = !preRenderedHtml;
@@ -95,6 +97,7 @@ export function MarkdownContent({
         onClick={(event) => {
           if (!(event.target instanceof HTMLImageElement)) return;
           event.preventDefault();
+          imageTriggerRef.current = event.target;
           setPreviewImage({
             src: event.target.currentSrc || event.target.src,
             alt: event.target.alt,
@@ -108,12 +111,13 @@ export function MarkdownContent({
             return;
           }
           event.preventDefault();
+          imageTriggerRef.current = event.target;
           setPreviewImage({
             src: event.target.currentSrc || event.target.src,
             alt: event.target.alt,
           });
         }}
-        dangerouslySetInnerHTML={{ __html: html }}
+        dangerouslySetInnerHTML={htmlContent}
       />
       {previewImage && (
         <ClientOnly>
@@ -122,6 +126,7 @@ export function MarkdownContent({
             alt={previewImage.alt}
             isOpen
             onClose={() => setPreviewImage(null)}
+            returnFocusRef={imageTriggerRef}
           />
         </ClientOnly>
       )}

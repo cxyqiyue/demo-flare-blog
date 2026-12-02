@@ -3,6 +3,7 @@ import { X } from "lucide-react";
 import type React from "react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useDialogLifecycle } from "@/hooks/use-dialog-lifecycle";
 import { cn } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
 
@@ -23,38 +24,50 @@ function Lightbox({
   isOpen,
   onClose,
   thumbRect,
+  triggerRef,
 }: {
   src: string;
   alt: string;
   isOpen: boolean;
   onClose: () => void;
   thumbRect: DOMRect | null;
+  triggerRef: React.RefObject<HTMLElement | null>;
 }) {
   const imgRef = useRef<HTMLImageElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
   const [isClosing, setIsClosing] = useState(false);
   const [isRendered, setIsRendered] = useState(false);
   const [isOpening, setIsOpening] = useState(false);
 
-  // Sync isRendered with isOpen to handle mounting/unmounting
+  useDialogLifecycle(
+    isOpen && isRendered && Boolean(src),
+    panelRef,
+    onClose,
+    closeButtonRef,
+    triggerRef,
+  );
+
+  // Keep the exit animation visual-only; focus and background locks follow isOpen.
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let firstFrame: number | undefined;
+    let secondFrame: number | undefined;
 
     if (isOpen) {
       setIsRendered(true);
       setIsClosing(false);
       setIsOpening(true);
-      document.body.style.overflow = "hidden";
 
       // Trigger opening transition in next frame
-      requestAnimationFrame(() => {
-        requestAnimationFrame(() => {
+      firstFrame = requestAnimationFrame(() => {
+        secondFrame = requestAnimationFrame(() => {
           setIsOpening(false);
         });
       });
     } else if (isRendered) {
       // Trigger exit animation
       setIsClosing(true);
-      document.body.style.overflow = "";
 
       // Wait for animation to finish before unmounting
       timer = setTimeout(() => {
@@ -65,17 +78,10 @@ function Lightbox({
 
     return () => {
       if (timer) clearTimeout(timer);
-      document.body.style.overflow = "";
+      if (firstFrame !== undefined) cancelAnimationFrame(firstFrame);
+      if (secondFrame !== undefined) cancelAnimationFrame(secondFrame);
     };
   }, [isOpen, isRendered]);
-
-  useEffect(() => {
-    const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", handleEsc);
-    return () => window.removeEventListener("keydown", handleEsc);
-  }, [onClose]);
 
   // FLIP animations (both enter and exit)
   useLayoutEffect(() => {
@@ -83,6 +89,7 @@ function Lightbox({
       const img = imgRef.current;
       const finalRect = img.getBoundingClientRect();
 
+      if (!finalRect.width || !finalRect.height) return;
       const scaleX = thumbRect.width / finalRect.width;
       const scaleY = thumbRect.height / finalRect.height;
       const translateX =
@@ -113,12 +120,20 @@ function Lightbox({
     }
   }, [isRendered, isClosing, thumbRect]);
 
-  if (!isRendered) return null;
+  if (!isRendered || !src) return null;
 
   return createPortal(
     <div
+      ref={panelRef}
+      role="dialog"
+      aria-modal={isOpen || undefined}
+      aria-label={alt || m.common_image_preview()}
+      aria-hidden={!isOpen || undefined}
+      inert={!isOpen}
+      tabIndex={-1}
       className={cn(
-        "fixed inset-0 z-200 flex items-center justify-center transition-opacity duration-500 ease-out pointer-events-auto",
+        "fixed inset-0 z-200 flex items-center justify-center transition-opacity duration-500 ease-out",
+        isOpen ? "pointer-events-auto" : "pointer-events-none",
         isOpening || isClosing ? "opacity-0" : "opacity-100",
       )}
     >
@@ -137,6 +152,8 @@ function Lightbox({
       >
         {/* Close Button */}
         <button
+          ref={closeButtonRef}
+          tabIndex={isOpen ? 0 : -1}
           type="button"
           onClick={onClose}
           aria-label={m.common_close()}
@@ -177,6 +194,7 @@ export default function ZoomableImage({
 }: ZoomableImageProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [thumbRect, setThumbRect] = useState<DOMRect | null>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
 
   const isPortrait = !!(width && height && height > width);
@@ -192,8 +210,17 @@ export default function ZoomableImage({
 
   return (
     <>
-      <div
-        className={`cursor-zoom-in group select-none overflow-hidden m-0 p-0 rounded-xl ${
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-haspopup="dialog"
+        aria-expanded={isOpen}
+        aria-label={
+          alt
+            ? `${m.common_view_full_image()}: ${alt}`
+            : m.common_view_full_image()
+        }
+        className={`block border-0 bg-transparent text-left cursor-zoom-in group select-none overflow-hidden m-0 p-0 rounded-xl ${
           isPortrait
             ? "flex items-center justify-center w-full max-h-[70vh]"
             : "w-full h-auto"
@@ -217,7 +244,7 @@ export default function ZoomableImage({
           )}
           {...props}
         />
-      </div>
+      </button>
 
       <ClientOnly>
         <Lightbox
@@ -226,6 +253,7 @@ export default function ZoomableImage({
           isOpen={isOpen}
           onClose={() => setIsOpen(false)}
           thumbRect={thumbRect}
+          triggerRef={triggerRef}
         />
       </ClientOnly>
     </>

@@ -7,18 +7,39 @@ import { useFriendLinks } from "./use-friend-links";
 
 export function useFriendLinkSubmitForm(defaultEmail?: string) {
   const { submit, isSubmitting } = useFriendLinks();
+  const emptyValues: SubmitFriendLinkInput = {
+    siteName: "",
+    siteUrl: "",
+    description: "",
+    logoUrl: "",
+    contactEmail: defaultEmail || "",
+  };
 
   const form = useForm<SubmitFriendLinkInput>({
     resolver: standardSchemaResolver(createSubmitFriendLinkSchema(m)),
-    defaultValues: {
-      contactEmail: defaultEmail || "",
-    },
+    defaultValues: emptyValues,
   });
 
   const handleSubmit = async (data: SubmitFriendLinkInput) => {
     try {
-      await submit({ data });
-      form.reset({ contactEmail: defaultEmail || "" });
+      const submitted = { ...data };
+      const result = await submit({ data });
+      if (result.error) return;
+      const current = form.getValues();
+      // A successful request must not clear edits made while it was pending.
+      if (
+        (
+          [
+            "siteName",
+            "siteUrl",
+            "description",
+            "logoUrl",
+            "contactEmail",
+          ] as const
+        ).every((key) => current[key] === submitted[key])
+      ) {
+        form.reset(emptyValues);
+      }
     } catch {
       // Error toast is handled by mutation onSuccess branch / global onError
       // Keep form state intact on error

@@ -13,6 +13,7 @@ export function RegisterForm({ form }: RegisterFormProps) {
     errors,
     handleSubmit,
     isSubmitting,
+    isSendingOtp,
     challengePending,
     registerStep,
     otpEmail,
@@ -40,7 +41,7 @@ export function RegisterForm({ form }: RegisterFormProps) {
                 {...register("name")}
                 className={inputClassName}
                 placeholder={m.register_nickname_placeholder()}
-                disabled={isSubmitting}
+                disabled={isSubmitting || isSendingOtp}
               />
               {errors.name && (
                 <span className="text-xs text-destructive block">
@@ -58,7 +59,7 @@ export function RegisterForm({ form }: RegisterFormProps) {
                 {...register("email")}
                 className={inputClassName}
                 placeholder={m.login_email_placeholder()}
-                disabled={isSubmitting}
+                disabled={isSubmitting || isSendingOtp}
               />
               {errors.email && (
                 <span className="text-xs text-destructive block">
@@ -77,7 +78,7 @@ export function RegisterForm({ form }: RegisterFormProps) {
                   {...register("password")}
                   className={inputClassName}
                   placeholder={m.login_password_placeholder()}
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || isSendingOtp}
                 />
                 {errors.password && (
                   <span className="text-xs text-destructive block">
@@ -94,7 +95,7 @@ export function RegisterForm({ form }: RegisterFormProps) {
                   {...register("confirmPassword")}
                   className={inputClassName}
                   placeholder={m.login_password_placeholder()}
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || isSendingOtp}
                 />
                 {errors.confirmPassword && (
                   <span className="text-xs text-destructive block">
@@ -107,7 +108,12 @@ export function RegisterForm({ form }: RegisterFormProps) {
 
           <button
             type="submit"
-            disabled={isSubmitting || resendSecondsLeft > 0 || challengePending}
+            disabled={
+              isSubmitting ||
+              isSendingOtp ||
+              resendSecondsLeft > 0 ||
+              challengePending
+            }
             className="w-full h-11 rounded-lg bg-foreground text-background text-sm font-medium hover:opacity-90 transition-all disabled:opacity-50 flex items-center justify-center gap-2"
           >
             {isSubmitting ? (
@@ -151,7 +157,9 @@ export function RegisterForm({ form }: RegisterFormProps) {
               {...register("otp")}
               className="h-12 rounded-lg border border-border/60 bg-background/60 px-3 text-center text-lg font-mono tracking-[0.4em] shadow-none focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:border-border"
               placeholder="000000"
-              disabled={isSubmitting || registerStep === "SUCCESS"}
+              disabled={
+                isSubmitting || isSendingOtp || registerStep === "SUCCESS"
+              }
             />
             {errors.otp && (
               <span className="text-xs text-destructive block">
@@ -163,7 +171,10 @@ export function RegisterForm({ form }: RegisterFormProps) {
           <button
             type="submit"
             disabled={
-              isSubmitting || challengePending || registerStep === "SUCCESS"
+              isSubmitting ||
+              isSendingOtp ||
+              challengePending ||
+              registerStep === "SUCCESS"
             }
             className="w-full h-11 rounded-lg bg-foreground text-background text-sm font-medium hover:opacity-90 transition-all disabled:opacity-50 flex items-center justify-center gap-2"
           >
@@ -186,9 +197,11 @@ export function RegisterForm({ form }: RegisterFormProps) {
             <button
               type="button"
               onClick={handleResendCode}
+              aria-busy={isSendingOtp}
               disabled={
                 resendSecondsLeft > 0 ||
                 isSubmitting ||
+                isSendingOtp ||
                 challengePending ||
                 registerStep === "SUCCESS"
               }

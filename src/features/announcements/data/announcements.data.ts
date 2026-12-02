@@ -216,6 +216,13 @@ export async function findAnnouncementById(
   return row;
 }
 
+export async function countAnnouncements(db: DB): Promise<number> {
+  const [row] = await db
+    .select({ total: sql<number>`count(*)` })
+    .from(AnnouncementsTable);
+  return Number(row?.total ?? 0);
+}
+
 export async function listAnnouncements(
   db: DB,
   options: { offset?: number; limit?: number } = {},

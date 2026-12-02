@@ -14,6 +14,7 @@ export const commentsDeleteTool = defineMcpTool({
   name: "comments_delete",
   description: "Delete a comment permanently.",
   requiredScopes: COMMENTS_DELETE_REQUIRED_SCOPES,
+  requiredRole: "super-admin",
   inputSchema: McpCommentByIdInputSchema,
   outputSchema: McpCommentDeleteOutputSchema,
   async handler(args, context) {

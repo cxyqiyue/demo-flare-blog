@@ -1,0 +1,194 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AboutArticleTable, PostsTable } from "@/lib/db/schema";
+import { createNodeD1 } from "../../../tests/node-d1";
+import { getAboutArticle, saveAboutArticle } from "./about.service";
+import * as AboutRepo from "./data/about-article.data";
+import { ABOUT_RENDER_VERSION } from "./render-version";
+
+const renderers = vi.hoisted(() => ({ render: vi.fn(), highlight: vi.fn() }));
+vi.mock("cloudflare:workers", () => ({ env: {} }));
+vi.mock("./utils/markdown", () => ({ renderMarkdownToHtml: renderers.render }));
+vi.mock("./utils/highlight", () => ({
+  highlightHtmlCodeBlocks: renderers.highlight,
+}));
+vi.mock("@/lib/invalidate", () => ({
+  purgeCDNCache: vi.fn(async () => undefined),
+}));
+
+let storage: ReturnType<typeof createNodeD1>;
+let background: Promise<unknown>[];
+function context() {
+  return {
+    db: storage.db,
+    env: {} as Env,
+    executionCtx: {
+      waitUntil: (task: Promise<unknown>) => background.push(task),
+    } as unknown as ExecutionContext,
+  };
+}
+async function drain() {
+  await Promise.all(background.splice(0));
+}
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+beforeEach(() => {
+  storage = createNodeD1();
+  background = [];
+  renderers.render
+    .mockReset()
+    .mockImplementation((markdown: string) => "<p>" + markdown + "</p>");
+  renderers.highlight
+    .mockReset()
+    .mockImplementation(async (html: string) => html);
+});
+afterEach(async () => {
+  await drain();
+  storage.close();
+});
+
+const postStates = (["draft", "published"] as const).flatMap((status) =>
+  (["public", "private", "password"] as const).flatMap((visibility) =>
+    [false, true].map((hasAbout) => ({ status, visibility, hasAbout })),
+  ),
+);
+describe("About public reads and saves are independent of Posts", () => {
+  it.each(
+    postStates,
+  )("preserves $status/$visibility slug=about (existing About: $hasAbout)", async ({
+    status,
+    visibility,
+    hasAbout,
+  }) => {
+    await storage.db.insert(PostsTable).values({
+      title: "Unrelated current Post",
+      slug: "about",
+      status,
+      visibility,
+      contentJson: {
+        type: "doc",
+        content: [{ type: "text", text: "UNPUBLISHED_POST_BODY" }],
+      },
+      publicContentJson: {
+        type: "doc",
+        content: [{ type: "text", text: "PUBLISHED_POST_BODY" }],
+      },
+    });
+    if (hasAbout) {
+      await storage.db.insert(AboutArticleTable).values({
+        title: "About only",
+        markdown: "About content",
+        renderedHtml: "<p>About content</p>",
+        renderVersion: ABOUT_RENDER_VERSION,
+      });
+    }
+    const beforePosts = await storage.db.select().from(PostsTable);
+    const beforeAbout = await storage.db.select().from(AboutArticleTable);
+    const results = await Promise.all([
+      getAboutArticle(context()),
+      getAboutArticle(context()),
+    ]);
+    await drain();
+    expect(await storage.db.select().from(PostsTable)).toEqual(beforePosts);
+    expect(await storage.db.select().from(AboutArticleTable)).toEqual(
+      beforeAbout,
+    );
+    expect(JSON.stringify(results)).not.toContain("POST_BODY");
+    expect(results).toEqual(
+      hasAbout ? [beforeAbout[0], beforeAbout[0]] : [null, null],
+    );
+  });
+
+  it.each([
+    false,
+    true,
+  ])("saves only submitted About content when a legitimate about Post exists (existing About: %s)", async (hasAbout) => {
+    await storage.db.insert(PostsTable).values({
+      title: "Private draft",
+      slug: "about",
+      status: "draft",
+      visibility: "private",
+      contentJson: {
+        type: "doc",
+        content: [{ type: "text", text: "UNPUBLISHED_POST_BODY" }],
+      },
+    });
+    if (hasAbout)
+      await AboutRepo.insertAboutArticle(storage.db, {
+        title: "Old",
+        markdown: "Old",
+      });
+    const before = await storage.db.select().from(PostsTable);
+    const result = await saveAboutArticle(context(), {
+      title: "Submitted",
+      markdown: "",
+    });
+    expect(result.error).toBeNull();
+    expect((await AboutRepo.findAboutArticle(storage.db))?.markdown).toBe("");
+    expect((await AboutRepo.findAboutArticle(storage.db))?.title).toBe(
+      "Submitted",
+    );
+    expect(await storage.db.select().from(PostsTable)).toEqual(before);
+  });
+});
+
+describe("About rendered-cache source comparison", () => {
+  it.each([
+    { saved: ["B"] },
+    { saved: ["B", "C"] },
+  ])("does not commit rendering A after newer saves $saved", async ({
+    saved,
+  }) => {
+    await AboutRepo.insertAboutArticle(storage.db, {
+      title: "Title",
+      markdown: "A",
+    });
+    const started = deferred<void>();
+    const finish = deferred<string>();
+    renderers.highlight.mockImplementationOnce(async () => {
+      started.resolve();
+      return finish.promise;
+    });
+    const oldRead = getAboutArticle(context());
+    await started.promise;
+    for (const markdown of saved) {
+      await saveAboutArticle(context(), { title: "Title", markdown });
+    }
+    finish.resolve("<p>A</p>");
+    await oldRead;
+    await drain();
+    const latest = saved[saved.length - 1];
+    expect(await AboutRepo.findAboutArticle(storage.db)).toMatchObject({
+      markdown: latest,
+      renderedHtml: null,
+      renderVersion: null,
+    });
+    await getAboutArticle(context());
+    await drain();
+    expect(await AboutRepo.findAboutArticle(storage.db)).toMatchObject({
+      markdown: latest,
+      renderedHtml: "<p>" + latest + "</p>",
+      renderVersion: ABOUT_RENDER_VERSION,
+    });
+  });
+
+  it("rebuilds a stale render version when Markdown is unchanged", async () => {
+    await storage.db.insert(AboutArticleTable).values({
+      title: "Title",
+      markdown: "Same source",
+      renderedHtml: "old markup",
+      renderVersion: "old-version",
+    });
+    await getAboutArticle(context());
+    await drain();
+    expect(await AboutRepo.findAboutArticle(storage.db)).toMatchObject({
+      markdown: "Same source",
+      renderedHtml: "<p>Same source</p>",
+      renderVersion: ABOUT_RENDER_VERSION,
+    });
+  });
+});

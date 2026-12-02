@@ -344,6 +344,7 @@ export async function listAllWebDavFilePaths(
 export async function deleteWebDavPaths(
   config: WebDAVChannel,
   paths: string[],
+  ifMatch?: string,
 ): Promise<Result<{ deleted: number; failed: string[] }, DavError>> {
   if (!config.baseUrl?.trim()) {
     return err({
@@ -359,9 +360,14 @@ export async function deleteWebDavPaths(
       try {
         const response = await fetch(buildWebDavUrl(config, path), {
           method: "DELETE",
-          headers: authHeaders(config),
+          headers: {
+            ...authHeaders(config),
+            ...(ifMatch ? { "If-Match": ifMatch } : {}),
+          },
         });
-        if (response.ok || response.status === 404 || response.status === 204) {
+        // A 202 is only queued and 207 can contain per-resource failures.
+        // Report cleanup success only after a completed delete or confirmed absence.
+        if ([200, 204, 404].includes(response.status)) {
           continue;
         }
         failed.push(path);
@@ -385,9 +391,65 @@ export async function deleteWebDavPaths(
   }
 }
 
+/** COPY preserves the source and atomically refuses an existing destination. */
+export async function copyWebDavObject(
+  config: WebDAVChannel,
+  fromPath: string,
+  toPath: string,
+): Promise<Result<{ success: boolean; sourceEtag?: string }, DavError>> {
+  if (!config.baseUrl?.trim())
+    return err({
+      reason: "WEBDAV_NOT_CONFIGURED",
+      message: "WebDAV base URL required",
+    });
+  try {
+    const source = await fetch(buildWebDavUrl(config, fromPath), {
+      method: "HEAD",
+      headers: authHeaders(config),
+    });
+    if (!source.ok)
+      return err({
+        reason: "WEBDAV_COPY_FAILED",
+        message: await readErrorText(source),
+      });
+    const etag = source.headers.get("etag") ?? undefined;
+    const parent = toPath.includes("/")
+      ? toPath.slice(0, toPath.lastIndexOf("/"))
+      : "";
+    if (parent && config.createDirectory !== false) {
+      const ensured = await ensureWebDavFolder(config, parent);
+      if (ensured.error) return ensured;
+    }
+    const response = await fetch(buildWebDavUrl(config, fromPath), {
+      method: "COPY",
+      headers: {
+        ...authHeaders(config),
+        Destination: buildWebDavUrl(config, toPath),
+        Overwrite: "F",
+        ...(etag ? { "If-Match": etag } : {}),
+      },
+    });
+    // 207 can describe only a partial collection copy; never treat it as a commit.
+    if (response.status !== 201)
+      return err({
+        reason:
+          response.status === 412
+            ? "MEDIA_TARGET_EXISTS"
+            : "WEBDAV_COPY_FAILED",
+        message: await readErrorText(response),
+      });
+    return ok({ success: true, sourceEtag: etag });
+  } catch (error) {
+    return err({
+      reason: "WEBDAV_COPY_FAILED",
+      message: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
 /**
  * MOVE a file or collection to a new path (rename/move/folder rename).
- * Destination parents are created first; existing targets are overwritten.
+ * Destination parents are created first; existing targets are never overwritten.
  */
 export async function moveWebDavObject(
   config: WebDAVChannel,
@@ -415,7 +477,7 @@ export async function moveWebDavObject(
       headers: {
         ...authHeaders(config),
         Destination: buildWebDavUrl(config, toPath),
-        Overwrite: "T",
+        Overwrite: "F",
       },
     });
 

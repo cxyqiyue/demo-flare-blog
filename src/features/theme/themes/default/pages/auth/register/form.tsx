@@ -13,6 +13,7 @@ export function RegisterForm({ form }: RegisterFormProps) {
     errors,
     handleSubmit,
     isSubmitting,
+    isSendingOtp,
     challengePending,
     registerStep,
     otpEmail,
@@ -29,7 +30,10 @@ export function RegisterForm({ form }: RegisterFormProps) {
         <>
           <div className="space-y-6">
             <div className="space-y-2 group">
-              <label htmlFor="register-name" className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground/60 group-focus-within:text-foreground transition-colors">
+              <label
+                htmlFor="register-name"
+                className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground/60 group-focus-within:text-foreground transition-colors"
+              >
                 {m.register_nickname()}
               </label>
               <Input
@@ -38,7 +42,7 @@ export function RegisterForm({ form }: RegisterFormProps) {
                 id="register-name"
                 className="w-full bg-transparent border-0 border-b border-border/40 rounded-none py-3 text-sm font-light focus-visible:ring-0 focus:border-foreground focus:outline-none transition-all placeholder:text-muted-foreground/30 shadow-none px-0"
                 placeholder={m.register_nickname_placeholder()}
-                disabled={isSubmitting}
+                disabled={isSubmitting || isSendingOtp}
               />
               {errors.name && (
                 <span className="text-[9px] font-mono text-destructive uppercase tracking-widest mt-1 block">
@@ -48,7 +52,10 @@ export function RegisterForm({ form }: RegisterFormProps) {
             </div>
 
             <div className="space-y-2 group">
-              <label htmlFor="register-email" className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground/60 group-focus-within:text-foreground transition-colors">
+              <label
+                htmlFor="register-email"
+                className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground/60 group-focus-within:text-foreground transition-colors"
+              >
                 {m.login_email_address()}
               </label>
               <Input
@@ -57,7 +64,7 @@ export function RegisterForm({ form }: RegisterFormProps) {
                 id="register-email"
                 className="w-full bg-transparent border-0 border-b border-border/40 rounded-none py-3 text-sm font-light focus-visible:ring-0 focus:border-foreground focus:outline-none transition-all placeholder:text-muted-foreground/30 shadow-none px-0"
                 placeholder={m.login_email_placeholder()}
-                disabled={isSubmitting}
+                disabled={isSubmitting || isSendingOtp}
               />
               {errors.email && (
                 <span className="text-[9px] font-mono text-destructive uppercase tracking-widest mt-1 block">
@@ -68,16 +75,19 @@ export function RegisterForm({ form }: RegisterFormProps) {
 
             <div className="grid grid-cols-1 gap-6">
               <div className="space-y-2 group">
-                <label htmlFor="register-password" className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground/60 group-focus-within:text-foreground transition-colors">
+                <label
+                  htmlFor="register-password"
+                  className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground/60 group-focus-within:text-foreground transition-colors"
+                >
                   {m.register_password()}
                 </label>
                 <Input
                   type="password"
                   {...register("password")}
-                id="register-password"
+                  id="register-password"
                   className="w-full bg-transparent border-0 border-b border-border/40 rounded-none py-3 text-sm font-light focus-visible:ring-0 focus:border-foreground focus:outline-none transition-all placeholder:text-muted-foreground/30 shadow-none px-0"
                   placeholder={m.login_password_placeholder()}
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || isSendingOtp}
                 />
                 {errors.password && (
                   <span className="text-[9px] font-mono text-destructive uppercase tracking-widest mt-1 block">
@@ -86,16 +96,19 @@ export function RegisterForm({ form }: RegisterFormProps) {
                 )}
               </div>
               <div className="space-y-2 group">
-                <label htmlFor="register-confirm-password" className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground/60 group-focus-within:text-foreground transition-colors">
+                <label
+                  htmlFor="register-confirm-password"
+                  className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground/60 group-focus-within:text-foreground transition-colors"
+                >
                   {m.register_confirm_password()}
                 </label>
                 <Input
                   type="password"
                   {...register("confirmPassword")}
-                id="register-confirm-password"
+                  id="register-confirm-password"
                   className="w-full bg-transparent border-0 border-b border-border/40 rounded-none py-3 text-sm font-light focus-visible:ring-0 focus:border-foreground focus:outline-none transition-all placeholder:text-muted-foreground/30 shadow-none px-0"
                   placeholder={m.login_password_placeholder()}
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || isSendingOtp}
                 />
                 {errors.confirmPassword && (
                   <span className="text-[9px] font-mono text-destructive uppercase tracking-widest mt-1 block">
@@ -108,7 +121,12 @@ export function RegisterForm({ form }: RegisterFormProps) {
 
           <button
             type="submit"
-            disabled={isSubmitting || resendSecondsLeft > 0 || challengePending}
+            disabled={
+              isSubmitting ||
+              isSendingOtp ||
+              resendSecondsLeft > 0 ||
+              challengePending
+            }
             className="w-full py-4 bg-foreground text-background text-[10px] font-mono uppercase tracking-[0.3em] hover:opacity-80 transition-all disabled:opacity-30 flex items-center justify-center gap-3"
           >
             {isSubmitting ? (
@@ -152,7 +170,9 @@ export function RegisterForm({ form }: RegisterFormProps) {
               {...register("otp")}
               className="w-full bg-transparent border-0 border-b border-border/40 rounded-none py-3 text-center text-lg font-mono tracking-[0.5em] focus-visible:ring-0 focus:border-foreground focus:outline-none transition-all placeholder:text-muted-foreground/30 shadow-none px-0"
               placeholder="000000"
-              disabled={isSubmitting || registerStep === "SUCCESS"}
+              disabled={
+                isSubmitting || isSendingOtp || registerStep === "SUCCESS"
+              }
             />
             {errors.otp && (
               <span className="text-[9px] font-mono text-destructive uppercase tracking-widest mt-1 block">
@@ -164,7 +184,10 @@ export function RegisterForm({ form }: RegisterFormProps) {
           <button
             type="submit"
             disabled={
-              isSubmitting || challengePending || registerStep === "SUCCESS"
+              isSubmitting ||
+              isSendingOtp ||
+              challengePending ||
+              registerStep === "SUCCESS"
             }
             className="w-full py-4 bg-foreground text-background text-[10px] font-mono uppercase tracking-[0.3em] hover:opacity-80 transition-all disabled:opacity-30 flex items-center justify-center gap-3"
           >
@@ -187,9 +210,11 @@ export function RegisterForm({ form }: RegisterFormProps) {
             <button
               type="button"
               onClick={handleResendCode}
+              aria-busy={isSendingOtp}
               disabled={
                 resendSecondsLeft > 0 ||
                 isSubmitting ||
+                isSendingOtp ||
                 challengePending ||
                 registerStep === "SUCCESS"
               }

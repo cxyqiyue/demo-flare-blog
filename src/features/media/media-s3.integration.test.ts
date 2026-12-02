@@ -58,12 +58,8 @@ describe("MediaService S3 media library", () => {
     vi.spyOn(S3Upload, "deleteS3Objects").mockImplementation(
       async (_cfg, keys) => ok({ deleted: keys.length }),
     );
-    vi.spyOn(S3Upload, "moveS3Object").mockResolvedValue(ok({ success: true }));
-    vi.spyOn(S3Upload, "moveS3Objects").mockImplementation(async (_cfg, keys) =>
-      ok({ moved: keys.length }),
-    );
-    vi.spyOn(S3Upload, "renameS3Object").mockResolvedValue(
-      ok({ success: true }),
+    vi.spyOn(S3Upload, "copyS3Object").mockResolvedValue(
+      ok({ success: true, sourceEtag: '"source-etag"' }),
     );
     vi.spyOn(S3Upload, "uploadToS3").mockImplementation(async (_cfg, input) =>
       ok({ url: `${PUBLIC_URL}/${input.key}` }),
@@ -357,9 +353,9 @@ describe("MediaService S3 media library", () => {
         deletedFolderKeys: [],
       });
 
-      const deletedKeys = vi.mocked(S3Upload.deleteS3Objects).mock.calls.flatMap(
-        ([, keys]) => keys,
-      );
+      const deletedKeys = vi
+        .mocked(S3Upload.deleteS3Objects)
+        .mock.calls.flatMap(([, keys]) => keys);
       expect(deletedKeys).toEqual(["images/blog/free.png"]);
 
       expect(
@@ -396,7 +392,7 @@ describe("MediaService S3 media library", () => {
         }),
       );
 
-      expect(S3Upload.renameS3Object).toHaveBeenCalledWith(
+      expect(S3Upload.copyS3Object).toHaveBeenCalledWith(
         expect.objectContaining({ bucket: "my-bucket" }),
         "images/blog/old.png",
         "images/blog/new.png",
@@ -429,7 +425,7 @@ describe("MediaService S3 media library", () => {
         }),
       );
 
-      expect(S3Upload.moveS3Object).toHaveBeenCalledWith(
+      expect(S3Upload.copyS3Object).toHaveBeenCalledWith(
         expect.objectContaining({ bucket: "my-bucket" }),
         "images/blog/moveme.png",
         "assets/moveme.png",
@@ -466,15 +462,20 @@ describe("MediaService S3 media library", () => {
       );
       expect(result.key).toBe("images/blog/renamed/");
 
-      expect(S3Upload.moveS3Objects).toHaveBeenCalledWith(
+      expect(S3Upload.copyS3Object).toHaveBeenCalledWith(
         expect.objectContaining({ bucket: "my-bucket" }),
-        [
-          { oldKey: "images/blog/nested/", newKey: "images/blog/renamed/" },
-          {
-            oldKey: "images/blog/nested/deep.png",
-            newKey: "images/blog/renamed/deep.png",
-          },
-        ],
+        "images/blog/nested/",
+        "images/blog/renamed/",
+      );
+      expect(S3Upload.copyS3Object).toHaveBeenCalledWith(
+        expect.anything(),
+        "images/blog/nested/deep.png",
+        "images/blog/renamed/deep.png",
+      );
+      expect(S3Upload.deleteS3Object).toHaveBeenCalledWith(
+        expect.anything(),
+        "images/blog/nested/deep.png",
+        '"source-etag"',
       );
 
       const updated = await MediaRepo.getMediaByKey(

@@ -11,13 +11,21 @@ const MEDIA_PROVIDERS_KEY = ["media", "providers"] as const;
 export function useSystemSetting() {
   const queryClient = useQueryClient();
 
-  const { data, isLoading } = useQuery(systemConfigQuery);
+  const { data, isLoading, isFetching, error, refetch } =
+    useQuery(systemConfigQuery);
+  // A failed background refetch still has valid data. Initial defaults do not.
+  const hasLoadedSettings = data !== undefined;
 
   const invalidateMediaProviders = () =>
     queryClient.invalidateQueries({ queryKey: MEDIA_PROVIDERS_KEY });
 
   const saveMutation = useMutation({
-    mutationFn: updateSystemConfigFn,
+    mutationFn: (input: Parameters<typeof updateSystemConfigFn>[0]) => {
+      if (!hasLoadedSettings) {
+        throw new Error("System configuration has not loaded");
+      }
+      return updateSystemConfigFn(input);
+    },
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: CONFIG_KEYS.system }),
@@ -29,7 +37,12 @@ export function useSystemSetting() {
   });
 
   const saveSectionMutation = useMutation({
-    mutationFn: updateSystemConfigSectionFn,
+    mutationFn: (input: Parameters<typeof updateSystemConfigSectionFn>[0]) => {
+      if (!hasLoadedSettings) {
+        throw new Error("System configuration has not loaded");
+      }
+      return updateSystemConfigSectionFn(input);
+    },
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: CONFIG_KEYS.system }),
@@ -43,6 +56,10 @@ export function useSystemSetting() {
   return {
     settings: data,
     isLoading,
+    isFetching,
+    hasLoadedSettings,
+    error,
+    refetch,
     saveSettings: saveMutation.mutateAsync,
     saveSettingsSection: saveSectionMutation.mutateAsync,
   };

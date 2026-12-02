@@ -15,6 +15,7 @@ export const tagsCreateTool = defineMcpTool({
   name: "tags_create",
   description: "Create a new tag.",
   requiredScopes: TAGS_CREATE_REQUIRED_SCOPES,
+  requiredRole: "super-admin",
   inputSchema: McpTagCreateInputSchema,
   outputSchema: McpTagSchema,
   async handler(args, context) {

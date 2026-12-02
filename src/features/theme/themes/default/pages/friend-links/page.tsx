@@ -47,7 +47,7 @@ export function FriendLinksPage({
         <SiteInfoAndApplyRules siteInfo={siteInfo} applyRules={applyRules} />
 
         {/* Submit CTA */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6 pt-10 border-t border-border/40">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6 pt-10">
           <div className="space-y-1">
             <h3 className="text-sm font-medium text-foreground">
               {m.friend_links_join_title()}

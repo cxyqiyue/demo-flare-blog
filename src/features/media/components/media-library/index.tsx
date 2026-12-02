@@ -151,11 +151,22 @@ export function MediaLibrary() {
     currentProvider?.canMove !== false && moveFileKeys.length > 0;
 
   const handleBatchMoveSubmit = async (targetFolder: string) => {
-    await moveFiles.mutateAsync({
-      keys: moveFileKeys,
-      targetFolder,
-    });
-    setIsMoveOpen(false);
+    try {
+      const result = await moveFiles.mutateAsync({
+        keys: moveFileKeys,
+        targetFolder,
+      });
+      const committedWithCleanupWarning =
+        result.error === "MEDIA_SOURCE_DELETE_FAILED" &&
+        moveFileKeys.every((key) => result.movedKeys.includes(key));
+      if (
+        result.failedKeys.length === 0 &&
+        (!result.error || committedWithCleanupWarning)
+      )
+        setIsMoveOpen(false);
+    } catch {
+      // The mutation error handler reports transport failures; keep the dialog open.
+    }
   };
 
   const handleDeleteRequest = () => {
@@ -501,14 +512,21 @@ export function MediaLibrary() {
           onUpdateName={
             currentProvider?.canRename !== false
               ? async (key, name) => {
-                  await updateAsset.mutateAsync({ data: { key, name } });
+                  const result = await updateAsset.mutateAsync({
+                    data: { key, name },
+                  });
+                  return !result.error;
                 }
               : undefined
           }
           onMove={
             currentProvider?.canMove !== false
               ? async (key, targetFolder) => {
-                  await moveFile.mutateAsync({ key, targetFolder });
+                  const result = await moveFile.mutateAsync({
+                    key,
+                    targetFolder,
+                  });
+                  return !result.error;
                 }
               : undefined
           }
@@ -779,7 +797,7 @@ export function MediaLibrary() {
         startFolder={currentFolder}
         loadFolders={loadSubFolders}
         onClose={resetUpload}
-          onBackground={() => setIsUploadOpen(false)}
+        onBackground={() => setIsUploadOpen(false)}
         onFileSelect={
           uploadDisabled
             ? () => {}
@@ -862,14 +880,21 @@ export function MediaLibrary() {
         onUpdateName={
           currentProvider?.canRename !== false
             ? async (key, name) => {
-                await updateAsset.mutateAsync({ data: { key, name } });
+                const result = await updateAsset.mutateAsync({
+                  data: { key, name },
+                });
+                return !result.error;
               }
             : undefined
         }
         onMove={
           currentProvider?.canMove !== false
             ? async (key, targetFolder) => {
-                await moveFile.mutateAsync({ key, targetFolder });
+                const result = await moveFile.mutateAsync({
+                  key,
+                  targetFolder,
+                });
+                return !result.error;
               }
             : undefined
         }

@@ -150,14 +150,26 @@ export const DeleteFriendLinkInputSchema = z.object({
   id: z.number(),
 });
 
+// Public responses never share the management DTO, including cached legacy rows.
+export const PublicFriendLinkSchema = FriendLinkSelectSchema.pick({
+  id: true,
+  siteName: true,
+  siteUrl: true,
+  description: true,
+  logoUrl: true,
+}).extend({
+  // Fuwari retains its public avatar fallback without exposing account identifiers.
+  user: FriendLinkUserSchema.pick({ image: true }).nullable(),
+});
+
 // === Cache ===
 export const ApprovedFriendLinksResponseSchema = z.array(
-  FriendLinkWithUserSchema,
+  PublicFriendLinkSchema,
 );
 
 export const FRIEND_LINKS_CACHE_KEYS = {
   approvedList: (version: string) =>
-    ["friend-links", "approved", version] as const,
+    ["friend-links", "approved-public-v2", version] as const,
 } as const;
 
 // === Types ===
@@ -173,3 +185,4 @@ export type RejectFriendLinkInput = z.infer<typeof RejectFriendLinkInputSchema>;
 export type UpdateFriendLinkInput = z.infer<typeof UpdateFriendLinkInputSchema>;
 export type DeleteFriendLinkInput = z.infer<typeof DeleteFriendLinkInputSchema>;
 export type FriendLinkWithUser = z.infer<typeof FriendLinkWithUserSchema>;
+export type PublicFriendLink = z.infer<typeof PublicFriendLinkSchema>;

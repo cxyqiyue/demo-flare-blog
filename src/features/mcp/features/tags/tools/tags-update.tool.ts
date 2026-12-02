@@ -15,6 +15,7 @@ export const tagsUpdateTool = defineMcpTool({
   name: "tags_update",
   description: "Rename an existing tag.",
   requiredScopes: TAGS_UPDATE_REQUIRED_SCOPES,
+  requiredRole: "super-admin",
   inputSchema: McpTagUpdateInputSchema,
   outputSchema: McpTagSchema,
   async handler(args, context) {

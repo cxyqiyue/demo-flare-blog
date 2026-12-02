@@ -22,6 +22,7 @@ import {
 import type { Messages } from "@/lib/i18n";
 import { m } from "@/paraglide/messages";
 import { normalizeRedirectUrl } from "./normalize-redirect-url";
+import { useAuthFormRequest } from "./use-auth-form-request";
 
 const OTP_CODE_PATTERN = /^\d{6}$/;
 
@@ -57,6 +58,9 @@ export function useLoginForm(options: UseLoginFormOptions) {
   const form = useForm<LoginSchema>({
     resolver: standardSchemaResolver(loginSchema),
   });
+
+  const otpRequest = useAuthFormRequest();
+  const formSession = otpRequest.captureSession();
 
   // 重发冷却倒计时
   useEffect(() => {
@@ -100,112 +104,160 @@ export function useLoginForm(options: UseLoginFormOptions) {
   };
 
   const handleSendCode = async (data: LoginSchema): Promise<void> => {
-    if (challenge.isPending) {
-      toast.error(m.challenge_pending_hint());
-      return;
-    }
-
-    const result = await requestSendOtp({
-      email: data.email,
-      purpose: "login",
-      password: data.password,
-      turnstileToken: challenge.token,
-      altchaSolution: challenge.altchaSolution,
-    });
-
-    challenge.reset();
-
-    if (!result.ok) {
-      if (result.code === "RATE_LIMITED" && result.retryAfterMs) {
-        setResendSecondsLeft(Math.ceil(result.retryAfterMs / 1000));
+    const request = otpRequest.begin("send");
+    if (!request) return;
+    const isCurrent = () => {
+      const current = form.getValues();
+      return (
+        otpRequest.isCurrent(request) &&
+        current.email === data.email &&
+        current.password === data.password
+      );
+    };
+    try {
+      if (challenge.isPending) {
+        toast.error(m.challenge_pending_hint());
+        return;
       }
-      const description =
-        getOtpSendErrorMessage(result, m) ?? m.auth_error_default_desc();
-      toast.error(m.otp_toast_send_failed(), { description });
-      return;
+      const result = await requestSendOtp({
+        email: data.email,
+        purpose: "login",
+        password: data.password,
+        turnstileToken: challenge.token,
+        altchaSolution: challenge.altchaSolution,
+      });
+      if (!isCurrent()) return;
+      challenge.reset();
+      if (!result.ok) {
+        if (result.code === "RATE_LIMITED" && result.retryAfterMs) {
+          setResendSecondsLeft(Math.ceil(result.retryAfterMs / 1000));
+        }
+        const description =
+          getOtpSendErrorMessage(result, m) ?? m.auth_error_default_desc();
+        toast.error(m.otp_toast_send_failed(), { description });
+        return;
+      }
+      setOtpEmail(data.email.toLowerCase());
+      setResendSecondsLeft(OTP_RESEND_COOLDOWN_SECONDS);
+      setLoginStep("OTP");
+      form.setValue("otp", "");
+      toast.success(m.otp_toast_sent(), {
+        description: m.otp_toast_sent_desc(),
+      });
+    } catch {
+      if (isCurrent()) {
+        challenge.reset();
+        toast.error(m.otp_toast_send_failed(), {
+          description: m.auth_error_default_desc(),
+        });
+      }
+    } finally {
+      otpRequest.finish(request);
     }
-
-    setOtpEmail(data.email.toLowerCase());
-    setResendSecondsLeft(OTP_RESEND_COOLDOWN_SECONDS);
-    setLoginStep("OTP");
-    form.setValue("otp", "");
-    toast.success(m.otp_toast_sent(), { description: m.otp_toast_sent_desc() });
   };
 
   const handleVerify = async (data: LoginSchema): Promise<void> => {
-    if (challenge.isPending) {
-      toast.error(m.challenge_pending_hint());
-      return;
-    }
+    const request = otpRequest.begin("verify");
+    if (!request) return;
+    const isCurrent = () => {
+      const current = form.getValues();
+      return (
+        otpRequest.isCurrent(request) &&
+        current.email === data.email &&
+        current.password === data.password
+      );
+    };
+    try {
+      if (challenge.isPending) {
+        toast.error(m.challenge_pending_hint());
+        return;
+      }
+      const code = data.otp?.trim() ?? "";
+      if (!OTP_CODE_PATTERN.test(code)) {
+        form.setError("otp", {
+          type: "manual",
+          message: m.otp_code_invalid_format(),
+        });
+        return;
+      }
+      setLoginStep("VERIFYING");
 
-    const code = data.otp?.trim() ?? "";
-    if (!OTP_CODE_PATTERN.test(code)) {
-      form.setError("otp", {
-        type: "manual",
-        message: m.otp_code_invalid_format(),
-      });
-      return;
-    }
-    setLoginStep("VERIFYING");
-
-    const { error } = await runSessionTransition(
-      queryClient,
-      () =>
-        authClient.signIn.email({
-          email: data.email,
-          password: data.password,
-          fetchOptions: {
-            headers: {
-              "X-Otp": code,
-              "X-Turnstile-Token": challenge.token || "",
-              "X-Altcha-Solution": challenge.altchaSolution || "",
-            },
-          },
-        }),
-      (result) => sessionQueryIdentity(result.data?.user),
-    );
-    challenge.reset();
-
-    if (error) {
-      // 验证码一次性：失败或过期时回到输入态，重新获取后再试
-      setLoginStep("OTP");
-      const description =
-        getLoginAuthErrorMessage(error, m) ?? m.auth_error_default_desc();
-
-      toast.error(m.login_error_default(), {
-        description,
-        action: isEmailNotVerifiedError(error)
-          ? {
-              label: m.login_resend_verification(),
-              onClick: () => {
-                void handleResendVerification();
+      const { error } = await runSessionTransition(
+        queryClient,
+        () =>
+          authClient.signIn.email({
+            email: data.email,
+            password: data.password,
+            fetchOptions: {
+              headers: {
+                "X-Otp": code,
+                "X-Turnstile-Token": challenge.token || "",
+                "X-Altcha-Solution": challenge.altchaSolution || "",
               },
-            }
-          : undefined,
-      });
-      return;
+            },
+          }),
+        (result) => sessionQueryIdentity(result.data?.user),
+      );
+      if (!isCurrent()) return;
+      challenge.reset();
+
+      if (error) {
+        // 验证码一次性：失败或过期时回到输入态，重新获取后再试
+        setLoginStep("OTP");
+        const description =
+          getLoginAuthErrorMessage(error, m) ?? m.auth_error_default_desc();
+
+        toast.error(m.login_error_default(), {
+          description,
+          action: isEmailNotVerifiedError(error)
+            ? {
+                label: m.login_resend_verification(),
+                onClick: () => {
+                  void handleResendVerification();
+                },
+              }
+            : undefined,
+        });
+        return;
+      }
+
+      setLoginStep("SUCCESS");
+
+      setTimeout(() => {
+        if (!isCurrent()) return;
+        void performRedirect(redirectTo, previousLocation);
+        toast.success(m.login_toast_success());
+      }, 800);
+    } catch {
+      if (isCurrent()) {
+        challenge.reset();
+        setLoginStep("OTP");
+        toast.error(m.login_error_default(), {
+          description: m.auth_error_default_desc(),
+        });
+      }
+    } finally {
+      otpRequest.finish(request);
     }
-
-    setLoginStep("SUCCESS");
-
-    setTimeout(() => {
-      void performRedirect(redirectTo, previousLocation);
-      toast.success(m.login_toast_success());
-    }, 800);
   };
 
   const onSubmit = (data: LoginSchema) => {
+    if (!otpRequest.isSessionCurrent(formSession)) return;
     if (loginStep === "OTP") return handleVerify(data);
-    return handleSendCode(data);
+    if (loginStep === "IDLE" && resendSecondsLeft <= 0)
+      return handleSendCode(data);
   };
 
   const handleResendCode = async () => {
-    if (resendSecondsLeft > 0) return;
+    if (!otpRequest.isSessionCurrent(formSession)) return;
+    if (loginStep !== "OTP" || resendSecondsLeft > 0) return;
     const data = form.getValues();
     await handleSendCode(data);
   };
 
   const handleBackToCredentials = () => {
+    otpRequest.invalidate();
+    challenge.reset();
     setLoginStep("IDLE");
     setOtpEmail(null);
     setResendSecondsLeft(0);
@@ -258,7 +310,8 @@ export function useLoginForm(options: UseLoginFormOptions) {
     errors: form.formState.errors,
     handleSubmit: form.handleSubmit(onSubmit),
     loginStep,
-    isSubmitting: form.formState.isSubmitting,
+    isSubmitting: form.formState.isSubmitting || otpRequest.isVerifying,
+    isSendingOtp: otpRequest.isSendingOtp,
     challengePending: challenge.isPending,
     loginSchema,
     otpEmail,

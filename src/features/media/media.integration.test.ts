@@ -524,10 +524,14 @@ describe("MediaService", () => {
       );
 
       await waitForBackgroundTasks(adminContext.executionCtx);
-      expect(Storage.deleteKeys).toHaveBeenCalledWith(adminContext.env, [
+      expect(Storage.deleteFromR2).toHaveBeenCalledWith(
+        adminContext.env,
         "photos/a.png",
+      );
+      expect(Storage.deleteFromR2).toHaveBeenCalledWith(
+        adminContext.env,
         "photos/",
-      ]);
+      );
 
       const list = await MediaService.getMediaList(adminContext, {
         search: "a.png",
@@ -580,8 +584,14 @@ describe("MediaService", () => {
       });
 
       await waitForBackgroundTasks(adminContext.executionCtx);
-      expect(Storage.deleteFromR2).toHaveBeenCalledWith(adminContext.env, "photos/a.png");
-      expect(Storage.deleteFromR2).not.toHaveBeenCalledWith(adminContext.env, "photos/b.png");
+      expect(Storage.deleteFromR2).toHaveBeenCalledWith(
+        adminContext.env,
+        "photos/a.png",
+      );
+      expect(Storage.deleteFromR2).not.toHaveBeenCalledWith(
+        adminContext.env,
+        "photos/b.png",
+      );
 
       // Linked file stays, unlinked file removed
       const list = await MediaService.getMediaList(adminContext, {});
@@ -617,7 +627,13 @@ describe("MediaService", () => {
         targetFolder: "photos",
       });
 
-      expect(result).toEqual({ moved: 2, skipped: 1 });
+      expect(result).toEqual({
+        moved: 2,
+        skipped: 1,
+        movedKeys: ["a.png", "b.png"],
+        failedKeys: [],
+        skippedKeys: ["photos/"],
+      });
 
       expect(Storage.copyObject).toHaveBeenCalledWith(
         adminContext.env,
@@ -648,7 +664,7 @@ describe("MediaService", () => {
       expect(keys).not.toContain("b.png");
     });
 
-    it("should stop on first failing file and report moved count", async () => {
+    it("should report exact committed and failed keys", async () => {
       const MediaRepo = await import("./data/media.data");
       await MediaRepo.insertMedia(adminContext.db, {
         key: "a.png",
@@ -665,7 +681,10 @@ describe("MediaService", () => {
 
       expect(result.moved).toBe(1);
       expect(result.skipped).toBe(0);
-      expect(result.error?.reason).toBe("MEDIA_NOT_FOUND");
+      expect(result.error).toBe("MEDIA_NOT_FOUND");
+      expect(result.movedKeys).toEqual(["a.png"]);
+      expect(result.failedKeys).toEqual(["missing-b.png"]);
+      expect(result.skippedKeys).toEqual([]);
 
       const list = await MediaService.getMediaList(adminContext, {});
       expect(list.items.map((m) => m.key)).toContain("photos/a.png");
@@ -686,7 +705,13 @@ describe("MediaService", () => {
         targetFolder: "",
       });
 
-      expect(result).toEqual({ moved: 1, skipped: 0 });
+      expect(result).toEqual({
+        moved: 1,
+        skipped: 0,
+        movedKeys: ["sub/a.png"],
+        failedKeys: [],
+        skippedKeys: [],
+      });
       expect(Storage.copyObject).toHaveBeenCalledWith(
         adminContext.env,
         "sub/a.png",

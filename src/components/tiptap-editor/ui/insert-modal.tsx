@@ -10,7 +10,7 @@ import {
   X,
 } from "lucide-react";
 import type React from "react";
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useArticleImageHostingConfig } from "@/features/image-hosting/hooks/use-article-image-hosting-config";
 import { useMediaPicker } from "@/features/media/components/media-library/hooks";
@@ -23,6 +23,7 @@ export type ModalType = "LINK" | "IMAGE" | null;
 
 interface InsertModalProps {
   type: ModalType;
+  sessionId?: number;
   initialUrl?: string;
   onClose: () => void;
   onSubmit: (url: string, attrs?: { width?: number; height?: number }) => void;
@@ -101,6 +102,7 @@ MediaItem.displayName = "MediaItem";
 
 const InsertModalInternal: React.FC<InsertModalProps> = ({
   type,
+  sessionId,
   initialUrl = "",
   onClose,
   onSubmit,
@@ -123,6 +125,26 @@ const InsertModalInternal: React.FC<InsertModalProps> = ({
   const [uploadIndex, setUploadIndex] = useState(0);
   const [uploadTotal, setUploadTotal] = useState(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const uploadSessionRef = useRef(0);
+  const uploadingRef = useRef(false);
+
+  useLayoutEffect(() => {
+    uploadSessionRef.current += 1;
+    uploadingRef.current = false;
+    setUploading(false);
+    setUploadProgress(null);
+    setUploadIndex(0);
+    setUploadTotal(0);
+    return () => {
+      uploadSessionRef.current += 1;
+    };
+  }, [type, sessionId]);
+
+  const handleClose = () => {
+    uploadSessionRef.current += 1;
+    uploadingRef.current = false;
+    onClose();
+  };
 
   const { enabled: articleImageHostingEnabled } =
     useArticleImageHostingConfig();
@@ -164,42 +186,60 @@ const InsertModalInternal: React.FC<InsertModalProps> = ({
     }
   }, [initialUrl, type, setSearchQuery]);
 
-  const uploadWithOptions = async (file: File) => {
+  const uploadWithOptions = async (file: File, session: number) => {
     if (!onFileUpload) return null;
     setUploadProgress(0);
     try {
-      return await onFileUpload(file, (fraction) =>
-        setUploadProgress(Math.max(0, Math.min(1, fraction))),
-      );
+      return await onFileUpload(file, (fraction) => {
+        if (uploadSessionRef.current === session) {
+          setUploadProgress(Math.max(0, Math.min(1, fraction)));
+        }
+      });
     } finally {
-      setUploadProgress(null);
+      if (uploadSessionRef.current === session) setUploadProgress(null);
     }
   };
 
   const handleFileUpload = async (file: File) => {
-    if (!onFileUpload) return;
+    if (!onFileUpload || type !== "IMAGE" || uploadingRef.current) return;
+    const session = uploadSessionRef.current;
+    uploadingRef.current = true;
     setUploading(true);
     setUploadTotal(1);
     setUploadIndex(1);
     try {
-      const url = await uploadWithOptions(file);
+      const url = await uploadWithOptions(file, session);
+      if (uploadSessionRef.current !== session) return;
       if (url) {
         onSubmit(url);
       }
     } finally {
-      setUploading(false);
+      if (uploadSessionRef.current === session) {
+        uploadingRef.current = false;
+        setUploading(false);
+      }
     }
   };
 
   const handleFilesUpload = async (files: Array<File>) => {
-    if (!onFileUpload || files.length === 0) return;
+    if (
+      !onFileUpload ||
+      type !== "IMAGE" ||
+      files.length === 0 ||
+      uploadingRef.current
+    )
+      return;
+    const session = uploadSessionRef.current;
+    uploadingRef.current = true;
     setUploading(true);
     setUploadTotal(files.length);
     try {
       const results: Array<EditorImageUploadResult> = [];
       for (let i = 0; i < files.length; i += 1) {
+        if (uploadSessionRef.current !== session) return;
         setUploadIndex(i + 1);
-        const url = await uploadWithOptions(files[i]);
+        const url = await uploadWithOptions(files[i], session);
+        if (uploadSessionRef.current !== session) return;
         if (url) {
           results.push({ url });
         }
@@ -212,7 +252,10 @@ const InsertModalInternal: React.FC<InsertModalProps> = ({
         }
       }
     } finally {
-      setUploading(false);
+      if (uploadSessionRef.current === session) {
+        uploadingRef.current = false;
+        setUploading(false);
+      }
     }
   };
 
@@ -228,6 +271,7 @@ const InsertModalInternal: React.FC<InsertModalProps> = ({
   };
 
   const handleSubmit = () => {
+    if (!type || uploadingRef.current) return;
     const trimmed = inputUrl.trim();
     if (activeType === "LINK") {
       // Allow empty submit to support "remove link" when editing an existing link.
@@ -260,7 +304,7 @@ const InsertModalInternal: React.FC<InsertModalProps> = ({
       {/* Backdrop */}
       <div
         className="absolute inset-0 bg-background/80 backdrop-blur-sm"
-        onClick={onClose}
+        onClick={handleClose}
       />
 
       {/* Modal Content - Command Palette Style */}
@@ -298,7 +342,7 @@ const InsertModalInternal: React.FC<InsertModalProps> = ({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleClose}
             className="p-2 text-muted-foreground hover:text-foreground transition-colors hover:bg-muted/10"
           >
             <X size={18} strokeWidth={1.5} />
@@ -453,7 +497,7 @@ const InsertModalInternal: React.FC<InsertModalProps> = ({
         <div className="flex items-center justify-end gap-0 border-t border-border/50">
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleClose}
             className="flex-1 px-6 py-4 text-xs font-mono font-bold uppercase tracking-widest text-muted-foreground hover:text-foreground hover:bg-muted/10 transition-colors border-r border-border/50"
           >
             [ {m.editor_insert_cancel()} ]

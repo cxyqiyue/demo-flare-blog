@@ -145,10 +145,14 @@ async function commitNdjson(
   config: HuggingFaceChannel,
   lines: Array<Record<string, unknown>>,
   summary: string,
-): Promise<Result<{ success: boolean }, HfError>> {
+  parentCommit?: string,
+): Promise<Result<{ success: boolean; commitOid?: string }, HfError>> {
   const repo = config.repo!.trim();
   const body = [
-    JSON.stringify({ key: "header", value: { summary } }),
+    JSON.stringify({
+      key: "header",
+      value: { summary, ...(parentCommit ? { parentCommit } : {}) },
+    }),
     ...lines.map((line) => JSON.stringify(line)),
   ].join("\n");
 
@@ -163,6 +167,18 @@ async function commitNdjson(
       reason: "HUGGINGFACE_COMMIT_FAILED",
       message: await readError(response),
     });
+  }
+  if (parentCommit) {
+    const result = (await response.json()) as { commitOid?: unknown };
+    if (
+      typeof result.commitOid !== "string" ||
+      !/^[a-f0-9]{40}$/i.test(result.commitOid)
+    )
+      return err({
+        reason: "HUGGINGFACE_COMMIT_FAILED",
+        message: "Missing committed revision",
+      });
+    return ok({ success: true, commitOid: result.commitOid });
   }
   return ok({ success: true });
 }
@@ -498,6 +514,7 @@ export async function listAllHuggingFacePaths(
 export async function deleteHuggingFaceFiles(
   config: HuggingFaceChannel,
   paths: string[],
+  parentCommit?: string,
 ): Promise<Result<{ deleted: number }, HfError>> {
   const token = config.token?.trim();
   const repo = config.repo?.trim();
@@ -508,6 +525,13 @@ export async function deleteHuggingFaceFiles(
     });
   }
   if (paths.length === 0) return ok({ deleted: 0 });
+  // Conditional cleanup is one commit. Never partially delete a large folder
+  // then reuse an obsolete parent revision for a second chunk.
+  if (parentCommit && paths.length > 50)
+    return err({
+      reason: "HUGGINGFACE_DELETE_FAILED",
+      message: "Conditional cleanup is limited to 50 paths",
+    });
 
   try {
     const CHUNK = 50;
@@ -521,6 +545,7 @@ export async function deleteHuggingFaceFiles(
           value: { path },
         })),
         `Delete ${chunk.length} file(s) via media library`,
+        parentCommit,
       );
       if (result.error) return result;
       deleted += chunk.length;
@@ -529,6 +554,147 @@ export async function deleteHuggingFaceFiles(
   } catch (error) {
     return err({
       reason: "HUGGINGFACE_DELETE_FAILED",
+      message: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
+/** Copy against a pinned branch head; a concurrent commit fails closed. */
+export async function copyHuggingFaceFile(
+  config: HuggingFaceChannel,
+  fromPath: string,
+  toPath: string,
+  parentCommit?: string,
+): Promise<Result<{ success: boolean; commitOid?: string }, HfError>> {
+  const repo = config.repo?.trim();
+  if (!repo || !config.token?.trim())
+    return err({
+      reason: "HUGGINGFACE_NOT_CONFIGURED",
+      message: "Token and repo required",
+    });
+  try {
+    // Folder copies chain the previous receipt instead of silently rebasing
+    // onto a head that may contain uncopied replacements of earlier sources.
+    const head = await fetch(
+      HF_BASE +
+        "/api/datasets/" +
+        repo +
+        "/revision/" +
+        encodeURIComponent(parentCommit ?? "main"),
+      { headers: hfHeaders(config) },
+    );
+    if (!head.ok)
+      return err({
+        reason: "HUGGINGFACE_COPY_FAILED",
+        message: await readError(head),
+      });
+    const { sha } = (await head.json()) as { sha?: unknown };
+    if (
+      typeof sha !== "string" ||
+      !/^[a-f0-9]{40}$/i.test(sha) ||
+      (parentCommit && sha !== parentCommit)
+    )
+      return err({
+        reason: "HUGGINGFACE_COPY_FAILED",
+        message: "Missing or unexpected branch revision",
+      });
+    const atRevision = (path: string) =>
+      buildHfResolveUrl(repo, path).replace(
+        "/resolve/main/",
+        "/resolve/" + sha + "/",
+      );
+    // Match the official Hub client probe: a range GET is the supported
+    // file-existence request and distinguishes a true missing entry from a
+    // missing repo/revision or an authorization failure.
+    const target = await fetch(atRevision(toPath), {
+      method: "GET",
+      headers: hfHeaders(config, {
+        Range: "bytes=0-0",
+        Accept: "application/vnd.xet-fileinfo+json, */*",
+      }),
+    });
+    const targetMissing =
+      target.status === 404 &&
+      target.headers.get("X-Error-Code") === "EntryNotFound";
+    await target.body?.cancel();
+    if (!targetMissing)
+      return err({
+        reason: target.ok ? "MEDIA_TARGET_EXISTS" : "HUGGINGFACE_COPY_FAILED",
+        message: "Destination is present or could not be checked",
+      });
+    const source = await fetch(atRevision(fromPath), {
+      headers: hfHeaders(config),
+    });
+    if (!source.ok)
+      return err({
+        reason: "HUGGINGFACE_COPY_FAILED",
+        message: await readError(source),
+      });
+    // The direct-commit path is deliberately bounded; remote files outside
+    // this capability stay at their original paths rather than using LFS here.
+    const size = Number(source.headers.get("content-length"));
+    if (
+      !source.headers.has("content-length") ||
+      !Number.isSafeInteger(size) ||
+      size < 0 ||
+      size > MAX_DIRECT_COMMIT_BYTES ||
+      !source.body
+    ) {
+      await source.body?.cancel();
+      return err({
+        reason: "HUGGINGFACE_COPY_FAILED",
+        message: "Source exceeds direct-commit limit or has unknown size",
+      });
+    }
+    const reader = source.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let length = 0;
+    try {
+      for (;;) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        length += chunk.value.byteLength;
+        if (length > MAX_DIRECT_COMMIT_BYTES) {
+          await reader.cancel();
+          return err({
+            reason: "HUGGINGFACE_COPY_FAILED",
+            message: "Source exceeds direct-commit limit",
+          });
+        }
+        chunks.push(chunk.value);
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    if (length !== size)
+      return err({
+        reason: "HUGGINGFACE_COPY_FAILED",
+        message: "Source length changed",
+      });
+    const content = new Uint8Array(length);
+    let offset = 0;
+    for (const chunk of chunks) {
+      content.set(chunk, offset);
+      offset += chunk.length;
+    }
+    return await commitNdjson(
+      config,
+      [
+        {
+          key: "file",
+          value: {
+            path: toPath,
+            content: arrayBufferToBase64(content.buffer),
+            encoding: "base64",
+          },
+        },
+      ],
+      "Copy " + fromPath + " to " + toPath,
+      sha,
+    );
+  } catch (error) {
+    return err({
+      reason: "HUGGINGFACE_COPY_FAILED",
       message: error instanceof Error ? error.message : String(error),
     });
   }

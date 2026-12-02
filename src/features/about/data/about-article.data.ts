@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { AboutArticleTable } from "@/lib/db/schema";
 
 export async function findAboutArticle(db: DB) {
@@ -30,7 +30,7 @@ export async function updateAboutArticle(
 ) {
   const [article] = await db
     .update(AboutArticleTable)
-    .set(data)
+    .set({ ...data, renderedHtml: null, renderVersion: null })
     .where(eq(AboutArticleTable.id, id))
     .returning();
   return article;
@@ -44,11 +44,17 @@ export async function updateRenderedCache(
   db: DB,
   id: number,
   data: { renderedHtml: string; renderVersion: string },
+  sourceMarkdown: string,
 ) {
   await db
     .update(AboutArticleTable)
     .set(data)
-    .where(eq(AboutArticleTable.id, id));
+    .where(
+      and(
+        eq(AboutArticleTable.id, id),
+        eq(AboutArticleTable.markdown, sourceMarkdown),
+      ),
+    );
 }
 
 /**

@@ -13,7 +13,9 @@ import * as MomentRepo from "./data/moments.data";
 import type {
   CreateMomentInput,
   DeleteMomentInput,
+  GetMomentLikeStateInput,
   GetPublicMomentsPageInput,
+  MomentLikeState,
   ToggleMomentLikeInput,
   UpdateMomentInput,
 } from "./moments.schema";
@@ -245,6 +247,29 @@ export async function deleteMoment(
 }
 
 // ============ Authed User Methods ============
+
+/** Uncached, bounded to this page and to the authenticated principal. */
+export async function getMomentLikeState(
+  context: DbContext & AuthContext,
+  data: GetMomentLikeStateInput,
+): Promise<MomentLikeState> {
+  const momentIds = [...new Set(data.momentIds)];
+  if (!momentIds.length) return { likedIds: [], likeCounts: {} };
+  const [likedIds, likeCounts] = await Promise.all([
+    MomentRepo.getLikedMomentIdsByUser(
+      context.db,
+      context.session.user.id,
+      momentIds,
+    ),
+    MomentRepo.countMomentLikesForIds(context.db, momentIds),
+  ]);
+  return {
+    likedIds,
+    likeCounts: Object.fromEntries(
+      momentIds.map((id) => [id, likeCounts[id] ?? 0]),
+    ),
+  };
+}
 
 export async function toggleMomentLike(
   context: DbContext & { executionCtx: ExecutionContext } & AuthContext,

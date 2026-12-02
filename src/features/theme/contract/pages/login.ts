@@ -14,6 +14,8 @@ export interface LoginFormData {
   handleSubmit: (e?: React.BaseSyntheticEvent) => Promise<void>;
   loginStep: LoginStep;
   isSubmitting: boolean;
+  /** OTP 发送独立于 RHF 提交状态，重发时同样阻止验证。 */
+  isSendingOtp: boolean;
   /** 人机验证未通过时阻止邮箱登录请求 */
   challengePending: boolean;
   /** 验证码已发送到的邮箱（OTP 步骤展示） */

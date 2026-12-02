@@ -62,6 +62,9 @@ export const Editor = memo(function Editor({
   const formulaOpenerKeyRef = useRef(Symbol("formula-modal-opener"));
   const [modalOpen, setModalOpen] = useState<ModalType>(null);
   const [modalInitialUrl, setModalInitialUrl] = useState("");
+  const [modalSessionId, setModalSessionId] = useState(0);
+  const modalSessionRef = useRef(0);
+  const modalTypeRef = useRef<ModalType>(null);
   const [formulaModalOpen, setFormulaModalOpen] = useState(false);
   const [formulaPayload, setFormulaPayload] = useState<{
     mode: FormulaMode;
@@ -70,6 +73,8 @@ export const Editor = memo(function Editor({
   }>({ mode: "inline", initialLatex: "", editContext: null });
 
   const editorRef = useRef<TiptapEditor | null>(null);
+  const editableRef = useRef(editable);
+  editableRef.current = editable;
   const handlePaste = useCallback(
     createMarkdownPasteHandler(() => editorRef.current),
     [],
@@ -84,6 +89,8 @@ export const Editor = memo(function Editor({
       onCreated?.(currentEditor);
     },
     onDestroy: () => {
+      modalSessionRef.current += 1;
+      modalTypeRef.current = null;
       editorRef.current = null;
     },
     onUpdate: ({ editor: currentEditor }) => {
@@ -102,13 +109,31 @@ export const Editor = memo(function Editor({
     immediatelyRender: false,
   });
 
+  useEffect(
+    () => () => {
+      modalSessionRef.current += 1;
+      modalTypeRef.current = null;
+    },
+    [],
+  );
+
+  const closeInsertModal = () => {
+    modalSessionRef.current += 1;
+    modalTypeRef.current = null;
+    setModalOpen(null);
+  };
+
   const openLinkModal = useCallback(() => {
+    modalTypeRef.current = "LINK";
+    setModalSessionId(++modalSessionRef.current);
     const previousUrl = editor?.getAttributes("link").href;
     setModalInitialUrl(previousUrl || "");
     setModalOpen("LINK");
   }, [editor]);
 
   const openImageModal = useCallback(() => {
+    modalTypeRef.current = "IMAGE";
+    setModalSessionId(++modalSessionRef.current);
     setModalInitialUrl("");
     setModalOpen("IMAGE");
   }, []);
@@ -191,6 +216,15 @@ export const Editor = memo(function Editor({
     url: string,
     attrs?: { width?: number; height?: number },
   ) => {
+    if (
+      modalSessionRef.current !== modalSessionId ||
+      modalTypeRef.current !== modalOpen ||
+      !editor ||
+      editor.isDestroyed ||
+      editorRef.current !== editor ||
+      !editableRef.current
+    )
+      return;
     if (modalOpen === "LINK") {
       if (url === "") {
         editor?.chain().focus().extendMarkRange("link").unsetLink().run();
@@ -208,11 +242,20 @@ export const Editor = memo(function Editor({
       }
     }
 
-    setModalOpen(null);
+    closeInsertModal();
   };
 
   const handleFilesUploaded = useCallback(
     (results: Array<{ url: string; width?: number; height?: number }>) => {
+      if (
+        modalSessionRef.current !== modalSessionId ||
+        modalTypeRef.current !== "IMAGE" ||
+        !editor ||
+        editor.isDestroyed ||
+        editorRef.current !== editor ||
+        !editableRef.current
+      )
+        return;
       for (const item of results) {
         editor
           ?.chain()
@@ -220,9 +263,9 @@ export const Editor = memo(function Editor({
           .setImage({ src: item.url, ...item })
           .run();
       }
-      setModalOpen(null);
+      closeInsertModal();
     },
-    [editor],
+    [editor, editable, modalSessionId],
   );
 
   const handleFileUpload = useCallback(
@@ -273,8 +316,9 @@ export const Editor = memo(function Editor({
       {editable && (
         <InsertModal
           type={modalOpen}
+          sessionId={modalSessionId}
           initialUrl={modalInitialUrl}
-          onClose={() => setModalOpen(null)}
+          onClose={closeInsertModal}
           onSubmit={handleModalSubmit}
           onFileUpload={handleFileUpload}
           onFilesUploaded={handleFilesUploaded}

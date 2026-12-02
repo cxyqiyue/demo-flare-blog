@@ -1,6 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import { Loader2, Upload } from "lucide-react";
-import { useId, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 import { useFormContext } from "react-hook-form";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -13,12 +13,30 @@ import { m } from "@/paraglide/messages";
 interface AssetUploadFieldProps {
   name: string;
   assetPath: string;
+  /** Stable logical field identity for indexed fields, e.g. a useFieldArray row id. */
+  identity?: string;
   accept: string;
   label: string;
   hint?: string;
   placeholder?: string;
   readOnly?: boolean;
   error?: string;
+}
+
+interface UploadBinding {
+  name: string;
+  assetPath: string;
+  identity: string;
+  revision: number;
+  active: boolean;
+}
+
+interface UploadRequest {
+  file: File;
+  binding: UploadBinding;
+  revision: number;
+  value: unknown;
+  sequence: number;
 }
 
 function getPreviewUrl(value: string): string | null {
@@ -34,6 +52,7 @@ function getPreviewUrl(value: string): string | null {
 export function AssetUploadField({
   name,
   assetPath,
+  identity = name,
   accept,
   label,
   hint,
@@ -41,25 +60,75 @@ export function AssetUploadField({
   readOnly,
   error,
 }: AssetUploadFieldProps) {
-  const { register, setValue, watch } = useFormContext();
+  const { register, setValue, getValues, subscribe, watch } = useFormContext();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const bindingRef = useRef<UploadBinding | null>(null);
+  const sequenceRef = useRef(0);
+  const targetRef = useRef({ name, assetPath, identity });
+  targetRef.current = { name, assetPath, identity };
   const id = useId();
 
   const value = watch(name);
   const previewUrl = getPreviewUrl(value);
 
+  useEffect(() => {
+    const binding: UploadBinding = {
+      name,
+      assetPath,
+      identity,
+      revision: 0,
+      active: true,
+    };
+    bindingRef.current = binding;
+    // Observe RHF writes synchronously, including edits reverted to the launch
+    // value and array changes before React has committed the new row positions.
+    const unsubscribe = subscribe({
+      formState: { values: true },
+      callback: ({ name: changedName }) => {
+        if (
+          !changedName ||
+          changedName === name ||
+          name.startsWith(`${changedName}.`)
+        ) {
+          binding.revision += 1;
+        }
+      },
+    });
+    return () => {
+      binding.active = false;
+      unsubscribe();
+    };
+  }, [name, assetPath, identity, subscribe]);
+
+  const isCurrentUpload = (request: UploadRequest) => {
+    const target = targetRef.current;
+    const binding = request.binding;
+    return (
+      binding.active &&
+      binding === bindingRef.current &&
+      binding.name === target.name &&
+      binding.identity === target.identity &&
+      binding.assetPath === target.assetPath &&
+      request.sequence === sequenceRef.current &&
+      request.revision === binding.revision &&
+      Object.is(getValues(binding.name), request.value)
+    );
+  };
+
   const uploadMutation = useMutation({
-    mutationFn: async (file: File) => {
+    mutationFn: async ({ file, binding }: UploadRequest) => {
       const formData = new FormData();
       formData.append("file", file);
-      formData.append("assetPath", assetPath);
+      formData.append("assetPath", binding.assetPath);
       return uploadSiteAssetFn({ data: formData });
     },
-    onSuccess: (result) => {
-      setValue(name, result.url, { shouldDirty: true });
+    onSuccess: (result, request) => {
+      if (!isCurrentUpload(request)) return;
+      setValue(request.binding.name, result.url, { shouldDirty: true });
       toast.success(m.settings_asset_upload_success());
     },
-    onError: (err) => {
+    onError: (err, request) => {
+      if (!isCurrentUpload(request)) return;
       toast.error(m.settings_asset_upload_fail(), {
         description: err instanceof Error ? err.message : undefined,
       });
@@ -68,8 +137,15 @@ export function AssetUploadField({
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      uploadMutation.mutate(file);
+    const binding = bindingRef.current;
+    if (file && binding?.active) {
+      uploadMutation.mutate({
+        file,
+        binding,
+        revision: binding.revision,
+        value: getValues(binding.name),
+        sequence: ++sequenceRef.current,
+      });
     }
     e.target.value = "";
   };

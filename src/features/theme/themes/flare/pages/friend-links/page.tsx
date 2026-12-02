@@ -43,7 +43,7 @@ export function FriendLinksPage({
 
         <div className="space-y-8 border-t border-border/50 px-5 py-6 md:px-8 md:py-7">
           <SiteInfoAndApplyRules siteInfo={siteInfo} applyRules={applyRules} />
-          <div className="flex flex-col justify-between gap-4 border-t border-border/50 pt-6 sm:flex-row sm:items-center">
+          <div className="flex flex-col justify-between gap-4 pt-6 sm:flex-row sm:items-center">
             <div className="space-y-1">
               <h3 className="text-sm font-medium text-foreground">
                 {m.friend_links_join_title()}

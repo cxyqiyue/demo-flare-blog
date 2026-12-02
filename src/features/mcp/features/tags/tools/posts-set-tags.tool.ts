@@ -20,6 +20,7 @@ export const postsSetTagsTool = defineMcpTool({
   description:
     "Replace all tags on a post. Missing tags are created automatically.",
   requiredScopes: POSTS_SET_TAGS_REQUIRED_SCOPES,
+  requiredRole: "super-admin",
   inputSchema: McpPostSetTagsInputSchema,
   outputSchema: McpPostSetTagsOutputSchema,
   async handler(args, context) {

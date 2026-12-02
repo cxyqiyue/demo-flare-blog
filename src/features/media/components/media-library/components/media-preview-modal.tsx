@@ -16,7 +16,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { FlareDialog } from "@/components/ui/flare-dialog";
@@ -40,8 +40,8 @@ import { FolderDropdown } from "./folder-dropdown";
 interface MediaPreviewModalProps {
   asset: MediaDirectoryFile | null;
   onClose: () => void;
-  onUpdateName?: (key: string, name: string) => Promise<void>;
-  onMove?: (key: string, targetFolder: string) => Promise<void>;
+  onUpdateName?: (key: string, name: string) => Promise<boolean>;
+  onMove?: (key: string, targetFolder: string) => Promise<boolean>;
   onDelete?: (key: string) => Promise<void>;
   folders?: MediaFolder[];
   currentFolder?: string;
@@ -86,28 +86,37 @@ export function MediaPreviewModal({
   // Move state
   const [isMoving, setIsMoving] = useState(false);
   const [targetFolder, setTargetFolder] = useState(currentFolder);
+  const assetSession = useRef(0);
 
   useEffect(() => {
+    assetSession.current += 1;
     if (asset) {
       setActiveAsset(asset);
       setEditName(asset.fileName);
       setIsEditing(false);
       setIsDeleting(false);
+      setIsSaving(false);
+      setIsMoving(false);
       setTargetFolder(currentFolder);
     }
+    return () => {
+      assetSession.current += 1;
+    };
   }, [asset]);
   const handleSaveName = async () => {
-    if (!activeAsset || !editName.trim() || !onUpdateName) return;
+    if (!asset || !activeAsset || !editName.trim() || !onUpdateName || isSaving)
+      return;
 
+    const session = assetSession.current;
     setIsSaving(true);
     try {
-      await onUpdateName(activeAsset.key, editName);
-      setActiveAsset((prev) => (prev ? { ...prev, fileName: editName } : null));
-      setIsEditing(false);
+      const succeeded = await onUpdateName(activeAsset.key, editName.trim());
+      // External providers may change both key and URL. Reopen from fresh data.
+      if (succeeded && session === assetSession.current) onClose();
     } catch (error) {
       console.error("Failed to update name:", error);
     } finally {
-      setIsSaving(false);
+      if (session === assetSession.current) setIsSaving(false);
     }
   };
 
@@ -155,15 +164,16 @@ export function MediaPreviewModal({
   };
 
   const handleMove = async () => {
-    if (!activeAsset || !onMove) return;
+    if (!asset || !activeAsset || !onMove || isMoving) return;
+    const session = assetSession.current;
     setIsMoving(true);
     try {
-      await onMove(activeAsset.key, targetFolder);
-      onClose();
+      const succeeded = await onMove(activeAsset.key, targetFolder);
+      if (succeeded && session === assetSession.current) onClose();
     } catch (error) {
       console.error("Move failed:", error);
     } finally {
-      setIsMoving(false);
+      if (session === assetSession.current) setIsMoving(false);
     }
   };
 
@@ -257,6 +267,7 @@ export function MediaPreviewModal({
                 type="button"
                 variant="outline"
                 onClick={() => setIsEditing(true)}
+                aria-label={m.media_preview_btn_rename()}
               >
                 <Pencil size={16} />
                 重命名
@@ -461,6 +472,7 @@ export function MediaPreviewModal({
                   />
                   <Button
                     onClick={handleSaveName}
+                    aria-label="保存名称"
                     disabled={isSaving}
                     variant="default"
                     size="icon"
@@ -491,6 +503,7 @@ export function MediaPreviewModal({
                     variant="ghost"
                     size="icon"
                     onClick={() => setIsEditing(true)}
+                    aria-label={m.media_preview_btn_rename()}
                     className="h-7 w-7 shrink-0 text-muted-foreground hover:text-(--fuwari-primary)"
                   >
                     <Pencil size={14} />
@@ -734,6 +747,7 @@ export function MediaPreviewModal({
                 />
                 <Button
                   onClick={handleSaveName}
+                  aria-label="保存名称"
                   disabled={isSaving}
                   variant="default"
                   size="icon"
@@ -764,6 +778,7 @@ export function MediaPreviewModal({
                   variant="ghost"
                   size="icon"
                   onClick={() => setIsEditing(true)}
+                  aria-label={m.media_preview_btn_rename()}
                   className="h-6 w-6 text-muted-foreground hover:text-foreground transition-colors opacity-0 group-hover/edit:opacity-100 rounded-none"
                 >
                   <Pencil size={12} />

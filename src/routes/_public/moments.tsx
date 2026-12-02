@@ -19,9 +19,13 @@ import {
   getMomentPageFn,
   toggleMomentLikeFn,
 } from "@/features/moments/api/moments.user.api";
-import type { MomentsPageResponse } from "@/features/moments/moments.schema";
+import type {
+  MomentLikeState,
+  MomentsPageResponse,
+} from "@/features/moments/moments.schema";
 import {
   MOMENTS_KEYS,
+  momentLikeStateQuery,
   publicMomentsPageQuery,
 } from "@/features/moments/queries";
 import { m } from "@/paraglide/messages";
@@ -120,9 +124,24 @@ function MomentsPage() {
   const queryClient = useQueryClient();
 
   const pageQueryKey = [...MOMENTS_KEYS.publicPage, offset, MOMENTS_PER_PAGE];
+  const likeQuery = momentLikeStateQuery(
+    user?.id ?? null,
+    pageData.items.map((item) => item.id),
+  );
+  const { data: likeState } = useQuery(likeQuery);
+  const likedIds = new Set(user ? likeState?.likedIds : []);
+  const moments = pageData.items.map((item) => ({
+    ...item,
+    isLiked: likedIds.has(item.id),
+    likeCount:
+      user && likeState
+        ? (likeState.likeCounts[item.id] ?? item.likeCount)
+        : item.likeCount,
+  }));
 
   const onToggleLike = useCallback(
     async (momentId: number): Promise<boolean> => {
+      if (!user || !likeState) return false;
       try {
         const result = await toggleMomentLikeFn({ data: { momentId } });
         if (result.error) {
@@ -130,24 +149,28 @@ function MomentsPage() {
           return false;
         }
         const { liked, likeCount } = result.data;
-        queryClient.setQueryData<MomentsPageResponse>(pageQueryKey, (old) => {
-          if (!old) return old;
-          return {
-            ...old,
-            items: old.items.map((item) =>
-              item.id === momentId
-                ? { ...item, isLiked: liked, likeCount }
-                : item,
-            ),
-          };
+        // Cancel a pre-toggle read before committing its newer response. Both the
+        // identity and page IDs are captured, so late responses cannot affect another user/page.
+        await queryClient.cancelQueries({
+          queryKey: likeQuery.queryKey,
+          exact: true,
         });
+        queryClient.setQueryData<MomentLikeState>(
+          likeQuery.queryKey,
+          (old) => ({
+            likedIds: liked
+              ? [...new Set([...(old?.likedIds ?? []), momentId])]
+              : (old?.likedIds ?? []).filter((id) => id !== momentId),
+            likeCounts: { ...old?.likeCounts, [momentId]: likeCount },
+          }),
+        );
         return true;
       } catch {
         toast.error(m.moments_like_error());
         return false;
       }
     },
-    [queryClient, pageQueryKey],
+    [queryClient, likeQuery.queryKey, user, likeState],
   );
 
   const onCreateMoment = useCallback(
@@ -247,7 +270,7 @@ function MomentsPage() {
 
   return (
     <theme.MomentsPage
-      moments={pageData.items}
+      moments={moments}
       isAdmin={isAdmin}
       isSuperAdmin={isSuperAdmin}
       currentUserId={user?.id ?? null}

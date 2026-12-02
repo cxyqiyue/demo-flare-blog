@@ -14,6 +14,7 @@ export const tagsDeleteTool = defineMcpTool({
   name: "tags_delete",
   description: "Delete a tag.",
   requiredScopes: TAGS_DELETE_REQUIRED_SCOPES,
+  requiredRole: "super-admin",
   inputSchema: McpTagDeleteInputSchema,
   outputSchema: McpTagDeleteOutputSchema,
   async handler(args, context) {

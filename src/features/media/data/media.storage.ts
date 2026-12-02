@@ -109,11 +109,13 @@ export async function copyObject(
 ): Promise<boolean> {
   const object = await env.R2.get(sourceKey);
   if (!object) return false;
-  await env.R2.put(targetKey, object.body, {
+  // The condition is evaluated atomically by R2; a HEAD-then-PUT check races.
+  const copied = await env.R2.put(targetKey, object.body, {
+    onlyIf: { etagDoesNotMatch: "*" },
     httpMetadata: object.httpMetadata,
     customMetadata: object.customMetadata,
   });
-  return true;
+  return copied !== null;
 }
 
 /**
