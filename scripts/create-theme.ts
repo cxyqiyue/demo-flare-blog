@@ -80,6 +80,9 @@ export function UserLayout(_props: UserLayoutProps) {
     { dir: "home", page: "HomePage", props: "HomePageProps" },
     { dir: "posts", page: "PostsPage", props: "PostsPageProps" },
     { dir: "post", page: "PostPage", props: "PostPageProps" },
+    { dir: "about", page: "AboutPage", props: "AboutPageProps" },
+    { dir: "moments", page: "MomentsPage", props: "MomentsPageProps" },
+    { dir: "navigation", page: "NavigationPage", props: "NavigationPageProps" },
     {
       dir: "friend-links",
       page: "FriendLinksPage",
@@ -202,6 +205,9 @@ export const config: ThemeConfig = {
 import { HomePage, HomePageSkeleton } from "./pages/home";
 import { PostsPage, PostsPageSkeleton } from "./pages/posts";
 import { PostPage, PostPageSkeleton } from "./pages/post";
+import { AboutPage, AboutPageSkeleton } from "./pages/about";
+import { MomentsPage, MomentsPageSkeleton } from "./pages/moments";
+import { NavigationPage, NavigationPageSkeleton } from "./pages/navigation";
 import { PublicLayout } from "./layouts/public-layout";
 import { AuthLayout } from "./layouts/auth-layout";
 import { UserLayout } from "./layouts/user-layout";
@@ -232,6 +238,13 @@ export default {
   PostsPageSkeleton,
   PostPage,
   PostPageSkeleton,
+  AboutPage,
+  AboutPageSkeleton,
+  markdownClassName: "markdown-body",
+  MomentsPage,
+  MomentsPageSkeleton,
+  NavigationPage,
+  NavigationPageSkeleton,
   PublicLayout,
   AuthLayout,
   UserLayout,
@@ -265,9 +278,11 @@ export default {
 async function main() {
   console.log("创建新主题\n");
 
-  const input = await prompt(
-    "请输入主题名称（仅允许小写字母、数字、连字符，如 my-theme）: ",
-  );
+  const input =
+    process.argv[2] ??
+    (await prompt(
+      "请输入主题名称（仅允许小写字母、数字、连字符，如 my-theme）: ",
+    ));
 
   if (!input) {
     console.error("\n错误：主题名称不能为空。");

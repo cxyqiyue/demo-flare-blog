@@ -6,6 +6,7 @@ import * as TelegramChannelApi from "@/features/image-hosting/channels/telegram"
 import * as WebDavChannelApi from "@/features/image-hosting/channels/webdav";
 import type {
   ActiveImageHostingProvider,
+  ApiKeyProvider,
   ApiKeyProviderType,
   ArticleImageHostingConfig,
   CommentImageHostingConfig,
@@ -275,6 +276,36 @@ function buildApiKeyTrackingKey(providerType: string, ext: string): string {
     uuid = `${ts.toString(36)}_${Math.random().toString(36).slice(2)}`;
   }
   return `api-key/${providerType}/${ts}-${uuid}.${ext}`;
+}
+
+export async function uploadToConfiguredApiKeyProvider(
+  provider: ApiKeyProvider,
+  file: File,
+) {
+  const apiKey = provider.apiKey?.trim();
+  if (!apiKey) return err({ reason: "PROVIDER_NOT_CONFIGURED" });
+  const maximum =
+    provider.type === "imgbb" ? resolveImgbbMaxBytes() : resolveFfskyMaxBytes();
+  if (maximum !== null && file.size > maximum)
+    return err({ reason: "FILE_TOO_LARGE" });
+  const { fieldName, defaultEndpoint } = getApiKeyProviderFieldInfo(
+    provider.type,
+  );
+  const endpoint =
+    provider.type === "ffsky"
+      ? provider.apiEndpoint?.trim() || defaultEndpoint
+      : defaultEndpoint;
+  const result = await uploadToEndpoint(
+    endpoint,
+    apiKey,
+    arrayBufferToBase64(await file.arrayBuffer()),
+    fieldName,
+  );
+  if (result.error) return result;
+  return ok({
+    url: result.data.url,
+    key: buildApiKeyTrackingKey(provider.type, extensionFromMime(file.type)),
+  });
 }
 
 // ── Telegram 上传 ──────────────────────────────────────────────

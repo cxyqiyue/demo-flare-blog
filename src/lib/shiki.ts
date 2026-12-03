@@ -103,18 +103,15 @@ export async function loadLanguage(lang: string) {
 }
 
 export async function highlight(code: string, lang: string) {
-  await loadLanguage(lang);
-  const normalizedLang = aliases[lang] || lang;
-
-  const highlighter = await getHighlighter();
-  const supportedLangs = highlighter.getLoadedLanguages();
-
-  // Use safe language fallback but let Shiki handle it
-  const safeLang = supportedLangs.includes(normalizedLang)
-    ? normalizedLang
-    : "text";
-
   try {
+    await loadLanguage(lang);
+    const normalizedLang = aliases[lang] || lang;
+    const highlighter = await getHighlighter();
+    const supportedLangs = highlighter.getLoadedLanguages();
+    const safeLang = supportedLangs.includes(normalizedLang)
+      ? normalizedLang
+      : "text";
+
     return highlighter.codeToHtml(code, {
       lang: safeLang,
       themes: {
@@ -124,7 +121,13 @@ export async function highlight(code: string, lang: string) {
     });
   } catch (e) {
     console.warn(`Failed to highlight language: ${lang}`, e);
-    return `<pre><code>${code}</code></pre>`;
+    const escaped = code
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+    return `<pre><code>${escaped}</code></pre>`;
   }
 }
 

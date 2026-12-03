@@ -81,5 +81,12 @@ export function buildArticleJsonLd({
     jsonLd.keywords = keywords;
   }
 
-  return JSON.stringify(jsonLd);
+  // This JSON is inserted as raw script content, where JSON escaping alone
+  // does not prevent an HTML closing tag from ending the element.
+  return JSON.stringify(jsonLd)
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/&/g, "\\u0026")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
 }

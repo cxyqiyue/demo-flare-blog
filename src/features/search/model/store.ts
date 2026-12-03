@@ -23,10 +23,9 @@ async function compressRaw(raw: RawData): Promise<Uint8Array> {
   }
 
   const stream = new CompressionStream("gzip");
-  const writer = stream.writable.getWriter();
-  await writer.write(encoded);
-  await writer.close();
-  const compressed = await new Response(stream.readable).arrayBuffer();
+  const compressed = await new Response(
+    new Blob([encoded]).stream().pipeThrough(stream),
+  ).arrayBuffer();
   return new Uint8Array(compressed);
 }
 
@@ -41,10 +40,9 @@ async function decompressToRaw(
     }
 
     const stream = new DecompressionStream("gzip");
-    const writer = stream.writable.getWriter();
-    await writer.write(bytes);
-    await writer.close();
-    const decompressed = await new Response(stream.readable).arrayBuffer();
+    const decompressed = await new Response(
+      new Blob([bytes]).stream().pipeThrough(stream),
+    ).arrayBuffer();
     const json = textDecoder.decode(decompressed);
     return JSON.parse(json) as RawData;
   };
