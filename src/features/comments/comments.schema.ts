@@ -67,6 +67,9 @@ export const GetUserStatsInputSchema = z.object({
   userId: z.string(),
 });
 
+const pageOffset = z.number().int().nonnegative().optional();
+const pageLimit = z.number().int().min(1).max(100).optional();
+
 // Public API Schemas
 const exactlyOneTarget = (data: {
   postId?: number;
@@ -84,8 +87,8 @@ export const GetCommentsByTargetInputSchema = z
     postId: z.number().optional(),
     momentId: z.number().optional(),
     aboutArticleId: z.number().optional(),
-    offset: z.number().optional(),
-    limit: z.number().optional(),
+    offset: pageOffset,
+    limit: pageLimit,
   })
   .refine(exactlyOneTarget, {
     message: "Exactly one of postId, momentId or aboutArticleId is required",
@@ -102,8 +105,8 @@ export const GetRepliesByRootIdInputSchema = z
     momentId: z.number().optional(),
     aboutArticleId: z.number().optional(),
     rootId: z.number(),
-    offset: z.number().optional(),
-    limit: z.number().optional(),
+    offset: pageOffset,
+    limit: pageLimit,
   })
   .refine(exactlyOneTarget, {
     message: "Exactly one of postId, momentId or aboutArticleId is required",
@@ -156,15 +159,15 @@ export const DeleteCommentInputSchema = z.object({
 });
 
 export const GetMyCommentsInputSchema = z.object({
-  offset: z.number().optional(),
-  limit: z.number().optional(),
+  offset: pageOffset,
+  limit: pageLimit,
   status: z.custom<CommentStatus>().optional(),
 });
 
 // Admin API Schemas
 export const GetAllCommentsInputSchema = z.object({
-  offset: z.number().optional(),
-  limit: z.number().optional(),
+  offset: pageOffset,
+  limit: pageLimit,
   status: z.custom<CommentStatus>().optional(),
   postId: z.number().optional(),
   momentId: z.number().optional(),

@@ -30,6 +30,9 @@ export function createEmailMessageFromNotification(
   switch (event.type) {
     case "comment.admin_root_created":
       return {
+        version: 1,
+        purpose: "notification",
+        notificationEvent: event,
         to: event.data.to,
         subject: m.email_comment_admin_root_subject(
           { postTitle: event.data.postTitle },
@@ -48,6 +51,9 @@ export function createEmailMessageFromNotification(
       };
     case "comment.admin_pending_review":
       return {
+        version: 1,
+        purpose: "notification",
+        notificationEvent: event,
         to: event.data.to,
         subject: m.email_comment_admin_pending_subject(
           { postTitle: event.data.postTitle },
@@ -66,6 +72,9 @@ export function createEmailMessageFromNotification(
       };
     case "comment.admin_blocked":
       return {
+        version: 1,
+        purpose: "notification",
+        notificationEvent: event,
         to: event.data.to,
         subject: m.email_comment_admin_blocked_subject(
           { postTitle: event.data.postTitle },
@@ -86,6 +95,9 @@ export function createEmailMessageFromNotification(
     case "comment.reply_to_admin_published":
     case "comment.reply_to_user_published":
       return {
+        version: 1,
+        purpose: "notification",
+        notificationEvent: event,
         to: event.data.to,
         subject: m.email_comment_reply_subject(
           {
@@ -112,6 +124,9 @@ export function createEmailMessageFromNotification(
       };
     case "friend_link.submitted":
       return {
+        version: 1,
+        purpose: "notification",
+        notificationEvent: event,
         to: event.data.to,
         subject: m.email_friend_link_submitted_subject(
           { siteName: event.data.siteName },
@@ -130,6 +145,9 @@ export function createEmailMessageFromNotification(
       };
     case "friend_link.approved":
       return {
+        version: 1,
+        purpose: "notification",
+        notificationEvent: event,
         to: event.data.to,
         subject: m.email_friend_link_approved_subject(
           { siteName: event.data.siteName },
@@ -146,6 +164,9 @@ export function createEmailMessageFromNotification(
       };
     case "friend_link.rejected":
       return {
+        version: 1,
+        purpose: "notification",
+        notificationEvent: event,
         to: event.data.to,
         subject: m.email_friend_link_rejected_subject(
           { siteName: event.data.siteName },
@@ -163,6 +184,9 @@ export function createEmailMessageFromNotification(
     case "cloudflare.usage_alert":
       // 内容由告警服务预渲染，直接透传
       return {
+        version: 1,
+        purpose: "notification",
+        notificationEvent: event,
         to: "",
         subject: event.data.subject,
         html: event.data.html,

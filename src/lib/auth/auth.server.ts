@@ -224,8 +224,8 @@ export function getAuth({ db, env }: { db: DB; env: Env }) {
           getPasswordHasher().verify(params),
       },
       sendResetPassword: async ({ user, url }) => {
-        // Per-email rate limit: 10 per hour (shared auth-mail bucket) — silently skip if exceeded
-        const allowed = await checkEmailAuthRateLimit(env, user.email);
+        // Per-email rate limit: 20 per hour (shared auth-mail bucket) — silently skip if exceeded
+        const { allowed } = await checkEmailAuthRateLimit(env, user.email);
         if (!allowed) return;
 
         const locale = getAuthEmailLocale();
@@ -236,6 +236,8 @@ export function getAuth({ db, env }: { db: DB; env: Env }) {
         await env.QUEUE.send({
           type: "EMAIL",
           data: {
+            version: 1,
+            purpose: "authentication",
             to: user.email,
             subject: m.email_auth_reset_subject({}, { locale }),
             html: emailHtml,
@@ -245,8 +247,8 @@ export function getAuth({ db, env }: { db: DB; env: Env }) {
     },
     emailVerification: {
       sendVerificationEmail: async ({ user, url }) => {
-        // Per-email rate limit: 10 per hour (shared auth-mail bucket) — silently skip if exceeded
-        const allowed = await checkEmailAuthRateLimit(env, user.email);
+        // Per-email rate limit: 20 per hour (shared auth-mail bucket) — silently skip if exceeded
+        const { allowed } = await checkEmailAuthRateLimit(env, user.email);
         if (!allowed) return;
 
         const locale = getAuthEmailLocale();
@@ -257,6 +259,8 @@ export function getAuth({ db, env }: { db: DB; env: Env }) {
         await env.QUEUE.send({
           type: "EMAIL",
           data: {
+            version: 1,
+            purpose: "authentication",
             to: user.email,
             subject: m.email_auth_verification_subject({}, { locale }),
             html: emailHtml,

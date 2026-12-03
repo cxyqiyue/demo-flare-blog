@@ -65,6 +65,7 @@ describe("Comments Integration", () => {
         .values({
           title: "Test Post",
           status: "published",
+          publicContentJson: createCommentContent("Public post snapshot"),
           visibility: "public",
           authorId: adminContext.session.user.id,
           publishedAt: new Date("2020-01-01"),
@@ -1241,6 +1242,9 @@ describe("Comments Integration", () => {
           authorId: adminContext.session.user.id,
           publishedAt: new Date("2020-01-01"),
           slug: `workflow-test-${Date.now()}`,
+          publicContentJson: createCommentContent(
+            "文章正文详细讨论了如何区分正常反驳、友好调侃、恶意辱骂和广告灌水。",
+          ),
           contentJson: createCommentContent(
             "文章正文详细讨论了如何区分正常反驳、友好调侃、恶意辱骂和广告灌水。",
           ),

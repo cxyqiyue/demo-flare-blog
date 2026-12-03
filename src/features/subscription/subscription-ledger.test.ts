@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   BlogSubscriptionsTable,
+  PostsTable,
   SubscriptionDeliveriesTable,
   user,
 } from "@/lib/db/schema";
@@ -23,6 +24,12 @@ async function setup() {
       .values({ id, name: id, email: `${id}@example.com` });
     await storage.db.insert(BlogSubscriptionsTable).values({ userId: id });
   }
+  await storage.db.insert(PostsTable).values({
+    ...post,
+    status: "published",
+    publishedAt: new Date("2020-01-01"),
+    publicContentJson: { type: "doc", content: [] },
+  });
   const send = vi.fn(async (_body: unknown) => undefined);
   return {
     db: storage.db,
@@ -39,7 +46,7 @@ async function setup() {
     send,
   };
 }
-const post = { id: 1, title: "Title", slug: "slug", contentHash: "snapshot-a" };
+const post = { id: 1, title: "Title", slug: "slug" };
 
 describe("subscription recipient ledger", () => {
   it("retries only failed recipients after a partial queue failure", async () => {

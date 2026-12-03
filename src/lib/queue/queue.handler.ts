@@ -20,8 +20,7 @@ export async function handleQueueBatch(
       console.error(
         JSON.stringify({
           message: "queue invalid message",
-          body: message.body,
-          error: parsed.error.message,
+          reason: "invalid_or_legacy_envelope",
         }),
       );
       message.ack();

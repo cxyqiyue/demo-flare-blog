@@ -12,6 +12,7 @@ import {
   BlogSubscriptionsTable,
   MomentsTable,
   PostNotificationsTable,
+  PostsTable,
 } from "@/lib/db/schema";
 
 const POST = { id: 101, title: "Hello World", slug: "hello-world" };
@@ -92,6 +93,13 @@ describe("SubscriptionService", () => {
     for (const user of USERS) {
       await seedUser(context.db, user);
     }
+    await context.db.insert(PostsTable).values({
+      ...POST,
+      authorId: context.session.user.id,
+      status: "published",
+      publishedAt: new Date("2020-01-01"),
+      publicContentJson: { type: "doc", content: [] },
+    });
     await seedSubscription("u1");
     await seedSubscription("u3");
     await seedSubscription("u4");
@@ -234,6 +242,10 @@ describe("SubscriptionService", () => {
         },
       };
 
+      await context.db
+        .update(MomentsTable)
+        .set({ content: editedMoment.content })
+        .where(eq(MomentsTable.id, editedMoment.id));
       const result = await SubscriptionService.notifySubscribersOfUpdatedMoment(
         context,
         editedMoment,

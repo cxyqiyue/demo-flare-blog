@@ -215,6 +215,8 @@ export async function sendOtp(
   await env.QUEUE.send({
     type: "EMAIL",
     data: {
+      version: 1,
+      purpose: "authentication",
       to: email,
       subject: m.email_otp_subject({}, { locale }),
       html: renderToStaticMarkup(

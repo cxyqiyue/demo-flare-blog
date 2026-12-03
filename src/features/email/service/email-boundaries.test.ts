@@ -176,14 +176,18 @@ describe("production email diagnostics", () => {
   it("logs disabled service diagnostics without recipient identity", async () => {
     dependencies.getSystemConfig.mockResolvedValue({});
 
-    await expect(handleEmailMessage(context, options)).resolves.toBeUndefined();
+    await expect(
+      handleEmailMessage(context, {
+        version: 1,
+        purpose: "authentication",
+        to: recipient,
+        subject,
+        html: body,
+      }),
+    ).resolves.toBeUndefined();
 
     expect(dependencies.send).not.toHaveBeenCalled();
     expect(JSON.parse(vi.mocked(console.warn).mock.calls[0][0])).toEqual({
-      event: "email_skipped",
-      reason: "email_disabled",
-    });
-    expect(JSON.parse(vi.mocked(console.log).mock.calls[0][0])).toEqual({
       event: "email_skipped",
       reason: "email_disabled",
     });
@@ -219,9 +223,15 @@ describe("production email diagnostics", () => {
       new Error(`SDK failed: ${recipient}; ${subject}; ${body}`),
     );
 
-    await expect(handleEmailMessage(context, options)).rejects.toThrow(
-      /^邮件发送失败 \(SEND_FAILED\)$/,
-    );
+    await expect(
+      handleEmailMessage(context, {
+        version: 1,
+        purpose: "authentication",
+        to: recipient,
+        subject,
+        html: body,
+      }),
+    ).rejects.toThrow(/^邮件发送失败 \(SEND_FAILED\)$/);
 
     expectPrivateValuesOmitted();
   });

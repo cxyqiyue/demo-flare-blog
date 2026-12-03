@@ -1,8 +1,8 @@
 import type { JSONContent } from "@tiptap/react";
 import { renderToReactElement } from "@tiptap/static-renderer/pm/react";
 import { ZoomableContentImage } from "@/components/content/zoomable-content-image";
+import { sanitizeCommentContent } from "@/features/comments/utils/comment-content";
 import { getStaticRenderExtensions } from "@/features/posts/editor/static-extensions";
-import { sanitizeJsonContent } from "@/lib/utils";
 import { buildFlareNodeMappings } from "../../content/render";
 
 export function renderCommentReact(
@@ -10,7 +10,7 @@ export function renderCommentReact(
   options: { zoomableImages?: boolean } = {},
 ) {
   if (!content) return null;
-  const safe = sanitizeJsonContent(content);
+  const safe = sanitizeCommentContent(content);
   if (!safe) return null;
 
   // 复用文章节点映射，但评论图片使用更紧凑的展示样式
