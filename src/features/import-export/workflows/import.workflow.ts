@@ -50,19 +50,6 @@ export class ImportWorkflow extends WorkflowEntrypoint<
         }),
       );
 
-      if (postEntries.length === 0) {
-        await this.updateProgress(progressKey, {
-          status: "completed",
-          total: 0,
-          completed: 0,
-          current: "",
-          errors: [],
-          warnings: [m.import_export_import_warning_empty({}, { locale })],
-          report: { succeeded: [], failed: [], warnings: [] },
-        });
-        return;
-      }
-
       // 2. Process each post
       // Each step returns a delta (serializable). Accumulation happens outside
       // steps so it re-executes correctly on workflow restart/replay.
@@ -175,7 +162,10 @@ export class ImportWorkflow extends WorkflowEntrypoint<
             post: f.title,
             reason: f.reason,
           })),
-          warnings: report.warnings,
+          warnings:
+            postEntries.length === 0
+              ? [m.import_export_import_warning_empty({}, { locale })]
+              : report.warnings,
           report,
         });
       });

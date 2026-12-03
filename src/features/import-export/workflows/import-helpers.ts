@@ -23,6 +23,7 @@ import {
 } from "@/features/media/utils/media.utils";
 import { syncPostMedia } from "@/features/posts/data/post-media.data";
 import * as PostRepo from "@/features/posts/data/posts.data";
+import { POST_RENDER_VERSION } from "@/features/posts/render-version";
 import { NullableJsonContentSchema } from "@/features/posts/schema/json-content.schema";
 import * as PostService from "@/features/posts/services/posts.service";
 import { highlightCodeBlocks, slugify } from "@/features/posts/utils/content";
@@ -204,9 +205,11 @@ export async function importSinglePost(
   }
 
   // 4. Highlight code blocks
+  let contentRenderVersion: string | null = null;
   if (contentJson) {
     try {
       contentJson = await highlightCodeBlocks(contentJson);
+      contentRenderVersion = POST_RENDER_VERSION;
     } catch {
       // Non-critical, continue without highlighting
     }
@@ -242,12 +245,15 @@ export async function importSinglePost(
       ),
     );
   }
+  const isPublished = normalized.status !== "draft";
   const post = await PostRepo.insertPost(db, {
     title,
     slug,
     summary: normalized.summary ?? null,
     contentJson,
-    status: normalized.status === "draft" ? "draft" : "published",
+    publicContentJson: isPublished ? contentJson : null,
+    publicContentRenderVersion: isPublished ? contentRenderVersion : null,
+    status: isPublished ? "published" : "draft",
     visibility,
     passwordChannel: normalized.passwordChannel ?? null,
     readTimeInMinutes: normalized.readTimeInMinutes,
