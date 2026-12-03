@@ -19,10 +19,7 @@ import {
   getMomentPageFn,
   toggleMomentLikeFn,
 } from "@/features/moments/api/moments.user.api";
-import type {
-  MomentLikeState,
-  MomentsPageResponse,
-} from "@/features/moments/moments.schema";
+import type { MomentLikeState } from "@/features/moments/moments.schema";
 import {
   MOMENTS_KEYS,
   momentLikeStateQuery,
@@ -123,7 +120,6 @@ function MomentsPage() {
   const isSuperAdmin = user?.isSuperAdmin === true;
   const queryClient = useQueryClient();
 
-  const pageQueryKey = [...MOMENTS_KEYS.publicPage, offset, MOMENTS_PER_PAGE];
   const likeQuery = momentLikeStateQuery(
     user?.id ?? null,
     pageData.items.map((item) => item.id),
@@ -214,13 +210,9 @@ function MomentsPage() {
           toast.error(m.moments_delete_error());
           return false;
         }
-        queryClient.setQueryData<MomentsPageResponse>(pageQueryKey, (old) => {
-          if (!old) return old;
-          return {
-            ...old,
-            items: old.items.filter((item) => item.id !== id),
-            total: old.total - 1,
-          };
+        await queryClient.invalidateQueries({
+          queryKey: MOMENTS_KEYS.publicPage,
+          refetchType: "all",
         });
         toast.success(m.moments_delete_success());
         return true;
@@ -229,7 +221,7 @@ function MomentsPage() {
         return false;
       }
     },
-    [queryClient, pageQueryKey],
+    [queryClient],
   );
 
   const onUpdateMoment = useCallback(
