@@ -4,6 +4,7 @@ import { FileText, Loader2, Send } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { getCommentExtensions } from "@/features/comments/components/editor/config";
+import { useCommentUploadGuard } from "@/features/comments/components/editor/use-comment-upload-guard";
 import { useCommentImageUploader } from "@/features/image-hosting/hooks/use-comment-image-upload";
 import { submitUnchangedDraft } from "@/lib/editor/submit-draft";
 import { normalizeLinkHref } from "@/lib/links/normalize-link-href";
@@ -39,6 +40,9 @@ export const CommentEditor = ({
 
   const editorRef = useRef<TiptapEditor | null>(null);
   const submittingRef = useRef(false);
+  const uploadGuard = useCommentUploadGuard();
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
   const handlePaste = useCallback(
     createMarkdownPasteHandler(() => editorRef.current),
     [],
@@ -75,25 +79,51 @@ export const CommentEditor = ({
   }, [editor]);
 
   const openImageModal = useCallback(() => {
+    if (
+      converting ||
+      isSubmitting ||
+      submittingRef.current ||
+      uploadGuard.pendingRef.current
+    )
+      return;
     if (imageHostingEnabled) {
-      // 第三方图床已启用：打开官方上传弹窗
-      void openUpload().then((urls) => {
-        if (editor?.isDestroyed) return;
+      void uploadGuard.run(openUpload, (urls) => {
+        if (
+          editor.isDestroyed ||
+          editorRef.current !== editor ||
+          modeRef.current !== "rich"
+        )
+          return;
         for (const url of urls) {
-          editor?.chain().focus().setImage({ src: url }).run();
+          editor.chain().focus().setImage({ src: url }).run();
         }
       });
       return;
     }
     setModalInitialUrl("");
     setModalType("IMAGE");
-  }, [editor, imageHostingEnabled, openUpload]);
+  }, [
+    editor,
+    imageHostingEnabled,
+    openUpload,
+    converting,
+    isSubmitting,
+    uploadGuard.run,
+    uploadGuard.pendingRef,
+  ]);
 
   const handleToggleMode = () => {
-    if (converting || isSubmitting || submittingRef.current) return;
+    if (
+      converting ||
+      isSubmitting ||
+      submittingRef.current ||
+      uploadGuard.pendingRef.current
+    )
+      return;
     if (mode === "markdown") {
       void markdownMode.switchToRich().then((json) => {
-        if (json && editor && !editor.isDestroyed) editor.commands.setContent(json);
+        if (json && editor && !editor.isDestroyed)
+          editor.commands.setContent(json);
       });
     } else {
       markdownMode.switchToMarkdown(editor ? editor.getJSON() : null);
@@ -101,7 +131,13 @@ export const CommentEditor = ({
   };
 
   const handleSubmit = async () => {
-    if (isSubmitting || converting || submittingRef.current) return;
+    if (
+      isSubmitting ||
+      converting ||
+      submittingRef.current ||
+      uploadGuard.pendingRef.current
+    )
+      return;
     if (mode === "markdown" ? !markdownText.trim() : isEmpty) return;
     submittingRef.current = true;
     try {
@@ -151,6 +187,7 @@ export const CommentEditor = ({
               onClick={handleToggleMode}
               title={m.editor_mode_rich()}
               type="button"
+              disabled={uploadGuard.pending || converting || isSubmitting}
               className="p-1.5 shrink-0 rounded-sm transition-all duration-200 text-muted-foreground hover:bg-muted/50 hover:text-foreground flex items-center justify-center"
             >
               <FileText size={14} />
@@ -187,7 +224,8 @@ export const CommentEditor = ({
             disabled={
               (mode === "markdown" ? !markdownText.trim() : isEmpty) ||
               isSubmitting ||
-              converting
+              converting ||
+              uploadGuard.pending
             }
             onClick={handleSubmit}
             variant="ghost"

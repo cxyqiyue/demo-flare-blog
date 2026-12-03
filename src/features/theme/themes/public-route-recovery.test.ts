@@ -41,18 +41,28 @@ vi.mock("@/lib/seo", () => ({
   canonicalLink: () => ({}),
 }));
 
+import { getMomentPageFn } from "@/features/moments/api/moments.user.api";
 import { Route as HomeRoute } from "@/routes/_public/index";
 import { Route as MomentsRoute } from "@/routes/_public/moments";
 
+interface RouteSearch {
+  page?: number;
+  momentId?: number;
+  highlightCommentId?: number;
+  rootId?: number;
+}
 interface TestRouteOptions {
-  validateSearch: { parse: (input: object) => { page?: number } };
+  validateSearch: { parse: (input: object) => RouteSearch };
+  loaderDeps: (input: {
+    search: RouteSearch;
+  }) => RouteSearch & { page: number };
   loader: (input: {
     context: {
       queryClient: {
         ensureQueryData: (query: { kind: string }) => Promise<unknown>;
       };
     };
-    deps: { page: number };
+    deps: RouteSearch & { page: number };
   }) => Promise<unknown>;
 }
 function options(route: unknown) {
@@ -95,5 +105,59 @@ describe.each([
       search: { page: expected },
       replace: true,
     });
+  });
+});
+
+describe("Moment comment notification route", () => {
+  it("parses and carries the complete notification search into loader dependencies", () => {
+    const route = options(MomentsRoute);
+    const search = route.validateSearch.parse({
+      momentId: "7",
+      highlightCommentId: "20",
+      rootId: "10",
+    });
+    expect(route.loaderDeps({ search })).toEqual({
+      page: 1,
+      momentId: 7,
+      highlightCommentId: 20,
+      rootId: 10,
+    });
+  });
+
+  it.each([
+    20,
+    undefined,
+  ])("keeps target, thread and anchor when locating a different page: highlight=%s", async (highlightCommentId) => {
+    vi.mocked(getMomentPageFn).mockResolvedValueOnce(4);
+    const queryClient = {
+      ensureQueryData: vi.fn(async () => ({ items: [], total: 25 })),
+    };
+    await expect(
+      options(MomentsRoute).loader({
+        context: { queryClient },
+        deps: { page: 1, momentId: 7, highlightCommentId, rootId: 10 },
+      }),
+    ).rejects.toEqual({
+      redirect: true,
+      to: "/moments",
+      search: { page: 4, momentId: 7, highlightCommentId, rootId: 10 },
+      hash: highlightCommentId ? `comment-${highlightCommentId}` : "moment-7",
+    });
+    expect(getMomentPageFn).toHaveBeenLastCalledWith({ data: { id: 7 } });
+    expect(queryClient.ensureQueryData).not.toHaveBeenCalled();
+  });
+
+  it("loads an already matching page without redirecting away from its comment", async () => {
+    vi.mocked(getMomentPageFn).mockResolvedValueOnce(4);
+    const queryClient = {
+      ensureQueryData: vi.fn(async () => ({ items: [], total: 25 })),
+    };
+    await expect(
+      options(MomentsRoute).loader({
+        context: { queryClient },
+        deps: { page: 4, momentId: 7, highlightCommentId: 20, rootId: 10 },
+      }),
+    ).resolves.toMatchObject({ title: "moments_title" });
+    expect(queryClient.ensureQueryData).toHaveBeenCalledOnce();
   });
 });

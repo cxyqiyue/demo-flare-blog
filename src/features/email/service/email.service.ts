@@ -31,29 +31,45 @@ function getSmtpAuthTypes(): AuthType[] {
   return ["plain", "login", "cram-md5"];
 }
 
-function resolveEmailErrorMessage(error: unknown, locale: "zh" | "en"): string {
+function resolveEmailFailureReason(error: unknown) {
   const raw = error instanceof Error ? error.message : "";
 
   if (/Failed to connect to SMTP server/i.test(raw)) {
-    return m.settings_email_error_connect({}, { locale });
+    return "connect_failed";
   }
   if (/Failed to start TLS/i.test(raw)) {
-    return m.settings_email_error_tls({}, { locale });
+    return "tls_failed";
   }
   if (
     /smtp server requires authentication|Invalid login|No supported auth method|Failed to (plain|login) authentication/i.test(
       raw,
     )
   ) {
-    return m.settings_email_error_auth({}, { locale });
+    return "auth_failed";
   }
   if (/Failed to (EHLO|HELO)/i.test(raw)) {
-    return m.settings_email_error_ehlo({}, { locale });
+    return "ehlo_failed";
   }
+  return "send_failed";
+}
 
-  return raw
-    ? m.settings_email_error_send({ message: raw }, { locale })
-    : m.settings_email_unknown_error({}, { locale });
+function resolveEmailErrorMessage(error: unknown, locale: "zh" | "en"): string {
+  switch (resolveEmailFailureReason(error)) {
+    case "connect_failed":
+      return m.settings_email_error_connect({}, { locale });
+    case "tls_failed":
+      return m.settings_email_error_tls({}, { locale });
+    case "auth_failed":
+      return m.settings_email_error_auth({}, { locale });
+    case "ehlo_failed":
+      return m.settings_email_error_ehlo({}, { locale });
+    default: {
+      const raw = error instanceof Error ? error.message : "";
+      return raw
+        ? m.settings_email_error_send({ message: raw }, { locale })
+        : m.settings_email_unknown_error({}, { locale });
+    }
+  }
 }
 
 function isEmailConfigured(
@@ -115,12 +131,10 @@ export async function testEmailConnection(
     const errorMessage = resolveEmailErrorMessage(error, locale);
     console.error(
       JSON.stringify({
-        message: "email test connection failed",
+        event: "email_test_connection_failed",
         host: data.host,
         port: data.port,
-        username: data.username,
-        senderAddress: data.senderAddress,
-        error: errorMessage,
+        reason: resolveEmailFailureReason(error),
       }),
     );
     return err({ reason: "SEND_FAILED", message: errorMessage });
@@ -211,8 +225,6 @@ export async function sendEmail(
         JSON.stringify({
           event: "email_skipped",
           reason: "user_unsubscribed",
-          to: options.to,
-          userId: options.unsubscribe.userId,
           type: options.unsubscribe.type,
         }),
       );
@@ -231,7 +243,9 @@ export async function sendEmail(
   const email = config?.email;
 
   if (!isEmailConfigured(email)) {
-    console.warn(`[EMAIL_SERVICE] 未配置邮件服务，跳过发送至: ${options.to}`);
+    console.warn(
+      JSON.stringify({ event: "email_skipped", reason: "email_disabled" }),
+    );
     return err({ reason: "EMAIL_DISABLED" });
   }
 
@@ -250,7 +264,6 @@ export async function sendEmail(
     headers = {
       ...headers,
       "List-Unsubscribe": `<${unsubscribeUrl}>`,
-      "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
     };
     html = `${html}<div style="padding-top:20px;border-top:1px solid #f9f9f9;margin-top:20px;"><p style="font-size:12px;color:#999;margin:0;">${m.email_comment_reply_unsubscribe_hint({}, { locale: env.LOCALE })}<a href="${unsubscribeUrl}" style="color:#999;text-decoration:underline;margin-left:4px;">${m.email_comment_reply_unsubscribe_action({}, { locale: env.LOCALE })}</a></p></div>`;
   }
@@ -285,12 +298,10 @@ export async function sendEmail(
     const errorMessage = resolveEmailErrorMessage(error, locale);
     console.error(
       JSON.stringify({
-        message: "email send failed",
+        event: "email_send_failed",
         host: email.host,
         port: email.port,
-        to: options.to,
-        subject: options.subject,
-        error: errorMessage,
+        reason: resolveEmailFailureReason(error),
       }),
     );
     return err({

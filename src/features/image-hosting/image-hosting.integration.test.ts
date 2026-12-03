@@ -10,6 +10,7 @@ import {
 } from "@/features/image-hosting/image-hosting.schema";
 import * as ImageHostingService from "@/features/image-hosting/image-hosting.service";
 import { extractImageUrlFromMarkdown } from "@/features/image-hosting/utils/extract-image-url";
+import { MediaTable } from "@/lib/db/schema";
 import { unwrap } from "@/lib/errors";
 
 /**
@@ -74,6 +75,106 @@ describe("ImageHostingService", () => {
     const init = fetchMock.mock.calls[0]?.[1];
     return init?.body as FormData | undefined;
   }
+
+  describe("R2 object identity", () => {
+    const pathways = (["article", "comment"] as const).flatMap((pathway) =>
+      [false, true].map((legacy) => ({ pathway, legacy })),
+    );
+
+    async function configureR2(legacy: boolean, blocked = false) {
+      await seedImageHosting({
+        activeProvider: legacy ? null : "r2-native",
+        r2Native: {
+          articleEnabled: true,
+          commentEnabled: true,
+          pathPrefix: "/uploads//blog/",
+        },
+        // Incomplete legacy S3 settings keep the compatibility chain selected
+        // while allowing it to fall back to R2 without a network request.
+        s3: legacy ? { articleEnabled: true, commentEnabled: true } : undefined,
+        moderation: blocked
+          ? { channel: "moderatecontent", moderateContentApiKey: "test-key" }
+          : { channel: "off" },
+      });
+      const resolved = await ConfigService.getSystemConfig(adminContext);
+      expect(resolved?.imageHosting?.activeProvider).toBe(
+        legacy ? null : "r2-native",
+      );
+    }
+
+    function uploadR2(pathway: "article" | "comment") {
+      const form = new FormData();
+      form.append("image", makeFile("original.png"));
+      return pathway === "article"
+        ? ImageHostingService.uploadForArticle(adminContext, form, {
+            origin: "https://blog.example.com",
+          })
+        : ImageHostingService.uploadCommentImage(adminContext, form, {
+            origin: "https://blog.example.com",
+          });
+    }
+
+    it.each(
+      pathways,
+    )("persists the actual $pathway object key and URL (legacy: $legacy)", async ({
+      pathway,
+      legacy,
+    }) => {
+      await configureR2(legacy);
+      const result = await uploadR2(pathway);
+      expect(result.error).toBeNull();
+      const objects = await adminContext.env.R2.list({
+        prefix: "uploads/blog/",
+      });
+      expect(objects.objects).toHaveLength(1);
+      const key = objects.objects[0].key;
+      expect(key.split("/")).toHaveLength(4);
+      expect(key.startsWith(`uploads/blog/${pathway}s/`)).toBe(true);
+      expect(key.endsWith(".png")).toBe(true);
+      expect(await (await adminContext.env.R2.get(key))?.text()).toBe(
+        "fake image content",
+      );
+      const media = await adminContext.db.select().from(MediaTable);
+      expect(media).toHaveLength(1);
+      expect(media[0]).toMatchObject({
+        provider: "r2-native",
+        key,
+        url: `/images/${key}`,
+        fileName: "original.png",
+      });
+      expect(result.data).toMatchObject({ url: media[0].url });
+    });
+
+    it.each(
+      pathways,
+    )("deletes the actual rejected $pathway object (legacy: $legacy)", async ({
+      pathway,
+      legacy,
+    }) => {
+      await configureR2(legacy, true);
+      const fetchMock = stubFetch({ body: { rating_label: "adult" } });
+      const put = vi.spyOn(adminContext.env.R2, "put");
+      const remove = vi.spyOn(adminContext.env.R2, "delete");
+      const result = await uploadR2(pathway);
+      expect(result.error?.reason).toBe(
+        pathway === "article"
+          ? "IMAGE_HOSTING_UPLOAD_FAILED"
+          : "COMMENT_IMAGE_UPLOAD_FAILED",
+      );
+      expect(put).toHaveBeenCalledTimes(1);
+      const key = put.mock.calls[0][0];
+      expect(remove).toHaveBeenCalledExactlyOnceWith(key);
+      expect(await adminContext.env.R2.get(key)).toBeNull();
+      expect(
+        (await adminContext.env.R2.list({ prefix: "uploads/blog/" })).objects,
+      ).toEqual([]);
+      expect(await adminContext.db.select().from(MediaTable)).toEqual([]);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(new URL(fetchMock.mock.calls[0][0]).searchParams.get("url")).toBe(
+        `https://blog.example.com/images/${key}`,
+      );
+    });
+  });
 
   // ============================================
   // 文章上传 (Article Upload via server proxy)

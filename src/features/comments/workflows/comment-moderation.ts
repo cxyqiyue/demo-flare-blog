@@ -70,7 +70,11 @@ export class CommentModerationWorkflow extends WorkflowEntrypoint<Env, Params> {
           title: string;
           summary: string;
           contentPreview: string;
-          notificationTarget: { kind: "moment"; title: string };
+          notificationTarget: {
+            kind: "moment";
+            title: string;
+            momentId: number;
+          };
         }
       | {
           kind: "about";
@@ -127,6 +131,7 @@ export class CommentModerationWorkflow extends WorkflowEntrypoint<Env, Params> {
           notificationTarget: {
             kind: "moment",
             title: m.comments_moment_notification_title(),
+            momentId: comment.momentId,
           },
         };
       }

@@ -486,12 +486,14 @@ async function uploadToActiveProvider(
         if (r2Limit !== null && file.size > r2Limit) {
           return err(fileSizeTooLargeError(r2Limit));
         }
-        const ext = extensionFromMime(file.type);
         const folder = resolveR2PathPrefix(config, pathway);
-        const key = buildObjectKey(folder, ext);
         try {
-          await MediaStorage.putToR2(context.env, file, key);
-          return ok({ url: `/images/${key}`, key });
+          const uploaded = await MediaStorage.putToR2(
+            context.env,
+            file,
+            folder,
+          );
+          return ok({ url: uploaded.url, key: uploaded.key });
         } catch (error) {
           return err({
             reason: "PROVIDER_REQUEST_FAILED",
@@ -815,12 +817,10 @@ export async function uploadForArticle(
 
   // ── 7. R2 原生（兜底） ──
   if (ih?.r2Native?.articleEnabled) {
-    const ext = extensionFromMime(file.type);
     const folder = resolveR2PathPrefix(config, "article");
-    const key = buildObjectKey(folder, ext);
     try {
-      await MediaStorage.putToR2(context.env, file, key);
-      return await finish("r2-native", { url: `/images/${key}`, key });
+      const uploaded = await MediaStorage.putToR2(context.env, file, folder);
+      return await finish("r2-native", uploaded);
     } catch (error) {
       return err({
         reason: "IMAGE_HOSTING_UPLOAD_FAILED",
@@ -1003,12 +1003,10 @@ export async function uploadCommentImage(
 
   // ── 7. R2 原生（兜底） ──
   if (ih?.r2Native?.commentEnabled) {
-    const ext = extensionFromMime(file.type);
     const folder = resolveR2PathPrefix(config, "comment");
-    const key = buildObjectKey(folder, ext);
     try {
-      await MediaStorage.putToR2(context.env, file, key);
-      return await finish("r2-native", { url: `/images/${key}`, key });
+      const uploaded = await MediaStorage.putToR2(context.env, file, folder);
+      return await finish("r2-native", uploaded);
     } catch (error) {
       return err({
         reason: "COMMENT_IMAGE_UPLOAD_FAILED",

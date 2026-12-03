@@ -1,7 +1,7 @@
-import { ClientOnly } from "@tanstack/react-router";
+import { ClientOnly, useSearch } from "@tanstack/react-router";
 import type { JSONContent } from "@tiptap/react";
 import { Heart, Loader2, MessageCircle, Pencil, Trash2 } from "lucide-react";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { ZoomableContentImage } from "@/components/content/zoomable-content-image";
 import { Button } from "@/components/ui/button";
@@ -47,7 +47,14 @@ export function MomentCard({
   onDelete,
   onUpdate,
 }: MomentCardProps) {
-  const [commentsOpen, setCommentsOpen] = useState(false);
+  const search = useSearch({ strict: false });
+  const [commentsOpen, setCommentsOpen] = useState(
+    Boolean(search.highlightCommentId && search.momentId === moment.id),
+  );
+  useEffect(() => {
+    if (search.highlightCommentId && search.momentId === moment.id)
+      setCommentsOpen(true);
+  }, [search.highlightCommentId, search.momentId, moment.id]);
   const [liking, setLiking] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
