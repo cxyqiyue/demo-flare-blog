@@ -136,6 +136,77 @@ describe("About public reads and saves are independent of Posts", () => {
   });
 });
 
+describe("About singleton saves", () => {
+  it("atomically saves concurrent initial requests into one article", async () => {
+    const submissions = Array.from({ length: 12 }, (_, index) => ({
+      title: `Title ${index}`,
+      markdown: `Content ${index}`,
+    }));
+    const results = await Promise.all(
+      submissions.map((data) => saveAboutArticle(context(), data)),
+    );
+    const rows = await storage.db.select().from(AboutArticleTable);
+    expect(rows).toHaveLength(1);
+    for (const [index, result] of results.entries()) {
+      expect(result.error).toBeNull();
+      expect(result.data).toMatchObject({
+        id: rows[0].id,
+        ...submissions[index],
+      });
+    }
+    expect(submissions).toContainEqual({
+      title: rows[0].title,
+      markdown: rows[0].markdown,
+    });
+  });
+
+  it("preserves a legacy article id and creation time while clearing its cache", async () => {
+    const createdAt = new Date("2025-01-01T00:00:00Z");
+    await storage.db.insert(AboutArticleTable).values({
+      id: 42,
+      title: "Legacy",
+      markdown: "Old source",
+      renderedHtml: "<p>Old source</p>",
+      renderVersion: ABOUT_RENDER_VERSION,
+      createdAt,
+    });
+    const results = await Promise.all([
+      saveAboutArticle(context(), { title: " First ", markdown: "New source" }),
+      saveAboutArticle(context(), { title: "  ", markdown: "" }),
+    ]);
+    expect(results[0].data).toMatchObject({ id: 42, title: "First" });
+    expect(results[1].data).toMatchObject({
+      id: 42,
+      title: "关于",
+      markdown: "",
+    });
+    const rows = await storage.db.select().from(AboutArticleTable);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      id: 42,
+      createdAt,
+      renderedHtml: null,
+      renderVersion: null,
+    });
+  });
+
+  it("rejects a second direct insert without changing the existing article", async () => {
+    const original = await AboutRepo.insertAboutArticle(storage.db, {
+      title: "Original",
+      markdown: "Keep this",
+    });
+    await expect(
+      AboutRepo.insertAboutArticle(storage.db, {
+        title: "Duplicate",
+        markdown: "Must fail",
+      }),
+    ).rejects.toThrow();
+    expect(await storage.db.select().from(AboutArticleTable)).toEqual([
+      original,
+    ]);
+  });
+});
+
 describe("About rendered-cache source comparison", () => {
   it.each([
     { saved: ["B"] },

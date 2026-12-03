@@ -86,21 +86,7 @@ export async function saveAboutArticle(
   const title = data.title.trim() || DEFAULT_TITLE;
   const markdown = data.markdown;
 
-  const existing = await AboutRepo.findAboutArticle(context.db);
-  if (existing) {
-    const article = await AboutRepo.updateAboutArticle(
-      context.db,
-      existing.id,
-      {
-        title,
-        markdown,
-      },
-    );
-    await invalidateAboutCache(context);
-    return ok(article);
-  }
-
-  const article = await AboutRepo.insertAboutArticle(context.db, {
+  const article = await AboutRepo.upsertAboutArticle(context.db, {
     title,
     markdown,
   });

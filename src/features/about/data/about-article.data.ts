@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { AboutArticleTable } from "@/lib/db/schema";
 
 export async function findAboutArticle(db: DB) {
@@ -20,6 +20,22 @@ export async function insertAboutArticle(
   data: { title: string; markdown: string },
 ) {
   const [article] = await db.insert(AboutArticleTable).values(data).returning();
+  return article;
+}
+
+/** Save the singleton in one statement while preserving its id and creation time. */
+export async function upsertAboutArticle(
+  db: DB,
+  data: { title: string; markdown: string },
+) {
+  const [article] = await db
+    .insert(AboutArticleTable)
+    .values(data)
+    .onConflictDoUpdate({
+      target: sql`1 = 1`,
+      set: { ...data, renderedHtml: null, renderVersion: null },
+    })
+    .returning();
   return article;
 }
 
