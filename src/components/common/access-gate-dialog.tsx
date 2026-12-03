@@ -1,6 +1,6 @@
 import { ClientOnly } from "@tanstack/react-router";
 import type React from "react";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type {
   AccessGateError,
@@ -9,6 +9,8 @@ import type {
 import { DefaultGateContent } from "@/components/common/gate-dialog/gate-default";
 import { FlareGateDialog } from "@/components/common/gate-dialog/gate-flare";
 import { FuwariGateContent } from "@/components/common/gate-dialog/gate-fuwari";
+import { gateTitle } from "@/components/common/gate-dialog/gate-messages";
+import { useDialogLifecycle } from "@/hooks/use-dialog-lifecycle";
 
 export type {
   AccessGateError,
@@ -46,6 +48,12 @@ function AccessGateDialogInternal({
 }: AccessGateDialogProps) {
   const [password, setPassword] = useState("");
   const passwordId = useId();
+  const panelRef = useRef<HTMLDivElement>(null);
+  const busy = isSubmitting || isSuccess;
+  const onClose = () => {
+    if (!busy) onOpenChange(false);
+  };
+  useDialogLifecycle(open && __THEME_NAME__ !== "flare", panelRef, onClose);
 
   useEffect(() => {
     if (open) setPassword("");
@@ -53,7 +61,7 @@ function AccessGateDialogInternal({
 
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault();
-    if (!password.trim() || isSubmitting || isSuccess || retryAfterSeconds > 0) return;
+    if (!password.trim() || busy || retryAfterSeconds > 0) return;
     void onSubmitPassword?.(password);
   };
 
@@ -63,8 +71,6 @@ function AccessGateDialogInternal({
     const target = /^https?:\/\//i.test(url) ? url : `https://${url}`;
     window.open(target, "_blank", "noopener,noreferrer");
   };
-
-  const onClose = () => onOpenChange(false);
 
   const contentProps = {
     mode,
@@ -99,24 +105,22 @@ function AccessGateDialogInternal({
       dialogContent = <DefaultGateContent {...contentProps} />;
   }
 
+  if (!open) return null;
+
   return createPortal(
-    <div
-      role="dialog"
-      aria-modal="true"
-      className={`fixed inset-0 z-[100] flex items-center justify-center p-4 md:p-6 transition-all duration-300 ${
-        open
-          ? "opacity-100 pointer-events-auto"
-          : "opacity-0 pointer-events-none"
-      }`}
-    >
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 md:p-6">
       <div
         className="absolute inset-0 bg-background/90 backdrop-blur-md"
         aria-hidden="true"
       />
       <div
-        className={`w-full max-w-md flex transform transition-all duration-300 ${
-          open ? "translate-y-0 opacity-100" : "translate-y-4 opacity-0"
-        }`}
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-busy={busy}
+        aria-label={gateTitle(mode, title)}
+        tabIndex={-1}
+        className="relative w-full max-w-md flex outline-none"
       >
         {dialogContent}
       </div>

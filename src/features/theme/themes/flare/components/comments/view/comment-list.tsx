@@ -129,6 +129,10 @@ function RootCommentWithReplies({
     fetchNextPage,
     hasNextPage,
     isFetchingNextPage,
+    isError,
+    isFetching,
+    isFetchNextPageError,
+    refetch,
   } = useInfiniteQuery(
     repliesByRootIdInfiniteQuery(target, root.id, session?.user.id),
   );
@@ -214,6 +218,27 @@ function RootCommentWithReplies({
 
           {isExpanded && (
             <div className="mt-4 space-y-2 pl-6">
+              {isError && (
+                <div
+                  role="alert"
+                  aria-busy={isFetching}
+                  className="flex items-center justify-between gap-3 py-3 text-sm text-muted-foreground"
+                >
+                  <span>{m.comments_load_failed()}</span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={isFetching}
+                    onClick={() =>
+                      void (isFetchNextPageError ? fetchNextPage() : refetch())
+                    }
+                  >
+                    {m.error_retry()}
+                  </Button>
+                </div>
+              )}
+
               {allReplies.map((reply) => {
                 const isReplyingToThis =
                   replyTarget &&
@@ -228,9 +253,7 @@ function RootCommentWithReplies({
                           onReply(
                             root.id,
                             reply.id,
-                            reply.replyTo?.name ||
-                              reply.user?.name ||
-                              m.comments_item_unknown_user(),
+                            reply.user?.name || m.comments_item_unknown_user(),
                           );
                         }
                       }}
@@ -279,7 +302,7 @@ function RootCommentWithReplies({
                 );
               })}
 
-              {hasNextPage && (
+              {!isError && hasNextPage && (
                 <Button
                   variant="ghost"
                   size="sm"

@@ -40,9 +40,6 @@ interface CodeBlockProps {
 
 export const CodeBlock = memo(
   ({ code, language, highlightedHtml }: CodeBlockProps) => {
-    const fallback = `<pre class="shiki font-mono text-sm leading-relaxed whitespace-pre-wrap text-foreground bg-transparent! p-0 m-0 border-0"><code>${code}</code></pre>`;
-    const html = highlightedHtml || fallback;
-
     const [copied, setCopied] = useState(false);
 
     // Helper to get display label
@@ -89,10 +86,18 @@ export const CodeBlock = memo(
           {/* Code Area */}
           <div className="relative p-0 overflow-x-auto custom-scrollbar rounded-b-sm">
             <div className="text-sm font-mono leading-relaxed transition-opacity duration-300">
-              <div
-                className="[&>pre]:p-6 [&>pre]:m-0 [&>pre]:min-w-full [&>pre]:w-fit [&>pre]:rounded-b-sm [&>pre>code]:p-0"
-                dangerouslySetInnerHTML={{ __html: html }}
-              />
+              {highlightedHtml ? (
+                <div
+                  className="[&>pre]:p-6 [&>pre]:m-0 [&>pre]:min-w-full [&>pre]:w-fit [&>pre]:rounded-b-sm [&>pre>code]:p-0"
+                  dangerouslySetInnerHTML={{ __html: highlightedHtml }}
+                />
+              ) : (
+                <div className="[&>pre]:p-6 [&>pre]:m-0 [&>pre]:min-w-full [&>pre]:w-fit [&>pre]:rounded-b-sm [&>pre>code]:p-0">
+                  <pre className="shiki font-mono text-sm leading-relaxed whitespace-pre-wrap text-foreground bg-transparent! p-0 m-0 border-0">
+                    <code>{code}</code>
+                  </pre>
+                </div>
+              )}
             </div>
           </div>
         </div>

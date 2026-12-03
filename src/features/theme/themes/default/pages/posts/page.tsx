@@ -17,6 +17,7 @@ export function PostsPage({
   onTagClick,
   hasNextPage,
   isFetchingNextPage,
+  isFetchNextPageError,
   fetchNextPage,
 }: PostsPageProps) {
   const { siteConfig } = useRouteContext({ from: "__root__" });
@@ -27,9 +28,18 @@ export function PostsPage({
   // Infinite scroll observer
   const observerRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    if (!hasNextPage || isFetchingNextPage || isFetchNextPageError) return;
+
+    let active = true;
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries[0].isIntersecting && hasNextPage && !isFetchingNextPage) {
+        if (
+          active &&
+          entries[0]?.isIntersecting &&
+          hasNextPage &&
+          !isFetchingNextPage &&
+          !isFetchNextPageError
+        ) {
           fetchNextPage();
         }
       },
@@ -40,8 +50,11 @@ export function PostsPage({
       observer.observe(observerRef.current);
     }
 
-    return () => observer.disconnect();
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+    return () => {
+      active = false;
+      observer.disconnect();
+    };
+  }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
 
   return (
     <div className="w-full max-w-3xl mx-auto pb-20 px-6 md:px-0">
@@ -171,6 +184,20 @@ export function PostsPage({
             <span className="text-[10px] font-mono tracking-[0.3em] text-muted-foreground uppercase">
               {m.posts_loading()}
             </span>
+          </div>
+        ) : isFetchNextPageError ? (
+          <div
+            role="alert"
+            className="flex flex-col items-center gap-3 text-sm text-muted-foreground"
+          >
+            <span>{m.error_desc()}</span>
+            <button
+              type="button"
+              onClick={() => void fetchNextPage()}
+              className="border border-border/50 rounded-md px-4 py-2 text-sm hover:bg-muted"
+            >
+              {m.error_retry()}
+            </button>
           </div>
         ) : hasNextPage ? (
           <div className="h-px w-24 bg-border/40"></div>

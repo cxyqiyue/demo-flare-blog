@@ -12,6 +12,9 @@ import type {
   RegisterSchema,
 } from "../contract/pages";
 
+vi.mock("@/features/oauth-clients/components/oauth-clients-section", () => ({
+  OAuthClientsSection: () => null,
+}));
 vi.mock("@/lib/theme-mode", () => ({ isFlare: false, isFuwari: false }));
 vi.mock("@tanstack/react-router", () => ({
   Link: ({

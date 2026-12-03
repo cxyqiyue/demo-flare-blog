@@ -12,14 +12,24 @@ export function PostsPage({
   onTagClick,
   hasNextPage,
   isFetchingNextPage,
+  isFetchNextPageError,
   fetchNextPage,
 }: PostsPageProps) {
   const observerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    if (!hasNextPage || isFetchingNextPage || isFetchNextPageError) return;
+
+    let active = true;
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries[0].isIntersecting && hasNextPage && !isFetchingNextPage) {
+        if (
+          active &&
+          entries[0]?.isIntersecting &&
+          hasNextPage &&
+          !isFetchingNextPage &&
+          !isFetchNextPageError
+        ) {
           fetchNextPage();
         }
       },
@@ -30,8 +40,11 @@ export function PostsPage({
       observer.observe(observerRef.current);
     }
 
-    return () => observer.disconnect();
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+    return () => {
+      active = false;
+      observer.disconnect();
+    };
+  }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
 
   return (
     <div className="fuwari-onload-animation flex flex-col gap-4">
@@ -90,6 +103,20 @@ export function PostsPage({
                 </div>
               </div>
             ))}
+          </div>
+        ) : isFetchNextPageError ? (
+          <div
+            role="alert"
+            className="flex flex-col items-center gap-3 text-sm text-muted-foreground"
+          >
+            <span>{m.error_desc()}</span>
+            <button
+              type="button"
+              onClick={() => void fetchNextPage()}
+              className="fuwari-btn-primary rounded-lg px-4 py-2 text-sm"
+            >
+              {m.error_retry()}
+            </button>
           </div>
         ) : hasNextPage ? (
           <div className="h-px w-24 bg-black/10 dark:bg-white/10"></div>

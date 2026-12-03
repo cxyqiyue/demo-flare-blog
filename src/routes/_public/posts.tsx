@@ -73,10 +73,15 @@ function RouteComponent() {
   const { data: tags } = useSuspenseQuery(tagsQueryOptions);
   const { data: categories } = useSuspenseQuery(categoriesQueryOptions);
 
-  const { data, fetchNextPage, hasNextPage, isFetchingNextPage } =
-    useSuspenseInfiniteQuery(
-      postsInfiniteQueryOptions({ tagName, categoryName, limit: postsPerPage }),
-    );
+  const {
+    data,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+    isFetchNextPageError,
+  } = useSuspenseInfiniteQuery(
+    postsInfiniteQueryOptions({ tagName, categoryName, limit: postsPerPage }),
+  );
 
   const posts = useMemo(() => {
     return data.pages.flatMap((page) => page.items);
@@ -109,6 +114,7 @@ function RouteComponent() {
       onTagClick={handleTagClick}
       hasNextPage={hasNextPage}
       isFetchingNextPage={isFetchingNextPage}
+      isFetchNextPageError={isFetchNextPageError}
       fetchNextPage={fetchNextPage}
     />
   );

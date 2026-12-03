@@ -12,5 +12,6 @@ export interface PostsPageProps {
   onClearFilters?: () => void;
   hasNextPage: boolean;
   isFetchingNextPage: boolean;
+  isFetchNextPageError: boolean;
   fetchNextPage: () => void;
 }
