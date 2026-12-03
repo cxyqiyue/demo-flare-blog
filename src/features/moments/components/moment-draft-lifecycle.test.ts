@@ -261,49 +261,57 @@ describe.each([
   ["Flare", FlareComposer, FlareCard],
   ["Fuwari", FuwariComposer, FuwariCard],
 ] as const)("%s Moment caller integration", (_theme, Composer, Card) => {
-  it.each(
-    changes,
-  )("retains newer %s composer %s until the next save", async (mode, field) => {
-    const pending = deferred();
-    const onCreate = vi
-      .fn()
-      .mockImplementationOnce(() => pending.promise)
-      .mockResolvedValue(true);
-    render(createElement(Composer, { onCreate }));
-    await ready(mode);
-    typeBody(mode, "submitted");
-    fireEvent.change(screen.getByLabelText("moments_video_input_label"), {
-      target: { value: oldVideo },
-    });
-    submit();
-    await waitFor(() => expect(onCreate).toHaveBeenCalledOnce());
-    if (field === "body") typeBody(mode, "next draft");
-    else
+  it.each(changes)(
+    "retains newer %s composer %s until the next save",
+    async (mode, field) => {
+      const pending = deferred();
+      const onCreate = vi
+        .fn()
+        .mockImplementationOnce(() => pending.promise)
+        .mockResolvedValue(true);
+      render(createElement(Composer, { onCreate }));
+      await ready(mode);
+      typeBody(mode, "submitted");
       fireEvent.change(screen.getByLabelText("moments_video_input_label"), {
-        target: { value: nextVideo },
+        target: { value: oldVideo },
       });
-    await complete(pending);
-    const expectedText = field === "body" ? "next draft" : "submitted";
-    const expectedVideo = field === "video" ? nextVideo : oldVideo;
-    expect(body(mode).value).toBe(expectedText);
-    expect(
-      (screen.getByLabelText("moments_video_input_label") as HTMLInputElement)
-        .value,
-    ).toBe(expectedVideo);
-    expect(onCreate).toHaveBeenNthCalledWith(1, doc("submitted"), [], oldVideo);
-    submit();
-    await waitFor(() => expect(onCreate).toHaveBeenCalledTimes(2));
-    expect(onCreate).toHaveBeenLastCalledWith(
-      doc(expectedText),
-      [],
-      expectedVideo,
-    );
-    await waitFor(() => expect(body(mode).value).toBe(""));
-    expect(
-      (screen.getByLabelText("moments_video_input_label") as HTMLInputElement)
-        .value,
-    ).toBe("");
-  });
+      submit();
+      await waitFor(() => expect(onCreate).toHaveBeenCalledOnce());
+      if (field === "body") typeBody(mode, "next draft");
+      else
+        fireEvent.change(screen.getByLabelText("moments_video_input_label"), {
+          target: { value: nextVideo },
+        });
+      await complete(pending);
+      const expectedText = field === "body" ? "next draft" : "submitted";
+      const expectedVideo = field === "video" ? nextVideo : oldVideo;
+      expect(body(mode).value).toBe(expectedText);
+      expect(
+        (screen.getByLabelText("moments_video_input_label") as HTMLInputElement)
+          .value,
+      ).toBe(expectedVideo);
+      expect(onCreate).toHaveBeenNthCalledWith(
+        1,
+        doc("submitted"),
+        [],
+        oldVideo,
+      );
+      submit();
+      await waitFor(() => expect(onCreate).toHaveBeenCalledTimes(2));
+      expect(onCreate).toHaveBeenLastCalledWith(
+        doc(expectedText),
+        [],
+        expectedVideo,
+      );
+      await waitFor(() => expect(body(mode).value).toBe(""));
+      expect(
+        (screen.getByLabelText("moments_video_input_label") as HTMLInputElement)
+          .value,
+      ).toBe("");
+      // These composer cases also load the real lazy shared editor on a cold worker.
+    },
+    15_000,
+  );
 
   it.each(
     changes,
