@@ -1,12 +1,14 @@
-import { strToU8 } from "fflate";
+import { strToU8, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import {
   buildZip,
+  inspectZip,
   listDirectories,
   listFiles,
   parseZip,
   readJsonFile,
   readTextFile,
+  ZIP_BUDGET,
 } from "@/features/import-export/utils/zip";
 
 describe("buildZip + parseZip round-trip", () => {
@@ -117,6 +119,97 @@ describe("listFiles", () => {
 
   it("should return empty array when no match", () => {
     expect(listFiles(files, "nonexistent/")).toEqual([]);
+  });
+});
+
+describe("adversarial ZIP budgets", () => {
+  function directoryEntries(bytes: Uint8Array) {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
+    const end = bytes.length - 22;
+    let cursor = view.getUint32(end + 16, true);
+    const entries: Array<{ central: number; local: number }> = [];
+    for (let i = 0; i < view.getUint16(end + 10, true); i++) {
+      entries.push({
+        central: cursor,
+        local: view.getUint32(cursor + 42, true),
+      });
+      cursor +=
+        46 +
+        view.getUint16(cursor + 28, true) +
+        view.getUint16(cursor + 30, true) +
+        view.getUint16(cursor + 32, true);
+    }
+    return { view, entries, end };
+  }
+  it.each([
+    "../escape",
+    "/absolute",
+    "C:/drive",
+    "a\\\\b",
+    "a/./b",
+    "a/../b",
+  ])("rejects unsafe path %s before expansion", (path) => {
+    expect(() => parseZip(zipSync({ [path]: strToU8("x") }))).toThrow(
+      "archive path",
+    );
+  });
+  it("rejects compressed byte and entry count limits before directory scanning", () => {
+    expect(() =>
+      parseZip(new Uint8Array(ZIP_BUDGET.compressedBytes + 1)),
+    ).toThrow("compressed-size");
+    const bytes = buildZip({ "a.txt": "a" });
+    const { view, end } = directoryEntries(bytes);
+    view.setUint16(end + 8, ZIP_BUDGET.entries + 1, true);
+    view.setUint16(end + 10, ZIP_BUDGET.entries + 1, true);
+    expect(() => inspectZip(bytes)).toThrow("entry budget");
+  });
+  it("rejects both advertised per-entry and aggregate expansion budgets", () => {
+    const single = buildZip({ "a.txt": "a" });
+    const first = directoryEntries(single);
+    first.view.setUint32(
+      first.entries[0].central + 24,
+      ZIP_BUDGET.entryBytes + 1,
+      true,
+    );
+    expect(() => inspectZip(single)).toThrow("expansion budget");
+    const multiple = buildZip({ a: "a", b: "b", c: "c", d: "d" });
+    const { entries, view } = directoryEntries(multiple);
+    for (const entry of entries) {
+      view.setUint32(entry.central + 24, 9 * 1024 * 1024, true);
+      view.setUint32(entry.local + 22, 9 * 1024 * 1024, true);
+    }
+    expect(() => inspectZip(multiple)).toThrow("expansion budget");
+  });
+  it("rejects duplicate names in local and central headers instead of last-write wins", () => {
+    const bytes = buildZip({ "a.txt": "a", "b.txt": "b" });
+    const { entries } = directoryEntries(bytes);
+    bytes[entries[1].central + 46] = 97;
+    bytes[entries[1].local + 30] = 97;
+    expect(() => parseZip(bytes)).toThrow("Duplicate archive path");
+  });
+  it("bounds a deflate stream whose real expansion exceeds the claimed size", () => {
+    const bytes = zipSync({ "bomb.txt": new Uint8Array(250000) });
+    const { entries, view } = directoryEntries(bytes);
+    view.setUint32(entries[0].central + 24, 1, true);
+    view.setUint32(entries[0].local + 22, 1, true);
+    expect(() => parseZip(bytes)).toThrow("expanded-size mismatch");
+  });
+  it("checks CRC and rejects prototype paths before the ZIP library can mutate its accumulator", () => {
+    const bytes = buildZip({ "a.txt": "a" });
+    const { entries, view } = directoryEntries(bytes);
+    view.setUint32(entries[0].central + 16, 0, true);
+    expect(() => parseZip(bytes)).toThrow("integrity mismatch");
+    const input: Record<string, string> = Object.create(null);
+    input.__proto__ = "safe";
+    expect(() => buildZip(input)).toThrow("Invalid archive path");
+    const crafted = buildZip({ a12345678: "safe" });
+    const entry = directoryEntries(crafted).entries[0];
+    crafted.set(strToU8("__proto__"), entry.central + 46);
+    crafted.set(strToU8("__proto__"), entry.local + 30);
+    expect(() => parseZip(crafted)).toThrow("Invalid archive path");
+    const files = parseZip(buildZip({ constructor: "safe" }));
+    expect(Object.getPrototypeOf(files)).toBeNull();
+    expect(readTextFile(files, "constructor")).toBe("safe");
   });
 });
 

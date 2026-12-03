@@ -34,6 +34,21 @@ export async function saveTaskProgress(
     .run();
 }
 
+export async function compareAndSetTaskProgress(
+  env: Env,
+  taskId: string,
+  type: TaskProgressType,
+  expectedJson: string,
+  progressJson: string,
+): Promise<boolean> {
+  const result = await env.DB.prepare(
+    "UPDATE task_progress SET progress_json = ?, updated_at = unixepoch() WHERE task_id = ? AND type = ? AND progress_json = ?",
+  )
+    .bind(progressJson, taskId, type, expectedJson)
+    .run();
+  return result.meta.changes === 1;
+}
+
 export async function deleteTaskProgress(
   env: Env,
   taskId: string,

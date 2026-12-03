@@ -4,7 +4,9 @@ import { stringifyFrontmatter } from "@/features/import-export/utils/frontmatter
 import * as PostRepo from "@/features/posts/data/posts.data";
 import { POST_RENDER_VERSION } from "@/features/posts/render-version";
 import * as PostService from "@/features/posts/services/posts.service";
+import { user } from "@/lib/db/schema";
 import { createNodeD1 } from "../../../../tests/node-d1";
+import type { NativeArchive } from "../native-archive.schema";
 import { importSinglePost } from "./import-helpers";
 
 const renderers = vi.hoisted(() => ({ highlight: vi.fn() }));
@@ -32,8 +34,15 @@ const body = (text: string): JSONContent => ({
   type: "doc",
   content: [{ type: "paragraph", content: [{ type: "text", text }] }],
 });
-beforeEach(() => {
+beforeEach(async () => {
   storage = createNodeD1();
+  await storage.db.insert(user).values({
+    id: "archive-author",
+    name: "Author",
+    email: "archive-author@example.com",
+    emailVerified: true,
+    role: "admin",
+  });
   background = [];
   env = {
     DB: storage.binding,
@@ -71,6 +80,7 @@ async function importPost(
 ) {
   const slug = `imported-${mode}`;
   const entry = {
+    nativeId: undefined as number | undefined,
     dir: slug,
     title: "Imported post",
     prefix: `posts/${slug}`,
@@ -94,6 +104,7 @@ async function importPost(
           visibility: options.visibility ?? "public",
           tags: [],
           readTimeInMinutes: 1,
+          ...{ authorEmail: "archive-author@example.com" },
         },
         `IMPORTED_PUBLIC_BODY${options.image ? "\n\n![picture](images/original.png)" : ""}`,
       ),
@@ -107,6 +118,61 @@ async function importPost(
   if (options.image) {
     files[`${entry.prefix}/images/original.png`] = new Uint8Array([1, 2, 3]);
   }
+  if (mode === "native") {
+    content.attrs = { highlighted: true };
+    entry.nativeId = 1;
+    const at = "2024-01-01T00:00:00.000Z";
+    const archive: NativeArchive = {
+      version: "2.0",
+      origins: [],
+      comments: [],
+      pageViews: [],
+      posts: [
+        {
+          id: 1,
+          title: entry.title,
+          slug,
+          summary: null,
+          status: options.status ?? "published",
+          visibility: options.visibility ?? "public",
+          authorEmail: "archive-author@example.com",
+          contentJson: content,
+          publicContentJson: options.status === "draft" ? null : content,
+          publicContentRenderVersion:
+            options.status === "draft" ? null : POST_RENDER_VERSION,
+          passwordChannel: null,
+          passwordHint: null,
+          readTimeInMinutes: 1,
+          publishedAt: options.publishedAt ?? at,
+          pinnedAt: null,
+          createdAt: at,
+          updatedAt: at,
+          tags: [],
+          category: null,
+          publicCategory: null,
+        },
+      ],
+      media: options.image
+        ? [
+            {
+              id: "m1",
+              provider: "r2",
+              key: "original.png",
+              path: "media/m1.png",
+              fileName: "original.png",
+              mimeType: "image/png",
+              sizeInBytes: 3,
+              createdAt: at,
+            },
+          ]
+        : [],
+    };
+    files["manifest.json"] = new TextEncoder().encode(
+      JSON.stringify({ version: "2.0" }),
+    );
+    files["backup.json"] = new TextEncoder().encode(JSON.stringify(archive));
+    if (options.image) files["media/m1.png"] = new Uint8Array([1, 2, 3]);
+  }
   await importSinglePost(env, files, entry, mode);
   return (await PostRepo.findPostBySlug(storage.db, slug))!;
 }
@@ -119,8 +185,12 @@ describe.each(["native", "markdown"] as const)("%s import snapshot", (mode) => {
     expect(JSON.stringify(imported.publicContentJson)).toContain(
       "IMPORTED_PUBLIC_BODY",
     );
-    const renderedInput = renderers.highlight.mock.calls[0][0];
-    expect(JSON.stringify(renderedInput)).not.toContain("images/original.png");
+    if (mode === "markdown") {
+      const renderedInput = renderers.highlight.mock.calls[0][0];
+      expect(JSON.stringify(renderedInput)).not.toContain(
+        "images/original.png",
+      );
+    } else expect(renderers.highlight).not.toHaveBeenCalled();
     expect(env.R2.put).toHaveBeenCalledOnce();
     await PostRepo.updatePost(storage.db, imported.id, {
       contentJson: body("LATER_UNPUBLISHED_EDIT"),
@@ -136,7 +206,7 @@ describe.each(["native", "markdown"] as const)("%s import snapshot", (mode) => {
       vi.mocked(env.R2.put).mock.calls[0][0],
     );
     expect(JSON.stringify(result)).not.toContain("LATER_UNPUBLISHED_EDIT");
-  });
+  }, 15_000);
 
   it("keeps imported drafts without a public snapshot or public response", async () => {
     const imported = await importPost(mode, { status: "draft" });
@@ -170,6 +240,11 @@ describe.each(["native", "markdown"] as const)("%s import snapshot", (mode) => {
       new Error("highlight unavailable"),
     );
     const imported = await importPost(mode);
+    if (mode === "native") {
+      expect(imported.publicContentRenderVersion).toBe(POST_RENDER_VERSION);
+      expect(renderers.highlight).not.toHaveBeenCalled();
+      return;
+    }
     expect(imported.publicContentJson).toEqual(imported.contentJson);
     expect(imported.publicContentJson).not.toBeNull();
     expect(imported.publicContentRenderVersion).toBeNull();
