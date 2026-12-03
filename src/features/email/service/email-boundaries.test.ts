@@ -54,6 +54,7 @@ const options = {
   subject,
   html: body,
   unsubscribe: { userId, type: "reply_notification" as const },
+  replyNotificationAccess: { kind: "non_post" as const },
 };
 
 function productionLogs() {
@@ -111,6 +112,7 @@ describe("email unsubscribe headers", () => {
           replyPreview: "Test reply",
           commentUrl: "https://blog.example.com/moments?momentId=1",
           unsubscribeUrl,
+          replyNotificationAccess: { kind: "non_post" },
         },
       },
       "en",

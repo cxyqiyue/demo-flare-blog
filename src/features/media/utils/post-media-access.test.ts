@@ -39,6 +39,19 @@ describe("current Post media URL identities", () => {
     ).toBe(true);
   });
 
+  it("stops traversing a Post after finding the requested media", () => {
+    let unrelatedReads = 0;
+    const content = {
+      src: "/images/post/secret%20image.webp",
+      get unrelated() {
+        unrelatedReads += 1;
+        return { text: "A large unrelated subtree" };
+      },
+    };
+    expect(contentReferencesMedia(content, target, media, origins)).toBe(true);
+    expect(unrelatedReads).toBe(0);
+  });
+
   it("does not let an external path lookalike associate an unrelated object", () => {
     expect(
       parseManagedMediaUrl(

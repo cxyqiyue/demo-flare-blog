@@ -156,11 +156,15 @@
     background-color 180ms ease;
 }
 
-.flare-nav[data-on-banner="true"] .flare-nav-controls button {
+.flare-nav[data-on-banner="true"]
+  .flare-nav-controls
+  button:not([role="menuitemradio"]) {
   color: rgb(255 255 255 / 0.92);
 }
 
-.flare-nav[data-on-banner="true"] .flare-nav-controls button:hover {
+.flare-nav[data-on-banner="true"]
+  .flare-nav-controls
+  button:not([role="menuitemradio"]):hover {
   color: #fff;
   background: rgb(255 255 255 / 0.14);
 }

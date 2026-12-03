@@ -63,6 +63,8 @@ export const PostUpdateSchema = createUpdateSchema(PostsTable, {
      */
     password: z.string().max(512).optional(),
     categoryId: z.number().int().positive().nullable().optional(),
+    // Omit to keep existing tags; an empty array explicitly removes them.
+    tagIds: z.array(z.number().int().positive()).optional(),
   });
 
 export const PostItemSchema = PostSelectSchema.omit({

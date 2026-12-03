@@ -60,7 +60,11 @@ function check(posts: MediaAccessPost[], viewer = guest) {
 }
 
 /** Mock only D1 pagination; the ACL and cryptographic unlock are real. */
-function scanDb(posts: unknown[] = [], media: unknown[] = []): DB {
+function scanDb(
+  posts: unknown[] = [],
+  media: unknown[] = [],
+  onPage?: (table: unknown, offset: number) => void,
+): DB {
   const offsets = new Map<unknown, number>();
   return {
     select: () => {
@@ -79,6 +83,7 @@ function scanDb(posts: unknown[] = [], media: unknown[] = []): DB {
         async limit(size: number) {
           const source = table === PostsTable ? posts : media;
           const offset = offsets.get(table) ?? 0;
+          onPage?.(table, offset);
           offsets.set(table, offset + size);
           return source.slice(offset, offset + size);
         },
@@ -167,7 +172,13 @@ describe("Post-linked media current authorization", () => {
     expect(
       (
         await check(
-          [{ ...publicPost, visibility: "password", passwordHash: "first-hash" }],
+          [
+            {
+              ...publicPost,
+              visibility: "password",
+              passwordHash: "first-hash",
+            },
+          ],
           viewer,
         )
       ).allowed,
@@ -261,6 +272,78 @@ describe("Post-linked media current authorization", () => {
       allowed: false,
       associated: true,
     });
+  });
+
+  it("stops querying Post pages once a current readable association is found", async () => {
+    const posts = Array.from({ length: 101 }, (_, index) => ({
+      ...base,
+      id: index + 1,
+      visibility: "public" as const,
+    }));
+    const pages: number[] = [];
+    const db = scanDb(posts, [], (table, offset) => {
+      if (table !== PostsTable) return;
+      pages.push(offset);
+      if (offset > 0) throw new Error("Unneeded Post page");
+    });
+    expect(await canReadPostMedia({ env, db }, target)).toEqual({
+      allowed: true,
+      associated: true,
+    });
+    expect(pages).toEqual([0]);
+  });
+
+  it("does not grant unassociated access before checking a later private reference", async () => {
+    const posts = Array.from({ length: 101 }, (_, index) => ({
+      ...base,
+      id: index + 1,
+      contentJson: doc(
+        index === 100 ? "/images/secret.jpg" : "/images/other.jpg",
+      ),
+      publicContentJson: doc("/images/other.jpg"),
+    }));
+    expect(await canReadPostMedia({ env, db: scanDb(posts) }, target)).toEqual({
+      allowed: false,
+      associated: true,
+    });
+  });
+
+  it("finds a later readable reference after an earlier page denied access", async () => {
+    const posts = Array.from({ length: 101 }, (_, index) => ({
+      ...base,
+      id: index + 1,
+      visibility: index === 100 ? ("public" as const) : ("private" as const),
+    }));
+    const pages: number[] = [];
+    const db = scanDb(posts, [], (table, offset) => {
+      if (table === PostsTable) pages.push(offset);
+    });
+    expect(await canReadPostMedia({ env, db }, target)).toEqual({
+      allowed: true,
+      associated: true,
+    });
+    expect(pages).toEqual([0, 100]);
+  });
+
+  it("keeps equivalent R2 aliases while excluding unrelated media records", async () => {
+    const matching = {
+      id: 1,
+      provider: "r2-native",
+      key: target.key,
+      url: "/images/secret.jpg",
+    };
+    const unrelated = {
+      id: 2,
+      provider: "r2",
+      key: "other.jpg",
+      url: "/images/other.jpg",
+    };
+    expect(
+      await getManagedMediaReferences(
+        scanDb([], [matching, unrelated]),
+        target,
+      ),
+    ).toEqual([matching]);
   });
 
   it("fails closed when the current scan fails", async () => {

@@ -112,7 +112,7 @@ async function getTargetContext(
         kind: "post" as const,
         title: post.title,
         commentUrl: `https://${serverEnv(context.env).DOMAIN}/post/${encodeURIComponent(post.slug)}?highlightCommentId=${comment.id}&rootId=${comment.rootId ?? comment.id}#comment-${comment.id}`,
-        post: { slug: post.slug, title: post.title },
+        post: { id: post.id, slug: post.slug, title: post.title },
       };
     }
   }
@@ -192,6 +192,7 @@ async function sendReplyNotificationForTarget(
       },
       target: {
         kind: "post",
+        postId: target.post.id,
         slug: target.post.slug,
         title: target.post.title,
       },

@@ -1,5 +1,17 @@
 import { z } from "zod";
 
+export const replyNotificationAccessSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("post"),
+    postId: z.number().int().positive(),
+    recipientUserId: z.string().min(1),
+  }),
+  z.object({ kind: z.literal("non_post") }),
+]);
+export type ReplyNotificationAccess = z.infer<
+  typeof replyNotificationAccessSchema
+>;
+
 export const NOTIFICATION_CHANNELS = ["email", "webhook"] as const;
 export const notificationChannelSchema = z.enum(NOTIFICATION_CHANNELS);
 export const NOTIFICATION_EVENT = {
@@ -72,6 +84,7 @@ const commentReplyToAdminPublishedNotificationSchema = z.object({
     replyPreview: z.string(),
     commentUrl: z.string(),
     unsubscribeUrl: z.string(),
+    replyNotificationAccess: replyNotificationAccessSchema.optional(),
   }),
 });
 
@@ -84,6 +97,7 @@ const commentReplyToUserPublishedNotificationSchema = z.object({
     replyPreview: z.string(),
     commentUrl: z.string(),
     unsubscribeUrl: z.string(),
+    replyNotificationAccess: replyNotificationAccessSchema.optional(),
   }),
 });
 

@@ -6,7 +6,6 @@ import { PostEditor } from "@/features/posts/components/post-editor";
 import { PostEditorSkeleton } from "@/features/posts/components/post-editor/post-editor-skeleton";
 import type { PostEditorData } from "@/features/posts/components/post-editor/types";
 import { POSTS_KEYS, postByIdQuery } from "@/features/posts/queries";
-import { setPostTagsFn } from "@/features/tags/api/tags.api";
 import {
   TAGS_KEYS,
   tagsAdminQueryOptions,
@@ -111,30 +110,26 @@ function EditPost() {
         ? new Date()
         : data.publishedAt;
 
-    // Parallelize updates
-    const [updateResult] = await Promise.all([
-      adminUpdatePostFn({
-        data: {
-          id: post.id,
-          data: {
-            ...data,
-            publishedAt,
-          },
-        },
-      }),
-      [...data.tagIds].sort().join(",") !==
-      tags
-        .map((tag) => tag.id)
-        .sort()
-        .join(",")
-        ? setPostTagsFn({ data: { postId: post.id, tagIds: data.tagIds } })
-        : Promise.resolve(),
-    ]);
+    const currentTagIds = tags.map((tag) => tag.id).sort((a, b) => a - b);
+    const nextTagIds = [...data.tagIds].sort((a, b) => a - b);
+    const tagIdsChanged =
+      currentTagIds.length !== nextTagIds.length ||
+      currentTagIds.some((tagId, index) => tagId !== nextTagIds[index]);
 
+    const { tagIds, ...postData } = data;
+    const updateResult = await adminUpdatePostFn({
+      data: {
+        id: post.id,
+        data: {
+          ...postData,
+          ...(tagIdsChanged ? { tagIds } : {}),
+          publishedAt,
+        },
+      },
+    });
     if (updateResult.error) {
       throw new Error(m.admin_post_edit_error_not_found());
     }
-
     // Invalidate cache to ensure fresh data on next visit
     queryClient.invalidateQueries({ queryKey: POSTS_KEYS.detail(postId) });
     // Invalidate lists and counts, but keep other details cached

@@ -120,29 +120,8 @@ function expectFullPost(post: PostResponse) {
 }
 
 function expectPrivateShell(post: unknown) {
-  expect(post).toMatchObject({
-    gate: "private",
-    title: "",
-    summary: "",
-    authorId: null,
-    author: null,
-    passwordChannel: null,
-    passwordHint: null,
-    contentJson: null,
-    toc: null,
-  });
-  expectNoStoredCredentials(post);
-  const serialized = JSON.stringify(post);
-  for (const secret of [
-    SECRET_BODY,
-    SECRET_SUMMARY,
-    "VisibilitySecretTitle",
-    OWNER_NAME,
-    OWNER_ID,
-    SECRET_HINT,
-  ]) {
-    expect(serialized).not.toContain(secret);
-  }
+  // Unauthorized private Posts share the missing-Post response: no ID, dates or existence marker.
+  expect(post).toBeNull();
 }
 
 async function requestDetail(slug: string, cookie?: string) {
@@ -285,7 +264,9 @@ describe("Posts visibility integration", () => {
       visibility: "private",
     });
     const { response, body } = await requestDetail(post.slug);
-    expect(response.status).toBe(200);
+    const missing = await requestDetail("unknown-private-detail");
+    expect(response.status).toBe(missing.response.status);
+    expect(body).toEqual(missing.body);
     expectPrivateShell(body);
     expect(response.headers.get("Cache-Control")).toContain("no-store");
   });
@@ -425,6 +406,7 @@ describe("Posts visibility integration", () => {
         visibility === "public",
       );
       if (visibility === "public") expectFullPost(detail);
+      else if (visibility === "private") expectPrivateShell(detail);
       else {
         expect(detail?.gate).toBe(visibility);
         expect(detail?.contentJson).toBeNull();
@@ -797,14 +779,7 @@ describe("Posts visibility integration", () => {
         data: { visibility: "private" },
       }),
     );
-    expect((await requestDetail(post.slug, cookie)).body).toMatchObject({
-      gate: "private",
-      title: "",
-      summary: "",
-      author: null,
-      authorId: null,
-      contentJson: null,
-    });
+    expect((await requestDetail(post.slug, cookie)).body).toBeNull();
     unwrap(
       await PostService.updatePost(owner, {
         id: post.id,

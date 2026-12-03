@@ -4,6 +4,7 @@ import {
   count,
   desc,
   eq,
+  exists,
   gt,
   inArray,
   isNotNull,
@@ -13,6 +14,7 @@ import {
   or,
   sql,
 } from "drizzle-orm";
+import type { BatchItem } from "drizzle-orm/batch";
 import type { SortDirection, SortField } from "@/features/posts/data/helper";
 import {
   buildPostOrderByClause,
@@ -517,30 +519,86 @@ export async function updatePost(
   id: number,
   data: Partial<Omit<typeof PostsTable.$inferInsert, "id" | "createdAt">>,
   expected?: { authorId: string | null; generation: number },
+  relations: { categoryId?: number | null; tagIds?: Array<number> } = {},
 ) {
-  const [updated] = await db
+  const target = and(
+    eq(PostsTable.id, id),
+    expected ? sql`${PostsTable.authorId} IS ${expected.authorId}` : undefined,
+    expected
+      ? eq(PostsTable.publicationGeneration, expected.generation)
+      : undefined,
+  );
+  const postMatches = exists(
+    db.select({ id: PostsTable.id }).from(PostsTable).where(target),
+  );
+  const relationQueries: Array<BatchItem<"sqlite">> = [];
+
+  // D1 batches are atomic. Apply relations before the post UPDATE so every
+  // statement sees the same owner/generation, even if this save changes them.
+  // A stale UPDATE must also leave every relation unchanged.
+  if (relations.categoryId !== undefined) {
+    relationQueries.push(
+      db
+        .insert(PostCategoriesTable)
+        .select(
+          db
+            .select({
+              postId: sql<number>`${id}`.as("post_id"),
+              categoryId: sql<number | null>`${relations.categoryId}`.as(
+                "category_id",
+              ),
+              publicCategoryId: sql<number | null>`NULL`.as(
+                "public_category_id",
+              ),
+            })
+            .from(PostsTable)
+            .where(target),
+        )
+        .onConflictDoUpdate({
+          target: PostCategoriesTable.postId,
+          set: { categoryId: relations.categoryId },
+        }),
+    );
+  }
+  if (relations.tagIds !== undefined) {
+    relationQueries.push(
+      db
+        .delete(PostTagsTable)
+        .where(and(eq(PostTagsTable.postId, id), postMatches)),
+    );
+    const tagIds = [...new Set(relations.tagIds)];
+    if (tagIds.length > 0) {
+      relationQueries.push(
+        db.insert(PostTagsTable).select(sql`
+          SELECT ${id}, CAST(value AS INTEGER)
+          FROM json_each(${JSON.stringify(tagIds)})
+          WHERE ${postMatches}
+        `),
+      );
+    }
+  }
+
+  const updateQuery = db
     .update(PostsTable)
     .set({
       ...data,
+      updatedAt: data.updatedAt ?? new Date(),
       ...(data.status !== undefined
         ? {
             publicationGeneration: sql`CASE WHEN ${PostsTable.status} <> ${data.status} THEN ${PostsTable.publicationGeneration} + 1 ELSE ${PostsTable.publicationGeneration} END`,
           }
         : {}),
     })
-    .where(
-      and(
-        eq(PostsTable.id, id),
-        expected
-          ? sql`${PostsTable.authorId} IS ${expected.authorId}`
-          : undefined,
-        expected
-          ? eq(PostsTable.publicationGeneration, expected.generation)
-          : undefined,
-      ),
-    )
+    .where(target)
     .returning({ id: PostsTable.id });
-  return updated ? await findPostById(db, id) : null;
+  const queries: [BatchItem<"sqlite">, ...Array<BatchItem<"sqlite">>] = [
+    updateQuery,
+  ];
+  queries.unshift(...relationQueries);
+  const results = await db.batch(queries);
+  // The final statement is always the guarded post UPDATE RETURNING.
+  const updated = results[results.length - 1] as Awaited<typeof updateQuery>;
+  return updated.length > 0 ? await findPostById(db, id) : null;
 }
 
 /** Commit the exact body selected by Publish before rotating public caches. */

@@ -1,11 +1,13 @@
 import { createEmailMessageFromNotification } from "@/features/email/service/email-message.mapper";
 import type { NotificationEvent } from "@/features/notification/notification.schema";
+import { canDeliverPublicReplyNotification } from "@/features/notification/service/reply-notification-access";
 import { getWebhookSeverity } from "@/features/webhook/webhook.helpers";
 import {
   buildWebhookRequest,
   providerOf,
   webhookResponseError,
 } from "@/features/webhook/webhook.providers";
+import { getDb } from "@/lib/db";
 import { serverEnv } from "@/lib/env/server.env";
 import type { Locale } from "@/lib/i18n";
 import type { WebhookMessage } from "@/lib/queue/queue.schema";
@@ -193,5 +195,28 @@ export async function handleWebhookMessage(
   data: WebhookMessage["data"],
   messageId: string,
 ): Promise<void> {
+  if (
+    data.event.type === "comment.reply_to_admin_published" ||
+    data.event.type === "comment.reply_to_user_published"
+  ) {
+    let allowed: boolean;
+    try {
+      allowed = await canDeliverPublicReplyNotification(
+        { db: getDb(context.env), env: context.env },
+        data.event.data.replyNotificationAccess,
+      );
+    } catch {
+      throw new Error("Reply notification access check failed");
+    }
+    if (!allowed) {
+      console.log(
+        JSON.stringify({
+          event: "webhook_skipped",
+          reason: "target_not_public",
+        }),
+      );
+      return;
+    }
+  }
   await sendWebhookRequest(context, data, messageId);
 }

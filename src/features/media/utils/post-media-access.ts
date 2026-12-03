@@ -214,6 +214,23 @@ export function replaceMediaUrlReferences(
     );
 }
 
+/** Read-only checks stop on the first match without cloning a Post's JSON tree. */
+function someContentString(
+  content: unknown,
+  matches: (value: string) => boolean,
+): boolean {
+  if (typeof content === "string") return matches(content);
+  if (Array.isArray(content))
+    return content.some((item) => someContentString(item, matches));
+  if (content !== null && typeof content === "object") {
+    for (const key of Object.keys(content)) {
+      if (someContentString((content as Record<string, unknown>)[key], matches))
+        return true;
+    }
+  }
+  return false;
+}
+
 export function contentReferencesMedia(
   content: unknown,
   target: MediaIdentity,
@@ -226,8 +243,8 @@ export function contentReferencesMedia(
       .map((media) => directMediaUrlKey(media.url))
       .filter((key): key is string => key !== null),
   );
-  let found = false;
-  mapStrings(content, (value) =>
+  return someContentString(content, (value) => {
+    let found = false;
     replaceMediaUrlReferences(value, (url) => {
       const identity = parseManagedMediaUrl(url, ownOrigins);
       if (
@@ -236,9 +253,9 @@ export function contentReferencesMedia(
       )
         found = true;
       return url;
-    }),
-  );
-  return found;
+    });
+    return found;
+  });
 }
 
 /** Pure, non-mutating rewrite. Only registered media and our native R2 paths change. */
@@ -281,14 +298,15 @@ export function collectManagedMediaReferences(
     if (identity && key) byUrl.set(key, identity);
   }
   const result = new Map<string, MediaIdentity>();
-  mapStrings(content, (value) =>
+  someContentString(content, (value) => {
     replaceMediaUrlReferences(value, (url) => {
       const identity =
         parseManagedMediaUrl(url, ownOrigins) ??
         byUrl.get(directMediaUrlKey(url) ?? "");
       if (identity) result.set(mediaIdentityKey(identity), identity);
       return url;
-    }),
-  );
+    });
+    return false;
+  });
   return result;
 }

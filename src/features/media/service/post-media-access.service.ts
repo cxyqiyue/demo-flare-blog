@@ -1,4 +1,4 @@
-import { asc, gt } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, type SQL } from "drizzle-orm";
 import { isPrivateTaskStorageKey } from "@/features/import-export/private-storage";
 import { getLinkedMediaKeys } from "@/features/posts/data/post-media.data";
 import {
@@ -63,10 +63,7 @@ export function mediaViewer(context: MediaAccessContext): ViewerAccess {
 }
 
 /** No relation-table/cache shortcuts: missing or stale post_media rows cannot grant access. */
-export async function getCurrentMediaAccessPosts(
-  db: DB,
-): Promise<MediaAccessPost[]> {
-  const result: MediaAccessPost[] = [];
+async function* currentMediaAccessPostPages(db: DB) {
   let cursor = 0;
   for (;;) {
     const rows = await db
@@ -84,16 +81,44 @@ export async function getCurrentMediaAccessPosts(
       .where(gt(PostsTable.id, cursor))
       .orderBy(asc(PostsTable.id))
       .limit(100);
-    result.push(...rows);
-    if (rows.length < 100) return result;
+    if (rows.length > 0) yield rows;
+    if (rows.length < 100) return;
     cursor = rows[rows.length - 1].id;
   }
 }
 
+export async function getCurrentMediaAccessPosts(
+  db: DB,
+): Promise<MediaAccessPost[]> {
+  const result: MediaAccessPost[] = [];
+  for await (const page of currentMediaAccessPostPages(db))
+    result.push(...page);
+  return result;
+}
+
+/** Exact keys use the media index; providers with equivalent key spellings are filtered below. */
+function mediaAliasCondition(target: MediaIdentity): SQL | undefined {
+  if (target.provider === "r2") {
+    return and(
+      inArray(MediaTable.provider, ["r2", "r2-native"]),
+      eq(MediaTable.key, target.key),
+    );
+  }
+  if (["telegram", "discord", "webdav"].includes(target.provider)) {
+    return eq(MediaTable.provider, target.provider);
+  }
+  return and(
+    eq(MediaTable.provider, target.provider),
+    eq(MediaTable.key, target.key),
+  );
+}
+
 export async function getManagedMediaReferences(
   db: DB,
+  target?: MediaIdentity,
 ): Promise<ManagedMediaReference[]> {
   const result: ManagedMediaReference[] = [];
+  const targetKey = target ? mediaIdentityKey(target) : null;
   let cursor = 0;
   for (;;) {
     const rows = await db
@@ -104,10 +129,17 @@ export async function getManagedMediaReferences(
         url: MediaTable.url,
       })
       .from(MediaTable)
-      .where(gt(MediaTable.id, cursor))
+      .where(
+        and(gt(MediaTable.id, cursor), target && mediaAliasCondition(target)),
+      )
       .orderBy(asc(MediaTable.id))
       .limit(100);
-    result.push(...rows);
+    for (const row of rows) {
+      const identity =
+        targetKey && normalizeMediaIdentity(row.provider, row.key);
+      if (!targetKey || (identity && mediaIdentityKey(identity) === targetKey))
+        result.push(row);
+    }
     if (rows.length < 100) return result;
     cursor = rows[rows.length - 1].id;
   }
@@ -225,18 +257,30 @@ export async function canReadPostMedia(
   target: MediaIdentity,
   options?: { ownOrigins?: string[] },
 ): Promise<{ allowed: boolean; associated: boolean }> {
-  const [posts, references] = await Promise.all([
-    getCurrentMediaAccessPosts(context.db),
-    getManagedMediaReferences(context.db),
-  ]);
-  return evaluatePostMediaAccess(
-    context.env,
-    posts,
-    references,
-    target,
-    mediaViewer(context),
-    mediaOwnOrigins(context.env, options?.ownOrigins),
-  );
+  if (
+    (target.provider === "r2" || target.provider === "r2-native") &&
+    isPrivateTaskStorageKey(target.key)
+  )
+    return { allowed: false, associated: false };
+  const references = await getManagedMediaReferences(context.db, target);
+  const viewer = mediaViewer(context);
+  const origins = mediaOwnOrigins(context.env, options?.ownOrigins);
+  const now = new Date();
+  let associated = false;
+  for await (const posts of currentMediaAccessPostPages(context.db)) {
+    const result = await evaluatePostMediaAccess(
+      context.env,
+      posts,
+      references,
+      target,
+      viewer,
+      origins,
+      now,
+    );
+    if (result.allowed && result.associated) return result;
+    associated ||= result.associated;
+  }
+  return { allowed: !associated, associated };
 }
 
 /** Call after Post body authorization. Never persist the response-only rewritten JSON. */
