@@ -16,9 +16,11 @@ export async function handleEmailMessage(
     const reason = result.error.reason;
     switch (reason) {
       case "SEND_FAILED":
-        throw new Error(`邮件发送失败: ${result.error.message}`);
+        throw new Error("邮件发送失败 (SEND_FAILED)");
       case "EMAIL_DISABLED":
-        console.log(`[Email] 邮件服务未启用，跳过: ${data.to}`);
+        console.log(
+          JSON.stringify({ event: "email_skipped", reason: "email_disabled" }),
+        );
         return;
       default: {
         reason satisfies never;
