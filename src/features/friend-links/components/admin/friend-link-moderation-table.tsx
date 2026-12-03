@@ -1108,7 +1108,12 @@ const RejectModal = ({
 
 // ============ Edit Modal ============
 
-const EditModal = ({
+// Mount one form per open session: refetches must preserve the active draft,
+// while the next open must start from the latest persisted row.
+const EditModal = (props: Parameters<typeof EditModalSession>[0]) =>
+  props.isOpen ? <EditModalSession {...props} /> : null;
+
+const EditModalSession = ({
   isOpen,
   onClose,
   onConfirm,

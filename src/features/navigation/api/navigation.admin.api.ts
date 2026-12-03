@@ -56,8 +56,8 @@ export const updateSearchEngineFn = createServerFn({ method: "POST" })
   .middleware([adminMiddleware])
   .inputValidator(withOwnerId(updateSearchEngineInputSchema(m)))
   .handler(
-    async ({ data, context }) =>
-      await NavigationService.updateSearchEngine(context, data, data.ownerId),
+    async ({ data: { ownerId, ...input }, context }) =>
+      await NavigationService.updateSearchEngine(context, input, ownerId),
   );
 
 export const deleteSearchEngineFn = createServerFn({ method: "POST" })
@@ -92,8 +92,8 @@ export const updateFolderFn = createServerFn({ method: "POST" })
   .middleware([adminMiddleware])
   .inputValidator(withOwnerId(updateFolderInputSchema(m)))
   .handler(
-    async ({ data, context }) =>
-      await NavigationService.updateFolder(context, data, data.ownerId),
+    async ({ data: { ownerId, ...input }, context }) =>
+      await NavigationService.updateFolder(context, input, ownerId),
   );
 
 export const deleteFolderFn = createServerFn({ method: "POST" })
@@ -124,8 +124,8 @@ export const updateBookmarkFn = createServerFn({ method: "POST" })
   .middleware([adminMiddleware])
   .inputValidator(withOwnerId(updateBookmarkInputSchema(m)))
   .handler(
-    async ({ data, context }) =>
-      await NavigationService.updateBookmark(context, data, data.ownerId),
+    async ({ data: { ownerId, ...input }, context }) =>
+      await NavigationService.updateBookmark(context, input, ownerId),
   );
 
 export const deleteBookmarkFn = createServerFn({ method: "POST" })

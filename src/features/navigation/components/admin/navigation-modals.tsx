@@ -173,7 +173,12 @@ function ModalActions({
 }) {
   return (
     <div className="flex justify-end gap-2 pt-4">
-      <Button type="button" variant="ghost" onClick={onCancel} disabled={isSubmitting}>
+      <Button
+        type="button"
+        variant="ghost"
+        onClick={onCancel}
+        disabled={isSubmitting}
+      >
         {m.friend_links_batch_cancel()}
       </Button>
       <Button type="submit" disabled={isSubmitting}>
@@ -191,7 +196,9 @@ function useModalSession() {
   const activeRef = useRef(true);
   useEffect(() => {
     activeRef.current = true;
-    return () => { activeRef.current = false; };
+    return () => {
+      activeRef.current = false;
+    };
   }, []);
   return activeRef;
 }
@@ -201,7 +208,10 @@ function useModalSession() {
 interface EngineFormModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSubmit: (data: CreateSearchEngineFormValues, savedId?: number) => Promise<boolean | { id: number }>;
+  onSubmit: (
+    data: CreateSearchEngineFormValues,
+    savedId?: number,
+  ) => Promise<boolean | { id: number }>;
   isSubmitting?: boolean;
   initialData?: NavigationPublicData["engines"][number];
   /** 是否已有其它引擎（决定默认引擎选项） */
@@ -251,8 +261,13 @@ const EngineFormModalInternal = ({
     const submitted = JSON.stringify(form.getValues());
     try {
       const success = await onSubmit(data, persistedIdRef.current);
-      if (activeRef.current && typeof success === "object") persistedIdRef.current = success.id;
-      if (activeRef.current && success && JSON.stringify(form.getValues()) === submitted) {
+      if (activeRef.current && typeof success === "object")
+        persistedIdRef.current = success.id;
+      if (
+        activeRef.current &&
+        success &&
+        JSON.stringify(form.getValues()) === submitted
+      ) {
         reset();
         onClose();
       }
@@ -302,7 +317,10 @@ const EngineFormModalInternal = ({
         <ModalField
           label="Sort"
           error={errors.sortOrder?.message}
-          inputProps={{ ...register("sortOrder"), type: "number" }}
+          inputProps={{
+            ...register("sortOrder", { valueAsNumber: true }),
+            type: "number",
+          }}
         />
         <div className="flex items-center gap-8 pt-1">
           <label className="flex items-center gap-2 cursor-pointer">
@@ -347,7 +365,10 @@ export function EngineFormModal(props: EngineFormModalProps) {
   if (!props.isOpen) return null;
   return (
     <ClientOnly>
-      <EngineFormModalInternal key={props.initialData?.id ?? "new"} {...props} />
+      <EngineFormModalInternal
+        key={props.initialData?.id ?? "new"}
+        {...props}
+      />
     </ClientOnly>
   );
 }
@@ -357,7 +378,10 @@ export function EngineFormModal(props: EngineFormModalProps) {
 interface FolderFormModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSubmit: (data: CreateFolderFormValues, savedId?: number) => Promise<boolean | { id: number }>;
+  onSubmit: (
+    data: CreateFolderFormValues,
+    savedId?: number,
+  ) => Promise<boolean | { id: number }>;
   isSubmitting?: boolean;
   initialData?: NavigationPublicData["folders"][number];
 }
@@ -399,8 +423,13 @@ const FolderFormModalInternal = ({
     const submitted = JSON.stringify(form.getValues());
     try {
       const success = await onSubmit(data, persistedIdRef.current);
-      if (activeRef.current && typeof success === "object") persistedIdRef.current = success.id;
-      if (activeRef.current && success && JSON.stringify(form.getValues()) === submitted) {
+      if (activeRef.current && typeof success === "object")
+        persistedIdRef.current = success.id;
+      if (
+        activeRef.current &&
+        success &&
+        JSON.stringify(form.getValues()) === submitted
+      ) {
         reset();
         onClose();
       }
@@ -441,7 +470,10 @@ export function FolderFormModal(props: FolderFormModalProps) {
   if (!props.isOpen) return null;
   return (
     <ClientOnly>
-      <FolderFormModalInternal key={props.initialData?.id ?? "new"} {...props} />
+      <FolderFormModalInternal
+        key={props.initialData?.id ?? "new"}
+        {...props}
+      />
     </ClientOnly>
   );
 }
@@ -451,7 +483,10 @@ export function FolderFormModal(props: FolderFormModalProps) {
 interface BookmarkFormModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSubmit: (data: CreateBookmarkFormValues, savedId?: number) => Promise<boolean | { id: number }>;
+  onSubmit: (
+    data: CreateBookmarkFormValues,
+    savedId?: number,
+  ) => Promise<boolean | { id: number }>;
   isSubmitting?: boolean;
   initialData?: NavigationPublicData["bookmarks"][number];
   folders: NavigationPublicData["folders"];
@@ -510,7 +545,10 @@ const BookmarkFormModalInternal = ({
   };
 
   const handleFolderChange = (value: string) => {
-    folderDraftRef.current = { ...folderDraftRef.current, folderSelection: value };
+    folderDraftRef.current = {
+      ...folderDraftRef.current,
+      folderSelection: value,
+    };
     setFolderSelection(value);
     if (value === NEW_FOLDER_VALUE) {
       setValue("folderId", null);
@@ -532,29 +570,49 @@ const BookmarkFormModalInternal = ({
       if (submittedFolder.folderSelection === NEW_FOLDER_VALUE) {
         const name = submittedFolder.newFolderName.trim();
         if (!name) {
-          setNewFolderError(m.navigation_validation_required({ label: m.navigation_field_folder_name() }));
+          setNewFolderError(
+            m.navigation_validation_required({
+              label: m.navigation_field_folder_name(),
+            }),
+          );
           return;
         }
         const createdId = await onCreateFolder({ name });
         if (!activeRef.current || createdId === null) return;
         folderId = createdId;
         const currentFolder = folderDraftRef.current;
-        if (currentFolder.folderSelection === submittedFolder.folderSelection &&
-            currentFolder.newFolderName === submittedFolder.newFolderName) {
-          expectedFolder = { folderSelection: String(createdId), newFolderName: "" };
+        if (
+          currentFolder.folderSelection === submittedFolder.folderSelection &&
+          currentFolder.newFolderName === submittedFolder.newFolderName
+        ) {
+          expectedFolder = {
+            folderSelection: String(createdId),
+            newFolderName: "",
+          };
           folderDraftRef.current = expectedFolder;
           setFolderSelection(expectedFolder.folderSelection);
           setNewFolderName("");
           setValue("folderId", createdId);
-          expectedDraft = JSON.stringify({ ...JSON.parse(submitted), folderId: createdId });
+          expectedDraft = JSON.stringify({
+            ...JSON.parse(submitted),
+            folderId: createdId,
+          });
         }
       }
-      const success = await onSubmit({ ...data, folderId }, persistedIdRef.current);
-      if (activeRef.current && typeof success === "object") persistedIdRef.current = success.id;
-      if (activeRef.current && success &&
-          JSON.stringify(form.getValues()) === expectedDraft &&
-          folderDraftRef.current.folderSelection === expectedFolder.folderSelection &&
-          folderDraftRef.current.newFolderName === expectedFolder.newFolderName) {
+      const success = await onSubmit(
+        { ...data, folderId },
+        persistedIdRef.current,
+      );
+      if (activeRef.current && typeof success === "object")
+        persistedIdRef.current = success.id;
+      if (
+        activeRef.current &&
+        success &&
+        JSON.stringify(form.getValues()) === expectedDraft &&
+        folderDraftRef.current.folderSelection ===
+          expectedFolder.folderSelection &&
+        folderDraftRef.current.newFolderName === expectedFolder.newFolderName
+      ) {
         reset();
         onClose();
       }
@@ -652,7 +710,10 @@ export function BookmarkFormModal(props: BookmarkFormModalProps) {
   if (!props.isOpen) return null;
   return (
     <ClientOnly>
-      <BookmarkFormModalInternal key={props.initialData?.id ?? "new"} {...props} />
+      <BookmarkFormModalInternal
+        key={props.initialData?.id ?? "new"}
+        {...props}
+      />
     </ClientOnly>
   );
 }
