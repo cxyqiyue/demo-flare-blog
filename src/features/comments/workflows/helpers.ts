@@ -22,6 +22,7 @@ interface SendReplyNotificationParams {
     | {
         kind: "moment";
         title: string;
+        momentId: number;
       }
     | {
         kind: "about";
@@ -96,7 +97,7 @@ export async function sendReplyNotification(
       ? `https://${DOMAIN}/post/${encodeURIComponent(target.slug)}?highlightCommentId=${comment.id}&rootId=${rootId}#comment-${comment.id}`
       : target.kind === "about"
         ? `https://${DOMAIN}/about?highlightCommentId=${comment.id}&rootId=${rootId}#comment-${comment.id}`
-        : `https://${DOMAIN}/moments?highlightCommentId=${comment.id}&rootId=${rootId}#comment-${comment.id}`;
+        : `https://${DOMAIN}/moments?momentId=${target.momentId}&highlightCommentId=${comment.id}&rootId=${rootId}#comment-${comment.id}`;
 
   try {
     await publishNotificationEvent(
@@ -120,16 +121,15 @@ export async function sendReplyNotification(
     console.log(
       JSON.stringify({
         message: "reply notification queued",
-        to: replyToAuthor.email,
         commentId: comment.id,
       }),
     );
-  } catch (error) {
+  } catch {
     console.error(
       JSON.stringify({
         message: "reply notification queue failed",
         commentId: comment.id,
-        error: error instanceof Error ? error.message : String(error),
+        reason: "queue_failed",
       }),
     );
   }

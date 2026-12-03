@@ -124,8 +124,9 @@ async function getTargetContext(
     if (moment) {
       return {
         kind: "moment" as const,
+        momentId: moment.id,
         title: m.comments_moment_notification_title(),
-        commentUrl: `https://${serverEnv(context.env).DOMAIN}/moments?highlightCommentId=${comment.id}&rootId=${comment.rootId ?? comment.id}#comment-${comment.id}`,
+        commentUrl: `https://${serverEnv(context.env).DOMAIN}/moments?momentId=${comment.momentId}&highlightCommentId=${comment.id}&rootId=${comment.rootId ?? comment.id}#comment-${comment.id}`,
       };
     }
   }
@@ -207,7 +208,11 @@ async function sendReplyNotificationForTarget(
           typeof sendReplyNotification
         >[1]["comment"]["content"],
       },
-      target: { kind: "moment", title: target.title },
+      target: {
+        kind: "moment",
+        title: target.title,
+        momentId: target.momentId,
+      },
       skipNotifyUserId: moderatorUserId,
     });
   } else if (target.kind === "about") {

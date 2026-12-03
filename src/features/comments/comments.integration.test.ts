@@ -18,7 +18,8 @@ import { DEFAULT_CONFIG } from "@/features/config/config.schema";
 import * as ConfigRepo from "@/features/config/data/config.data";
 import * as ConfigService from "@/features/config/service/config.service";
 import * as EmailData from "@/features/email/data/email.data";
-import { CommentsTable, PostsTable } from "@/lib/db/schema";
+import * as NotificationPublisher from "@/features/notification/service/notification.publisher";
+import { CommentsTable, MomentsTable, PostsTable } from "@/lib/db/schema";
 import { unwrap } from "@/lib/errors";
 
 describe("Comments Integration", () => {
@@ -76,6 +77,44 @@ describe("Comments Integration", () => {
     });
 
     describe("Comment Creation", () => {
+      it("includes the moment id, root, highlight and anchor in admin notifications", async () => {
+        const [moment] = await adminContext.db
+          .insert(MomentsTable)
+          .values({ authorUserId: adminContext.session.user.id })
+          .returning({ id: MomentsTable.id });
+        const publish = vi
+          .spyOn(NotificationPublisher, "publishNotificationEvent")
+          .mockResolvedValue();
+
+        const comment = unwrap(
+          await CommentService.createComment(userContext, {
+            momentId: moment.id,
+            content: createCommentContent("Moment root comment"),
+          }),
+        );
+
+        expect(publish.mock.calls.at(-1)?.[1]).toMatchObject({
+          type: "comment.admin_root_created",
+          data: {
+            commentUrl: `https://${userContext.env.DOMAIN}/moments?momentId=${moment.id}&highlightCommentId=${comment.id}&rootId=${comment.id}#comment-${comment.id}`,
+          },
+        });
+        publish.mockClear();
+        const reply = unwrap(
+          await CommentService.createComment(adminContext, {
+            momentId: moment.id,
+            rootId: comment.id,
+            content: createCommentContent("Moment admin reply"),
+          }),
+        );
+        expect(publish.mock.calls.at(-1)?.[1]).toMatchObject({
+          type: "comment.reply_to_user_published",
+          data: {
+            commentUrl: `https://${adminContext.env.DOMAIN}/moments?momentId=${moment.id}&highlightCommentId=${reply.id}&rootId=${comment.id}#comment-${reply.id}`,
+          },
+        });
+      });
+
       it("should create a comment with verifying status", async () => {
         const comment = unwrap(
           await CommentService.createComment(userContext, {
@@ -1208,6 +1247,55 @@ describe("Comments Integration", () => {
         })
         .returning({ id: PostsTable.id });
       postId = post.id;
+    });
+
+    it("carries moment and thread identity from moderation to reply notifications", async () => {
+      userContext.env.ENVIRONMENT = "prod";
+      const [moment] = await adminContext.db
+        .insert(MomentsTable)
+        .values({ authorUserId: adminContext.session.user.id })
+        .returning({ id: MomentsTable.id });
+      const root = unwrap(
+        await CommentService.createComment(adminContext, {
+          momentId: moment.id,
+          content: createCommentContent("Moment root"),
+        }),
+      );
+      const reply = unwrap(
+        await CommentService.createComment(userContext, {
+          momentId: moment.id,
+          rootId: root.id,
+          content: createCommentContent("Moment reply"),
+        }),
+      );
+      vi.spyOn(AiService, "moderateComment").mockResolvedValue({
+        verdict: "approve",
+        reason: "fixture approval",
+      });
+      const notify = vi
+        .spyOn(WorkflowHelpers, "sendReplyNotification")
+        .mockResolvedValue();
+      await CommentModerationWorkflow.prototype.run.call(
+        { env: userContext.env },
+        { payload: { commentId: reply.id } } as WorkflowEvent<{
+          commentId: number;
+        }>,
+        step,
+      );
+      expect(notify).toHaveBeenCalledOnce();
+      const [notificationContext, notification] = notify.mock.calls[0]!;
+      expect(notificationContext.env === userContext.env).toBe(true);
+      expect(notification).toMatchObject({
+        comment: {
+          id: reply.id,
+          rootId: root.id,
+          replyToCommentId: root.id,
+        },
+        target: {
+          kind: "moment",
+          momentId: moment.id,
+        },
+      });
     });
 
     it.each([
