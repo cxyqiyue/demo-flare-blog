@@ -272,12 +272,7 @@ describe("real Hono security entry points", () => {
     ).toBeNull();
     const denied = await request("/api/post/private-test", staleCookie);
     expect(denied.status).toBe(200);
-    expect(await denied.json()).toMatchObject({
-      gate: "private",
-      contentJson: null,
-      title: "",
-      summary: "",
-    });
+    expect(await denied.json()).toBeNull();
     const nativeWrite = await app.request(
       new Request("http://localhost:3000/api/auth/update-user", {
         method: "POST",
