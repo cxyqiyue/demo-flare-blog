@@ -322,6 +322,7 @@ export class CommentModerationWorkflow extends WorkflowEntrypoint<Env, Params> {
               type: "comment.admin_blocked",
               data: {
                 to: ADMIN_EMAIL,
+                commentId: comment.id,
                 postTitle: target.title,
                 commenterName: commenter?.name ?? "匿名用户",
                 commentPreview: `${commentPreview}${commentPreview.length >= 100 ? "..." : ""}`,
@@ -337,6 +338,7 @@ export class CommentModerationWorkflow extends WorkflowEntrypoint<Env, Params> {
               type: "comment.admin_pending_review",
               data: {
                 to: ADMIN_EMAIL,
+                commentId: comment.id,
                 postTitle: target.title,
                 commenterName: commenter?.name ?? "匿名用户",
                 commentPreview: `${commentPreview}${commentPreview.length >= 100 ? "..." : ""}`,

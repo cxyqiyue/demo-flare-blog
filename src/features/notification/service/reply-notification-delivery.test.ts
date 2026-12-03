@@ -1,233 +1,377 @@
+import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { NotificationEvent } from "@/features/notification/notification.schema";
-import type { EmailMessage, WebhookMessage } from "@/lib/queue/queue.schema";
-
-const probe = vi.hoisted(() => ({
-  db: {},
-  post: {
-    id: 7,
-    authorId: "owner",
-    visibility: "public" as "public" | "private" | "password",
-    passwordHash: null as string | null,
-  },
-  recipient: { id: "reader", email: "reader@example.com", role: null },
-  gate: vi.fn(),
-  account: vi.fn(),
-  sendEmail: vi.fn(),
-  queue: vi.fn(async (_message: EmailMessage | WebhookMessage) => {}),
-  fetch: vi.fn(),
-}));
-
-vi.mock("@/lib/db", () => ({ getDb: () => probe.db }));
-vi.mock("@/features/posts/data/posts.data", () => ({
-  findPostGateById: probe.gate,
-}));
-vi.mock("@/features/users/data/users.data", () => ({
-  getUserById: probe.account,
-}));
-vi.mock("@/features/email/service/email.service", () => ({
-  sendEmail: probe.sendEmail,
-}));
-vi.mock("@/lib/env/server.env", () => ({
-  serverEnv: () => ({ LOCALE: "en", ADMIN_EMAIL: "root@example.com" }),
-}));
-vi.mock("@/features/config/service/config.service", () => ({
-  getSystemConfig: async () => ({
-    notification: {
-      webhooks: [
-        {
-          id: "reply-webhook",
-          enabled: true,
-          type: "generic",
-          url: "https://webhook.example.com/reply",
-          secret: "fixture-webhook-secret",
-          events: ["comment.reply_to_admin_published"],
-        },
-      ],
-    },
-  }),
-}));
-
+import {
+  DEFAULT_CONFIG,
+  type SystemConfig,
+} from "@/features/config/config.schema";
+import * as ConfigRepo from "@/features/config/data/config.data";
 import { handleEmailMessage } from "@/features/email/api/email.consumer";
+import type { NotificationEvent } from "@/features/notification/notification.schema";
 import { publishNotificationEvent } from "@/features/notification/service/notification.publisher";
 import { handleWebhookMessage } from "@/features/webhook/api/webhook.consumer";
+import { CommentsTable, PostsTable, user } from "@/lib/db/schema";
+import type {
+  EmailMessage,
+  QueueMessage,
+  WebhookMessage,
+} from "@/lib/queue/queue.schema";
+import { createNodeD1 } from "../../../../tests/node-d1";
 
-const context = {
-  db: probe.db,
-  env: {
-    ADMIN_EMAIL: "root@example.com",
-    QUEUE: { send: probe.queue },
-  },
-  executionCtx: { waitUntil: vi.fn() },
-} as unknown as DbContext & { executionCtx: ExecutionContext };
+const mail = vi.hoisted(() => ({ send: vi.fn() }));
+vi.mock("cloudflare:workers", () => ({ env: {} }));
+vi.mock("@/features/email/service/email.service", () => ({
+  sendEmail: mail.send,
+}));
+
+let storage: ReturnType<typeof createNodeD1>;
+let context: DbContext & { executionCtx: ExecutionContext };
+let config: SystemConfig;
+const queue = vi.fn(async (_message: QueueMessage) => {});
+const fetcher = vi.fn(async () => new Response(null, { status: 200 }));
+const document = (text: string) => ({
+  type: "doc",
+  content: [{ type: "paragraph", content: [{ type: "text", text }] }],
+});
 const access = { kind: "post", postId: 7, recipientUserId: "reader" } as const;
 
-function replyEvent(): Extract<
-  NotificationEvent,
-  { type: "comment.reply_to_admin_published" }
-> {
+function replyEvent(
+  type:
+    | "comment.reply_to_admin_published"
+    | "comment.reply_to_user_published" = "comment.reply_to_admin_published",
+): NotificationEvent {
   return {
-    type: "comment.reply_to_admin_published",
+    type,
     data: {
+      commentId: 20,
       to: "reader@example.com",
       postTitle: "Reply target",
       replierName: "Replier",
       replyPreview: "Reply body",
-      commentUrl: "https://blog.example.com/post/target#comment-20",
+      commentUrl: "https://example.com/post/target#comment-20",
       unsubscribeUrl:
-        "https://blog.example.com/unsubscribe?userId=reader&type=reply_notification&token=fixture",
+        "https://example.com/unsubscribe?userId=reader&type=reply_notification&token=fixture",
       replyNotificationAccess: access,
     },
   };
 }
-
-function queuedEmail() {
-  const message = probe.queue.mock.calls
+function queuedEmail(): EmailMessage["data"] {
+  const message = queue.mock.calls
     .map(([message]) => message)
     .find((message) => message.type === "EMAIL");
-  if (!message || message.type !== "EMAIL") throw new Error("Email not queued");
+  if (message?.type !== "EMAIL") throw new Error("Email not queued");
   return message.data;
 }
-
-function queuedWebhook() {
-  const message = probe.queue.mock.calls
+function queuedWebhook(): WebhookMessage["data"] {
+  const message = queue.mock.calls
     .map(([message]) => message)
     .find((message) => message.type === "WEBHOOK");
-  if (!message || message.type !== "WEBHOOK")
-    throw new Error("Webhook not queued");
+  if (message?.type !== "WEBHOOK") throw new Error("Webhook not queued");
   return message.data;
 }
+async function deliverBoth() {
+  await handleEmailMessage(context, queuedEmail());
+  await handleWebhookMessage(context, queuedWebhook(), "message-id");
+}
 
-beforeEach(() => {
-  vi.resetAllMocks();
-  probe.post = {
+beforeEach(async () => {
+  vi.clearAllMocks();
+  storage = createNodeD1();
+  context = {
+    db: storage.db,
+    env: {
+      DB: storage.binding,
+      DOMAIN: "example.com",
+      LOCALE: "en",
+      BETTER_AUTH_SECRET: "test-secret-test-secret",
+      BETTER_AUTH_URL: "https://example.com",
+      ADMIN_EMAIL: "root@example.com",
+      GITHUB_CLIENT_ID: "test",
+      GITHUB_CLIENT_SECRET: "test",
+      QUEUE: { send: queue },
+    } as unknown as Env,
+    executionCtx: { waitUntil: vi.fn() } as unknown as ExecutionContext,
+  };
+  await storage.db.insert(user).values([
+    { id: "owner", name: "Owner", email: "owner@example.com", role: "admin" },
+    { id: "reader", name: "Reader", email: "reader@example.com" },
+  ]);
+  await storage.db.insert(PostsTable).values({
     id: 7,
     authorId: "owner",
-    visibility: "public",
-    passwordHash: null,
+    title: "Reply target",
+    slug: "target",
+    status: "published",
+    publishedAt: new Date("2020-01-01"),
+    publicationGeneration: 4,
+    publicContentJson: document("Public body"),
+    contentJson: document("Private draft body"),
+  });
+  await storage.db.insert(CommentsTable).values({
+    id: 10,
+    postId: 7,
+    userId: "reader",
+    status: "published",
+    content: document("Root body"),
+  });
+  await storage.db.insert(CommentsTable).values({
+    id: 20,
+    postId: 7,
+    rootId: 10,
+    replyToCommentId: 10,
+    userId: "owner",
+    status: "published",
+    content: document("Reply body"),
+  });
+  config = {
+    ...DEFAULT_CONFIG,
+    notification: {
+      admin: { channels: { email: true, webhook: true } },
+      user: { emailEnabled: true },
+      webhooks: [
+        {
+          id: "endpoint",
+          name: "Fixture endpoint",
+          enabled: true,
+          type: "generic",
+          url: "https://hooks.example.com/events",
+          secret: "fixture-secret",
+          events: [
+            "comment.reply_to_admin_published",
+            "comment.admin_root_created",
+            "comment.admin_pending_review",
+            "comment.admin_blocked",
+          ],
+        },
+      ],
+    },
   };
-  probe.recipient = { id: "reader", email: "reader@example.com", role: null };
-  probe.gate.mockImplementation(async (_db, id) =>
-    id === probe.post.id ? probe.post : null,
-  );
-  probe.account.mockImplementation(async (_db, id) =>
-    id === probe.recipient.id ? probe.recipient : null,
-  );
-  probe.sendEmail.mockResolvedValue({ error: null });
-  probe.fetch.mockImplementation(
-    async () => new Response(null, { status: 200 }),
-  );
-  vi.stubGlobal("fetch", probe.fetch);
+  await ConfigRepo.upsertSystemConfig(storage.db, config);
+  mail.send.mockResolvedValue({ error: null });
+  vi.stubGlobal("fetch", fetcher);
   vi.spyOn(console, "log").mockImplementation(() => {});
 });
-
 afterEach(() => {
+  storage.close();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
-describe("reply notification delivery boundaries", () => {
+describe("comment notification revocation with current D1 state", () => {
   it.each([
     "comment.reply_to_admin_published",
     "comment.reply_to_user_published",
-  ] as const)("preserves Post access metadata through the %s email mapper", async (type) => {
-    await publishNotificationEvent(context, { ...replyEvent(), type });
-    expect(queuedEmail().replyNotificationAccess).toEqual(access);
-  });
-
-  it("keeps public email and generic webhook delivery working", async () => {
-    await publishNotificationEvent(context, replyEvent());
+  ] as const)("keeps %s email metadata and normal delivery", async (type) => {
+    await publishNotificationEvent(context, replyEvent(type));
+    expect(queuedEmail()).toMatchObject({
+      version: 1,
+      purpose: "notification",
+      replyNotificationAccess: access,
+    });
     await handleEmailMessage(context, queuedEmail());
-    await handleWebhookMessage(context, queuedWebhook(), "public-reply");
-    expect(probe.sendEmail).toHaveBeenCalledOnce();
-    expect(probe.fetch).toHaveBeenCalledOnce();
+    expect(mail.send).toHaveBeenCalledOnce();
   });
-
-  it("rechecks both queued channels after public access is revoked", async () => {
+  it("delivers public replies to email and the configured webhook", async () => {
     await publishNotificationEvent(context, replyEvent());
-    const email = queuedEmail();
-    const webhook = queuedWebhook();
-    probe.post.visibility = "private";
-    await handleEmailMessage(context, email);
-    await handleWebhookMessage(context, webhook, "revoked-reply");
-    expect(probe.sendEmail).not.toHaveBeenCalled();
-    expect(probe.fetch).not.toHaveBeenCalled();
-    expect(probe.gate).toHaveBeenCalledWith(probe.db, access.postId);
-    expect(probe.account).toHaveBeenCalledWith(
-      probe.db,
-      access.recipientUserId,
-    );
+    await deliverBoth();
+    expect(mail.send).toHaveBeenCalledOnce();
+    expect(fetcher).toHaveBeenCalledOnce();
   });
-
-  it("delivers an owner's private reply only to their authorized email", async () => {
-    probe.post.visibility = "private";
-    probe.post.authorId = "reader";
+  it.each([
+    { visibility: "private" as const },
+    { visibility: "password" as const, passwordHash: "rotated" },
+    { status: "draft" as const },
+    { publicationGeneration: 5 },
+    { publicContentJson: document("Replacement snapshot") },
+    { publicContentJson: null },
+    { publishedAt: new Date("2099-01-01") },
+  ])("drops both queued channels after target revocation %j", async (change) => {
     await publishNotificationEvent(context, replyEvent());
-    expect(probe.queue).toHaveBeenCalledOnce();
+    await storage.db.update(PostsTable).set(change).where(eq(PostsTable.id, 7));
+    await deliverBoth();
+    expect(mail.send).not.toHaveBeenCalled();
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+  it.each([
+    10, 20,
+  ])("drops both channels if comment %s is removed", async (id) => {
+    await publishNotificationEvent(context, replyEvent());
+    await storage.db
+      .update(CommentsTable)
+      .set({ status: "deleted" })
+      .where(eq(CommentsTable.id, id));
+    await deliverBoth();
+    expect(mail.send).not.toHaveBeenCalled();
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+  it("binds replies to the actual parent identity and thread", async () => {
+    await publishNotificationEvent(context, replyEvent());
+    await storage.db
+      .update(CommentsTable)
+      .set({ userId: "owner" })
+      .where(eq(CommentsTable.id, 10));
+    await deliverBoth();
+    expect(mail.send).not.toHaveBeenCalled();
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+  it.each([
+    { email: "changed@example.com" },
+    { banned: true },
+    { banExpires: new Date("2099-01-01") },
+  ])("revokes a queued email after recipient change %j", async (change) => {
+    await publishNotificationEvent(context, replyEvent());
+    await storage.db.update(user).set(change).where(eq(user.id, "reader"));
     await handleEmailMessage(context, queuedEmail());
-    expect(probe.sendEmail).toHaveBeenCalledOnce();
-    expect(probe.fetch).not.toHaveBeenCalled();
+    expect(mail.send).not.toHaveBeenCalled();
   });
-
-  it("drops a queued email when the account email changes", async () => {
+  it("does not give a regular admin private reply access", async () => {
     await publishNotificationEvent(context, replyEvent());
-    const email = queuedEmail();
-    probe.recipient.email = "changed@example.com";
-    await handleEmailMessage(context, email);
-    expect(probe.sendEmail).not.toHaveBeenCalled();
+    await storage.db
+      .update(user)
+      .set({ role: "admin" })
+      .where(eq(user.id, "reader"));
+    await storage.db
+      .update(PostsTable)
+      .set({ visibility: "private" })
+      .where(eq(PostsTable.id, 7));
+    await deliverBoth();
+    expect(mail.send).not.toHaveBeenCalled();
+    expect(fetcher).not.toHaveBeenCalled();
   });
-
-  it("drops legacy replies with missing access metadata in both consumers", async () => {
+  it("discards legacy and unbound v1 notification mail", async () => {
+    await publishNotificationEvent(context, replyEvent());
+    const data = queuedEmail();
+    const { version: _version, purpose: _purpose, ...legacy } = data;
+    await handleEmailMessage(context, legacy);
     const event = replyEvent();
-    delete event.data.replyNotificationAccess;
-    await publishNotificationEvent(context, event);
-    expect(probe.queue).toHaveBeenCalledOnce();
+    await handleEmailMessage(context, { ...data, notificationEvent: event });
+    await handleEmailMessage(context, { ...data, purpose: "authentication" });
+    expect(mail.send).not.toHaveBeenCalled();
+  });
+  it("allows a private reply to its current owner without a public webhook", async () => {
+    await storage.db
+      .update(PostsTable)
+      .set({ visibility: "private", authorId: "reader" })
+      .where(eq(PostsTable.id, 7));
+    await publishNotificationEvent(context, replyEvent());
+    expect(queue).toHaveBeenCalledOnce();
     await handleEmailMessage(context, queuedEmail());
-    await handleWebhookMessage(
+    expect(mail.send).toHaveBeenCalledOnce();
+  });
+  it.each([
+    "comment.admin_root_created",
+    "comment.admin_pending_review",
+    "comment.admin_blocked",
+  ] as const)("guards %s using the actual comment and current Post", async (type) => {
+    await storage.db
+      .update(CommentsTable)
+      .set({
+        status:
+          type === "comment.admin_pending_review"
+            ? "pending"
+            : type === "comment.admin_blocked"
+              ? "blocked"
+              : "published",
+      })
+      .where(eq(CommentsTable.id, 10));
+    const common = {
+      commentId: 10,
+      to: "root@example.com",
+      postTitle: "Reply target",
+      commenterName: "Reader",
+      commentPreview: "Root body",
+    };
+    await publishNotificationEvent(
       context,
-      {
-        endpointId: "legacy-webhook",
-        url: "https://webhook.example.com/reply",
-        type: "generic",
-        event,
-      },
-      "legacy-reply",
+      type === "comment.admin_root_created"
+        ? {
+            type,
+            data: {
+              ...common,
+              commentUrl: "https://example.com/post/target#comment-10",
+            },
+          }
+        : {
+            type,
+            data: {
+              ...common,
+              reviewUrl: "https://example.com/admin/comments",
+            },
+          },
     );
-    expect(probe.sendEmail).not.toHaveBeenCalled();
-    expect(probe.fetch).not.toHaveBeenCalled();
+    await storage.db
+      .update(PostsTable)
+      .set({ visibility: "private" })
+      .where(eq(PostsTable.id, 7));
+    await deliverBoth();
+    // The configured super-admin can still read the Post; external endpoints cannot.
+    expect(mail.send).toHaveBeenCalledOnce();
+    expect(fetcher).not.toHaveBeenCalled();
   });
-
-  it("preserves non-Post reply delivery without a Post lookup", async () => {
+  it("rejects missing comment metadata and a fabricated reply recipient", async () => {
     const event = replyEvent();
-    event.data.replyNotificationAccess = { kind: "non_post" };
-    event.data.commentUrl = "https://blog.example.com/about#comment-20";
+    if (!("replyNotificationAccess" in event.data))
+      throw new Error("expected reply");
+    event.data.replyNotificationAccess = {
+      ...access,
+      recipientUserId: "owner",
+    };
     await publishNotificationEvent(context, event);
-    await handleEmailMessage(context, queuedEmail());
-    await handleWebhookMessage(context, queuedWebhook(), "about-reply");
-    expect(probe.sendEmail).toHaveBeenCalledOnce();
-    expect(probe.fetch).toHaveBeenCalledOnce();
-    expect(probe.gate).not.toHaveBeenCalled();
+    expect(queue).not.toHaveBeenCalled();
+    event.data.commentId = undefined;
+    await publishNotificationEvent(context, event);
+    expect(queue).not.toHaveBeenCalled();
   });
-
   it.each([
     "email",
     "webhook",
-  ] as const)("retries %s access failures without leaking raw errors", async (channel) => {
+  ] as const)("retries %s D1 failures with a bounded error", async (channel) => {
     await publishNotificationEvent(context, replyEvent());
-    probe.gate.mockRejectedValueOnce(
-      new Error("reader@example.com private database details"),
+    vi.spyOn(ConfigRepo, "getSystemConfig").mockRejectedValueOnce(
+      new Error("reader@example.com secret database detail"),
     );
-    const delivery =
+    await expect(
       channel === "email"
         ? handleEmailMessage(context, queuedEmail())
-        : handleWebhookMessage(context, queuedWebhook(), "failed-access-check");
-    await expect(delivery).rejects.toThrow(
-      /^Reply notification access check failed$/,
+        : handleWebhookMessage(context, queuedWebhook(), "failed"),
+    ).rejects.toThrow(
+      channel === "email"
+        ? /^Notification delivery access check failed$/
+        : /^Webhook delivery access check failed$/,
     );
-    expect(probe.sendEmail).not.toHaveBeenCalled();
-    expect(probe.fetch).not.toHaveBeenCalled();
-    expect(JSON.stringify(vi.mocked(console.log).mock.calls)).not.toContain(
-      "reader@example.com",
-    );
+    expect(mail.send).not.toHaveBeenCalled();
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+});
+
+describe("webhook current configuration", () => {
+  it.each([
+    "disabled",
+    "removed",
+    "global",
+    "event",
+    "url",
+    "secret",
+    "type",
+    "template",
+    "botToken",
+    "chatId",
+  ])("discards an old job after %s changes", async (change) => {
+    await publishNotificationEvent(context, replyEvent());
+    const endpoint = config.notification?.webhooks?.[0];
+    if (!endpoint || !config.notification?.admin?.channels)
+      throw new Error("missing fixture");
+    if (change === "disabled") endpoint.enabled = false;
+    if (change === "removed") config.notification.webhooks = [];
+    if (change === "global") config.notification.admin.channels.webhook = false;
+    if (change === "event") endpoint.events = ["comment.admin_root_created"];
+    if (change === "url") endpoint.url = "https://other.example.com/hook";
+    if (change === "secret") endpoint.secret = "rotated-secret";
+    if (change === "type") endpoint.type = "discord";
+    if (change === "template") endpoint.template = "{{message}} changed";
+    if (change === "botToken") endpoint.botToken = "rotated-token";
+    if (change === "chatId") endpoint.chatId = "rotated-chat";
+    await ConfigRepo.upsertSystemConfig(storage.db, config);
+    await handleWebhookMessage(context, queuedWebhook(), "old");
+    expect(fetcher).not.toHaveBeenCalled();
   });
 });

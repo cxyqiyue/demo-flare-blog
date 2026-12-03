@@ -150,7 +150,7 @@ export class PostProcessWorkflow extends WorkflowEntrypoint<Env, Params> {
       if (!(await current())) return;
       await SubscriptionService.notifySubscribersOfNewPost(
         { db: getDb(this.env), env: this.env },
-        { id: post.id, title: post.title, slug: post.slug, contentHash },
+        { id: post.id, title: post.title, slug: post.slug, contentHash, publicationGeneration: post.publicationGeneration },
       );
     });
   }

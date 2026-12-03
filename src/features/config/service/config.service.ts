@@ -1,6 +1,4 @@
 import { blogConfig } from "@/blog.config";
-import * as CacheService from "@/features/cache/cache.service";
-import * as EdgeCacheService from "@/features/cache/edge-cache.service";
 import { disableKv, enableKv } from "@/features/cache/kv-write-guard";
 import { toAdminSystemConfigSummary } from "@/features/config/config.dto";
 import type {
@@ -11,11 +9,7 @@ import type {
   SystemConfig,
   UpdateSystemConfigSectionInput,
 } from "@/features/config/config.schema";
-import {
-  CONFIG_CACHE_KEYS,
-  DEFAULT_CONFIG,
-  SystemConfigSchema,
-} from "@/features/config/config.schema";
+import { DEFAULT_CONFIG } from "@/features/config/config.schema";
 import * as ConfigRepo from "@/features/config/data/config.data";
 import { FullSiteConfigSchema } from "@/features/config/site-config.schema";
 import type { SocialLink } from "@/features/config/utils/social-platforms";
@@ -485,6 +479,7 @@ function resolveCloudflareAnalyticsConfig(
         r2StoragePct: ca?.alert?.thresholds?.r2StoragePct ?? 80,
         kvReadPct: ca?.alert?.thresholds?.kvReadPct ?? 80,
         kvWritePct: ca?.alert?.thresholds?.kvWritePct ?? 80,
+        kvStoragePct: ca?.alert?.thresholds?.kvStoragePct ?? 80,
         queuesMessagesPct: ca?.alert?.thresholds?.queuesMessagesPct ?? 80,
         workflowsInvocationsPct:
           ca?.alert?.thresholds?.workflowsInvocationsPct ?? 80,
@@ -517,28 +512,13 @@ async function syncKvPreference(context: DbContext): Promise<void> {
   throw new Error("Storage preference changed too frequently; retry the save.");
 }
 
-/** 轮换站点配置缓存 generation，使所有 colo 的边缘缓存副本失效 */
-async function bumpConfigCache(context: { env: Env }): Promise<void> {
-  await CacheService.bumpVersion({ env: context.env }, "config:system");
-}
-
 export async function getSystemConfig(
   context: DbContext & { executionCtx: ExecutionContext },
 ) {
-  // 站点配置是每个 SSR/API 请求的高频读取：KV 方案下每个 colo 每个过期周期
-  // 都会产生 KV 写入，累积消耗可观。改存 Cache API（零配额），
-  // 失效语义由 bumpVersion("config:system") 轮换 generation 保留。
-  const config = await EdgeCacheService.getVersionedJson(
-    context,
-    "config:system",
-    (version) => [...CONFIG_CACHE_KEYS.system, version],
-    SystemConfigSchema,
-    async () =>
-      resolveSystemConfig(await ConfigRepo.getSystemConfig(context.db)),
-    { ttl: "1h" },
-  );
-
-  return resolveSystemConfig(config);
+  // Settings include credentials and access gates. A skipped or failed optional
+  // KV write cannot leave an older Cache API copy authoritative for an hour.
+  // Reading this singleton directly also makes changes visible in every colo.
+  return resolveSystemConfig(await ConfigRepo.getSystemConfig(context.db));
 }
 
 /** Read the limited, credential-free overview for ordinary administrators. */
@@ -571,7 +551,6 @@ export async function updateSystemConfig(
       };
     },
   );
-  await bumpConfigCache(context);
 
   // The pending generation is committed with the config. If purge fails, a
   // retry of the same payload observes it and retries instead of skipping it.
@@ -639,7 +618,6 @@ export async function updateSystemConfigSection(
           hasLinkAccessModeChanged(currentConfig, nextConfig)),
     };
   });
-  await bumpConfigCache(context);
 
   if (mutation.purgePending) {
     await purgeSiteCDNCache(context.env);

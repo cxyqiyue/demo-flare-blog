@@ -1,444 +1,263 @@
 import type { JSONContent } from "@tiptap/react";
-import type { PostEntry } from "@/features/import-export/import-export.schema";
+import { getContentTypeFromKey } from "@/features/media/utils/media.utils";
 import {
-  normalizeFrontmatter,
-  parseFrontmatter,
-} from "@/features/import-export/utils/frontmatter";
-import {
-  extractMarkdownImages,
-  rewriteImagePaths,
-  rewriteMarkdownImagePaths,
-} from "@/features/import-export/utils/image-rewriter";
-import { markdownToJsonContent } from "@/features/import-export/utils/markdown-parser";
-import {
-  listDirectories,
-  listFiles,
-  readJsonFile,
-  readTextFile,
-} from "@/features/import-export/utils/zip";
-import * as MediaRepo from "@/features/media/data/media.data";
-import {
-  generateKey,
-  getContentTypeFromKey,
-} from "@/features/media/utils/media.utils";
-import { syncPostMedia } from "@/features/posts/data/post-media.data";
-import * as PostRepo from "@/features/posts/data/posts.data";
+  controlledMediaUrl,
+  replaceMediaUrlReferences,
+} from "@/features/media/utils/post-media-access";
 import { POST_RENDER_VERSION } from "@/features/posts/render-version";
 import { NullableJsonContentSchema } from "@/features/posts/schema/json-content.schema";
-import * as PostService from "@/features/posts/services/posts.service";
 import { highlightCodeBlocks, slugify } from "@/features/posts/utils/content";
-import * as TagRepo from "@/features/tags/data/tags.data";
-import { getDb } from "@/lib/db";
-import { PostTagsTable } from "@/lib/db/schema";
 import type { Locale } from "@/lib/i18n";
 import { m } from "@/paraglide/messages";
-
-// --- Enumerate posts (pure — no env dependency) ---
+import type { PostEntry } from "../import-export.schema";
+import type {
+  ArchiveMedia,
+  ArchivePost,
+  NativeArchive,
+} from "../native-archive.schema";
+import {
+  assertJsonBudget,
+  ImportValidationError,
+  validateNativeArchive,
+} from "../native-archive.schema";
+import { normalizeFrontmatter, parseFrontmatter } from "../utils/frontmatter";
+import { markdownToJsonContent } from "../utils/markdown-parser";
+import { mapArchiveStrings } from "../utils/native-export";
+import { readNativeArchive, restoreNativePost } from "../utils/native-import";
+import { listDirectories, readJsonFile, readTextFile } from "../utils/zip";
 
 export function enumerateNativePosts(
-  zipFiles: Record<string, Uint8Array>,
-): Array<PostEntry> {
-  const dirs = listDirectories(zipFiles, "posts/");
-  return dirs
-    .map((dir) => {
-      const mdContent = readTextFile(zipFiles, `posts/${dir}/index.md`);
-      const parsed = mdContent ? parseFrontmatter(mdContent) : null;
-      const normalized = parsed ? normalizeFrontmatter(parsed.data) : null;
-
-      if (!normalized) return null;
-
-      const entry: PostEntry = {
-        dir,
-        title: normalized.title || dir,
-        prefix: `posts/${dir}`,
-      };
-      return entry;
-    })
-    .filter((e): e is PostEntry => e !== null);
+  files: Record<string, Uint8Array>,
+): PostEntry[] {
+  const archive = readNativeArchive(files);
+  if (archive)
+    return archive.posts.map((post) => ({
+      dir: String(post.id),
+      title: post.title,
+      prefix: "",
+      nativeId: post.id,
+    }));
+  return listDirectories(files, "posts/").flatMap((dir) => {
+    const raw = readTextFile(files, `posts/${dir}/index.md`);
+    const data = raw ? normalizeFrontmatter(parseFrontmatter(raw).data) : null;
+    return data
+      ? [{ dir, title: data.title || dir, prefix: `posts/${dir}` }]
+      : [];
+  });
 }
 
 export function enumerateMarkdownPosts(
-  zipFiles: Record<string, Uint8Array>,
-): Array<PostEntry> {
-  const mdFiles = Object.keys(zipFiles).filter(
-    (p) => p.endsWith(".md") && !p.startsWith("__MACOSX"),
-  );
-  return mdFiles
-    .map((path) => {
+  files: Record<string, Uint8Array>,
+): PostEntry[] {
+  return Object.keys(files)
+    .filter((path) => path.endsWith(".md") && !path.startsWith("__MACOSX/"))
+    .flatMap((path) => {
+      const raw = readTextFile(files, path);
+      const data = raw
+        ? normalizeFrontmatter(parseFrontmatter(raw).data)
+        : null;
       const dir = path.replace(/\.md$/, "").split("/").pop() || path;
-      const mdContent = readTextFile(zipFiles, path);
-      const parsed = mdContent ? parseFrontmatter(mdContent) : null;
-      const normalized = parsed ? normalizeFrontmatter(parsed.data) : null;
-
-      if (!normalized) return null;
-
-      const entry: PostEntry = {
-        dir,
-        title: normalized.title || dir,
-        prefix: path.substring(0, path.lastIndexOf("/")),
-        mdPath: path,
-      };
-      return entry;
-    })
-    .filter((e): e is PostEntry => e !== null);
+      return data
+        ? [
+            {
+              dir,
+              title: data.title || dir,
+              prefix: path.includes("/")
+                ? path.slice(0, path.lastIndexOf("/"))
+                : "",
+              mdPath: path,
+            },
+          ]
+        : [];
+    });
 }
 
-// --- Import single post (needs env for DB / R2) ---
-
-export async function importSinglePost(
-  env: Env,
-  zipFiles: Record<string, Uint8Array>,
-  entry: PostEntry,
-  mode: "native" | "markdown",
-  locale: Locale = "zh",
-): Promise<{
-  title: string;
-  slug: string;
-  skipped?: boolean;
-  warnings: Array<string>;
-}> {
-  const db = getDb(env);
-  const context: DbContext = { db, env };
-  const warnings: Array<string> = [];
-
-  // 1. Parse content
-  let contentJson: JSONContent | null = null;
-  let metadata: Record<string, unknown> = {};
-
-  if (mode === "native") {
-    const rawJson = readJsonFile<JSONContent>(
-      zipFiles,
-      `${entry.prefix}/content.json`,
-    );
-    if (rawJson) {
-      const parsed = NullableJsonContentSchema.safeParse(rawJson);
-      if (parsed.success) {
-        contentJson = parsed.data;
-      } else {
-        warnings.push(
-          m.import_export_import_warning_content_json_invalid({}, { locale }),
-        );
-      }
-    }
-
-    const mdContent = readTextFile(zipFiles, `${entry.prefix}/index.md`);
-    if (mdContent) {
-      const { data, content } = parseFrontmatter(mdContent);
-      metadata = data;
-
-      if (!contentJson && content.trim()) {
-        try {
-          contentJson = await markdownToJsonContent(content);
-        } catch (error) {
-          warnings.push(
-            m.import_export_import_warning_markdown_convert_failed(
-              {
-                error: error instanceof Error ? error.message : String(error),
-              },
-              { locale },
-            ),
-          );
-        }
-      }
-    }
-  } else {
-    const mdPath = entry.mdPath || `${entry.prefix}/${entry.dir}.md`;
-    const mdContent = readTextFile(zipFiles, mdPath);
-    if (mdContent) {
-      const { data, content } = parseFrontmatter(mdContent);
-      metadata = data;
-
-      if (content.trim()) {
-        // Upload relative images and rewrite markdown paths before conversion
-        const mdDir = mdPath.substring(0, mdPath.lastIndexOf("/"));
-        const imageResult = await uploadMarkdownImages(
-          env,
-          zipFiles,
-          content,
-          mdDir,
-          locale,
-        );
-        warnings.push(...imageResult.warnings);
-
-        try {
-          contentJson = await markdownToJsonContent(
-            imageResult.rewrittenMarkdown,
-          );
-        } catch (error) {
-          warnings.push(
-            m.import_export_import_warning_markdown_convert_failed(
-              {
-                error: error instanceof Error ? error.message : String(error),
-              },
-              { locale },
-            ),
-          );
-        }
-      }
-    }
-  }
-
-  const normalized = normalizeFrontmatter(metadata);
-  if (!normalized) {
-    throw new Error(
-      m.import_export_import_error_invalid_metadata({}, { locale }),
-    );
-  }
-  const title = normalized.title || entry.dir || "Untitled";
-
-  const candidateSlug = normalized.slug || title;
-  const slugAlreadyExists = await PostRepo.slugExists(
-    db,
-    slugify(candidateSlug),
-  );
-  if (slugAlreadyExists) {
-    return { title, slug: candidateSlug, skipped: true, warnings };
-  }
-
-  // 3. Upload images and rewrite paths (native mode only — markdown mode handles images pre-conversion)
-  if (contentJson && mode === "native") {
-    const imageResult = await uploadImages(env, zipFiles, entry, locale);
-    warnings.push(...imageResult.warnings);
-    if (imageResult.rewriteMap.size > 0) {
-      contentJson = rewriteImagePaths(contentJson, imageResult.rewriteMap);
-    }
-  }
-
-  // 4. Highlight code blocks
-  let contentRenderVersion: string | null = null;
-  if (contentJson) {
-    try {
-      contentJson = await highlightCodeBlocks(contentJson);
-      contentRenderVersion = POST_RENDER_VERSION;
-    } catch {
-      // Non-critical, continue without highlighting
-    }
-  }
-
-  // 5. Generate unique slug
-  const { slug } = await PostService.generateSlug(context, {
-    title: normalized.slug || title,
-  });
-
-  // 6. Resolve tags
-  const tagIds: Array<number> = [];
-  const uniqueTags = [...new Set(normalized.tags)];
-  if (uniqueTags.length > 0) {
-    for (const tagName of uniqueTags) {
-      let tag = await TagRepo.findTagByName(db, tagName);
-      if (!tag) {
-        tag = await TagRepo.insertTag(db, { name: tagName });
-      }
-      tagIds.push(tag.id);
-    }
-  }
-
-  // 7. Insert post
-  const visibility = normalized.visibility ?? "public";
-  // 导出不包含密码明文/哈希；密码受限文章导入后需管理员重设密码，
-  // 否则保持锁死 -> 提示管理员，避免静默降级为公开。
-  if (visibility === "password" && !metadata.password) {
-    warnings.push(
-      m.import_export_import_warning_password_not_preserved(
-        { title },
-        { locale },
-      ),
-    );
-  }
-  const isPublished = normalized.status !== "draft";
-  const post = await PostRepo.insertPost(db, {
-    title,
-    slug,
-    summary: normalized.summary ?? null,
-    contentJson,
-    publicContentJson: isPublished ? contentJson : null,
-    publicContentRenderVersion: isPublished ? contentRenderVersion : null,
-    status: isPublished ? "published" : "draft",
-    visibility,
-    passwordChannel: normalized.passwordChannel ?? null,
-    readTimeInMinutes: normalized.readTimeInMinutes,
-    publishedAt: normalized.publishedAt
-      ? new Date(normalized.publishedAt)
-      : normalized.status !== "draft"
-        ? new Date()
-        : null,
-  });
-
-  // 8. Link tags
-  if (tagIds.length > 0) {
-    await db
-      .insert(PostTagsTable)
-      .values(tagIds.map((tagId) => ({ postId: post.id, tagId })));
-  }
-
-  // 9. Sync post-media relationships
-  if (contentJson) {
-    await syncPostMedia(db, post.id, contentJson);
-  }
-
-  return { title: post.title, slug: post.slug, warnings };
-}
-
-// --- Image upload (needs env for R2) ---
-
-export async function uploadImages(
-  env: Env,
-  zipFiles: Record<string, Uint8Array>,
-  entry: PostEntry,
-  locale: Locale,
-): Promise<{ rewriteMap: Map<string, string>; warnings: Array<string> }> {
-  const rewriteMap = new Map<string, string>();
-  const warnings: Array<string> = [];
-  const imagePrefix = `${entry.prefix}/images/`;
-  const imageFiles = listFiles(zipFiles, imagePrefix);
-
-  for (const imagePath of imageFiles) {
-    if (!(imagePath in zipFiles)) continue;
-    const imageData = zipFiles[imagePath];
-    if (imageData.length === 0) continue;
-
-    const oldKey = imagePath.slice(imagePrefix.length);
-    const newKey = generateKey(oldKey);
-
-    const mimeType =
-      getContentTypeFromKey(oldKey) || "application/octet-stream";
-
-    try {
-      await env.R2.put(newKey, imageData, {
-        httpMetadata: { contentType: mimeType },
-        customMetadata: { originalName: oldKey },
-      });
-
-      await MediaRepo.insertMedia(getDb(env), {
-        key: newKey,
-        url: `/images/${newKey}`,
-        fileName: oldKey,
-        mimeType,
-        sizeInBytes: imageData.length,
-      });
-
-      rewriteMap.set(oldKey, newKey);
-    } catch (error) {
-      console.error(
-        JSON.stringify({
-          message: "image upload failed during import",
-          imagePath,
-          error: error instanceof Error ? error.message : String(error),
-        }),
-      );
-      warnings.push(
-        m.import_export_import_warning_image_upload_failed(
-          { name: oldKey },
-          { locale },
-        ),
-      );
-    }
-  }
-
-  return { rewriteMap, warnings };
-}
-
-// --- Markdown image upload (resolves relative paths from .md location) ---
-
-/**
- * 解析相对路径：以 markdown 文件所在目录为基准
- * resolveRelativePath("posts", "./images/a.jpg") → "posts/images/a.jpg"
- * resolveRelativePath("", "images/a.jpg") → "images/a.jpg"
- * resolveRelativePath("posts/sub", "../assets/a.jpg") → "posts/assets/a.jpg"
- */
 export function resolveRelativePath(base: string, relative: string): string {
-  const cleaned = relative.replace(/^\.\//, "");
-  if (!base) return cleaned;
-
-  const parts = base.split("/");
-  for (const segment of cleaned.split("/")) {
-    if (segment === "..") {
+  const parts = base.split("/").filter(Boolean);
+  for (const part of relative.split("/")) {
+    if (part === "..") {
+      if (!parts.length) return "";
       parts.pop();
-    } else if (segment !== ".") {
-      parts.push(segment);
-    }
+    } else if (part !== "." && part) parts.push(part);
   }
   return parts.join("/");
 }
 
-/**
- * 扫描 Markdown 中的相对图片引用，上传到 R2，重写路径
- */
-async function uploadMarkdownImages(
+/** Old archives and standalone Markdown use the same transactional restore path. */
+export async function importSinglePost(
   env: Env,
-  zipFiles: Record<string, Uint8Array>,
-  markdown: string,
-  mdDir: string,
-  locale: Locale,
-): Promise<{ rewrittenMarkdown: string; warnings: Array<string> }> {
-  const warnings: Array<string> = [];
-
-  const images = extractMarkdownImages(markdown);
-  const relativeImages = images.filter((img) => img.type === "relative");
-
-  if (relativeImages.length === 0) {
-    return { rewrittenMarkdown: markdown, warnings };
-  }
-
-  const rewriteMap = new Map<string, string>();
-
-  for (const img of relativeImages) {
-    const resolvedPath = resolveRelativePath(mdDir, img.original);
-
-    if (!(resolvedPath in zipFiles)) {
-      warnings.push(
-        m.import_export_import_warning_image_missing(
-          { name: img.original },
-          { locale },
-        ),
+  files: Record<string, Uint8Array>,
+  entry: PostEntry,
+  mode: "native" | "markdown",
+  locale: Locale = "zh",
+  taskId: string = crypto.randomUUID(),
+) {
+  const entryId =
+    entry.nativeId === undefined
+      ? (entry.mdPath ?? entry.prefix)
+      : String(entry.nativeId);
+  if (mode === "native") {
+    const archive = readNativeArchive(files);
+    if (archive) {
+      const post = archive.posts.find((item) => item.id === entry.nativeId);
+      if (!post)
+        throw new ImportValidationError("Missing native Post identity");
+      return restoreNativePost(
+        env,
+        files,
+        archive,
+        post,
+        taskId,
+        entryId,
+        locale,
       );
-      continue;
     }
-
-    const imageData = zipFiles[resolvedPath];
-    if (imageData.length === 0) continue;
-
-    const fileName = resolvedPath.split("/").pop() || resolvedPath;
-    const newKey = generateKey(fileName);
-    const mimeType =
-      getContentTypeFromKey(fileName) || "application/octet-stream";
-
+  }
+  const path =
+    mode === "native"
+      ? `${entry.prefix}/index.md`
+      : (entry.mdPath ?? `${entry.prefix}/${entry.dir}.md`);
+  const raw = readTextFile(files, path);
+  if (raw === null) throw new ImportValidationError("Missing Post document");
+  const { data, content } = parseFrontmatter(raw);
+  const metadata = normalizeFrontmatter(data);
+  if (!metadata)
+    throw new ImportValidationError(
+      m.import_export_import_error_invalid_metadata({}, { locale }),
+    );
+  const warnings: string[] = [];
+  const createdAt =
+    metadata.createdAt ?? metadata.publishedAt ?? new Date().toISOString();
+  const media: ArchiveMedia[] = [];
+  let body: JSONContent | null = null;
+  let markdown = content;
+  if (mode === "native") {
+    const value = readJsonFile(files, `${entry.prefix}/content.json`);
+    if (value !== null) {
+      assertJsonBudget(value);
+      const result = NullableJsonContentSchema.safeParse(value);
+      if (!result.success)
+        throw new ImportValidationError("Invalid native content JSON");
+      body = result.data;
+    }
+    for (const mediaPath of Object.keys(files).filter((item) =>
+      item.startsWith(`${entry.prefix}/images/`),
+    )) {
+      const key = mediaPath.slice(`${entry.prefix}/images/`.length);
+      media.push({
+        id: `m${media.length + 1}`,
+        provider: "r2",
+        key,
+        path: mediaPath,
+        fileName: key.split("/").pop()!,
+        mimeType: getContentTypeFromKey(key) ?? "application/octet-stream",
+        sizeInBytes: files[mediaPath].length,
+        createdAt,
+      });
+    }
+    // v1 has no stable Post IDs for comments and contains only aggregate visits.
+    warnings.push(
+      m.import_export_import_warning_legacy_relations({}, { locale }),
+    );
+  } else {
+    const byPath = new Map<string, ArchiveMedia>();
+    markdown = replaceMediaUrlReferences(markdown, (url) => {
+      if (/^(?:[a-z][a-z\d+.-]*:|\/|#)/i.test(url)) return url;
+      let relative: string;
+      try {
+        relative = decodeURIComponent(url.split(/[?#]/)[0]);
+      } catch {
+        return url;
+      }
+      const mediaPath = resolveRelativePath(entry.prefix, relative);
+      if (!mediaPath || !Object.hasOwn(files, mediaPath)) return url;
+      let item = byPath.get(mediaPath);
+      if (!item) {
+        const id = `m${media.length + 1}`;
+        const fileName = mediaPath.split("/").pop()!;
+        item = {
+          id,
+          provider: "r2",
+          key: `markdown/${id}/${fileName}`,
+          path: mediaPath,
+          fileName,
+          mimeType:
+            getContentTypeFromKey(fileName) ?? "application/octet-stream",
+          sizeInBytes: files[mediaPath].length,
+          createdAt,
+        };
+        byPath.set(mediaPath, item);
+        media.push(item);
+      }
+      return controlledMediaUrl(item);
+    });
+  }
+  if (!body && markdown.trim()) body = await markdownToJsonContent(markdown);
+  // Old native documents sometimes stored relative image/link paths in JSON.
+  if (mode === "native")
+    body = mapArchiveStrings(body, (url) => {
+      const item = media.find(
+        (item) =>
+          url.split(/[?#]/)[0] === `images/${item.key}` ||
+          url.split(/[?#]/)[0] === `./images/${item.key}`,
+      );
+      return item ? controlledMediaUrl(item) : url;
+    });
+  let renderVersion: string | null = null;
+  if (body) {
     try {
-      await env.R2.put(newKey, imageData, {
-        httpMetadata: { contentType: mimeType },
-        customMetadata: { originalName: fileName },
-      });
-
-      await MediaRepo.insertMedia(getDb(env), {
-        key: newKey,
-        url: `/images/${newKey}`,
-        fileName,
-        mimeType,
-        sizeInBytes: imageData.length,
-      });
-
-      rewriteMap.set(img.original, `/images/${newKey}?quality=80`);
-    } catch (error) {
-      console.error(
-        JSON.stringify({
-          message: "markdown image upload failed during import",
-          resolvedPath,
-          error: error instanceof Error ? error.message : String(error),
-        }),
-      );
-      warnings.push(
-        m.import_export_import_warning_image_upload_failed(
-          { name: img.original },
-          { locale },
-        ),
-      );
+      body = await highlightCodeBlocks(body);
+      renderVersion = POST_RENDER_VERSION;
+    } catch {
+      /* lazy renderer can retry */
     }
   }
-
-  const rewrittenMarkdown =
-    rewriteMap.size > 0
-      ? rewriteMarkdownImagePaths(markdown, rewriteMap)
-      : markdown;
-
-  return { rewrittenMarkdown, warnings };
+  const title = metadata.title || entry.dir || "Untitled";
+  const published = mode === "markdown" && metadata.status === "published";
+  if (mode === "native" && metadata.status === "published")
+    warnings.push(
+      m.import_export_import_warning_legacy_snapshot({ title }, { locale }),
+    );
+  const post: ArchivePost = {
+    id: 1,
+    title,
+    slug: slugify(metadata.slug || title),
+    summary: metadata.summary ?? null,
+    status: published ? "published" : "draft",
+    visibility: metadata.visibility ?? "public",
+    authorEmail: typeof data.authorEmail === "string" ? data.authorEmail : null,
+    contentJson: body,
+    publicContentJson: published ? body : null,
+    publicContentRenderVersion: published ? renderVersion : null,
+    passwordChannel: metadata.passwordChannel ?? null,
+    passwordHint: null,
+    readTimeInMinutes: metadata.readTimeInMinutes,
+    publishedAt: metadata.publishedAt ?? (published ? createdAt : null),
+    pinnedAt: null,
+    createdAt,
+    updatedAt: metadata.updatedAt ?? createdAt,
+    tags: [...new Set(metadata.tags)].map((name) => ({ name, createdAt })),
+    category: null,
+    publicCategory: null,
+  };
+  const archive: NativeArchive = {
+    version: "2.0",
+    origins: [],
+    posts: [post],
+    comments: [],
+    pageViews: [],
+    media,
+  };
+  // Legacy media paths are validated by the ZIP parser, not the v2 media/ layout.
+  validateNativeArchive(archive);
+  return restoreNativePost(
+    env,
+    files,
+    archive,
+    post,
+    taskId,
+    entryId,
+    locale,
+    warnings,
+  );
 }

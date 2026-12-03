@@ -159,24 +159,4 @@ export function getMomentExtensions() {
   ];
 }
 
-export function collectImageUrls(json: unknown): string[] {
-  const urls: string[] = [];
-  const walk = (node: unknown) => {
-    if (!node || typeof node !== "object") return;
-    const n = node as {
-      type?: string;
-      attrs?: { src?: string };
-      content?: Array<unknown>;
-    };
-    if (
-      n.type === "image" &&
-      n.attrs?.src &&
-      !n.attrs.src.startsWith("blob:")
-    ) {
-      urls.push(n.attrs.src);
-    }
-    (n.content ?? []).forEach(walk);
-  };
-  walk(json);
-  return urls;
-}
+export { collectImageUrls } from "@/features/moments/utils/moment-images";

@@ -1,5 +1,6 @@
-import { and, asc, count, desc, eq, gt, lte, ne, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, ne, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
+import { buildPostWhereClause } from "@/features/posts/data/helper";
 import { PostsTable, PostTagsTable, TagsTable } from "@/lib/db/schema";
 
 /**
@@ -52,11 +53,10 @@ export async function getAllTagsWithCount(
     query
       .innerJoin(PostsTable, eq(PostTagsTable.postId, PostsTable.id))
       .where(
-        and(
-          eq(PostsTable.status, "published"),
-          eq(PostsTable.visibility, "public"),
-          lte(PostsTable.publishedAt, new Date()),
-        ),
+        buildPostWhereClause({
+          publicOnly: true,
+          allowedVisibilities: ["public"],
+        }),
       )
       .having(gt(count(PostTagsTable.postId), 0));
   }
@@ -126,7 +126,11 @@ export async function deleteTag(db: DB, id: number) {
 /**
  * Get tags for a specific post
  */
-export async function getTagsByPostId(db: DB, postId: number) {
+export async function getTagsByPostId(
+  db: DB,
+  postId: number,
+  options: { authorId?: string } = {},
+) {
   const results = await db
     .select({
       id: TagsTable.id,
@@ -135,7 +139,15 @@ export async function getTagsByPostId(db: DB, postId: number) {
     })
     .from(PostTagsTable)
     .innerJoin(TagsTable, eq(PostTagsTable.tagId, TagsTable.id))
-    .where(eq(PostTagsTable.postId, postId))
+    .innerJoin(PostsTable, eq(PostTagsTable.postId, PostsTable.id))
+    .where(
+      and(
+        eq(PostTagsTable.postId, postId),
+        options.authorId === undefined
+          ? undefined
+          : eq(PostsTable.authorId, options.authorId),
+      ),
+    )
     .orderBy(asc(TagsTable.name));
 
   return results;
@@ -215,8 +227,7 @@ export async function getPublishedPostsByTagId(db: DB, tagId: number) {
     .where(
       and(
         eq(PostTagsTable.tagId, tagId),
-        eq(PostsTable.status, "published"),
-        lte(PostsTable.publishedAt, new Date()),
+        buildPostWhereClause({ publicOnly: true, excludeRestricted: false }),
       ),
     );
 

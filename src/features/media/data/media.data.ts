@@ -5,6 +5,12 @@ import { MediaTable, PostMediaTable } from "@/lib/db/schema";
 
 export type Media = typeof MediaTable.$inferSelect;
 
+function mediaProviderCondition(provider: string): SQL {
+  return provider === "r2" || provider === "r2-native"
+    ? inArray(MediaTable.provider, ["r2", "r2-native"])
+    : eq(MediaTable.provider, provider);
+}
+
 export async function insertMedia(
   db: DB,
   data: typeof MediaTable.$inferInsert,
@@ -131,7 +137,7 @@ export async function getMediaByKeyPrefix(
     .from(MediaTable)
     .where(
       and(
-        eq(MediaTable.provider, provider),
+        mediaProviderCondition(provider),
         sql`substr(${MediaTable.key}, 1, ${prefix.length}) = ${prefix}`,
       ),
     );
@@ -248,7 +254,7 @@ export async function getMediaByProvider(
   options?: { limit?: number; search?: string; cursor?: number },
 ): Promise<{ items: Array<Media>; nextCursor: number | null }> {
   const { limit = 50, search, cursor } = options ?? {};
-  const conditions: Array<SQL> = [eq(MediaTable.provider, provider)];
+  const conditions: Array<SQL> = [mediaProviderCondition(provider)];
   if (cursor) {
     conditions.push(lt(MediaTable.id, cursor));
   }
@@ -284,7 +290,7 @@ export async function deleteMediaByKeys(
     .where(
       and(
         inArray(MediaTable.key, keys),
-        provider ? eq(MediaTable.provider, provider) : undefined,
+        provider ? mediaProviderCondition(provider) : undefined,
       ),
     );
 }
@@ -308,7 +314,7 @@ export async function updateMediaKeyPrefix(
     })
     .where(
       and(
-        eq(MediaTable.provider, provider),
+        mediaProviderCondition(provider),
         sql`substr(${MediaTable.key}, 1, ${oldPrefix.length}) = ${oldPrefix}`,
       ),
     );

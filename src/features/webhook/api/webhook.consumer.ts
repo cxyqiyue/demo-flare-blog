@@ -1,6 +1,8 @@
+import * as ConfigRepo from "@/features/config/data/config.data";
+import { resolveSystemConfig } from "@/features/config/service/config.service";
 import { createEmailMessageFromNotification } from "@/features/email/service/email-message.mapper";
 import type { NotificationEvent } from "@/features/notification/notification.schema";
-import { canDeliverPublicReplyNotification } from "@/features/notification/service/reply-notification-access";
+import { canDeliverComment } from "@/features/notification/service/content-delivery-access";
 import { getWebhookSeverity } from "@/features/webhook/webhook.helpers";
 import {
   buildWebhookRequest,
@@ -10,7 +12,10 @@ import {
 import { getDb } from "@/lib/db";
 import { serverEnv } from "@/lib/env/server.env";
 import type { Locale } from "@/lib/i18n";
-import type { WebhookMessage } from "@/lib/queue/queue.schema";
+import {
+  type WebhookMessage,
+  webhookMessageSchema,
+} from "@/lib/queue/queue.schema";
 import { m } from "@/paraglide/messages";
 import { baseLocale } from "@/paraglide/runtime";
 
@@ -195,28 +200,67 @@ export async function handleWebhookMessage(
   data: WebhookMessage["data"],
   messageId: string,
 ): Promise<void> {
+  const parsed = webhookMessageSchema.safeParse({ type: "WEBHOOK", data });
+  if (!parsed.success) return;
+  data = parsed.data.data;
   if (
-    data.event.type === "comment.reply_to_admin_published" ||
-    data.event.type === "comment.reply_to_user_published"
-  ) {
-    let allowed: boolean;
-    try {
-      allowed = await canDeliverPublicReplyNotification(
-        { db: getDb(context.env), env: context.env },
-        data.event.data.replyNotificationAccess,
-      );
-    } catch {
-      throw new Error("Reply notification access check failed");
-    }
-    if (!allowed) {
-      console.log(
-        JSON.stringify({
-          event: "webhook_skipped",
-          reason: "target_not_public",
-        }),
-      );
+    "postTitle" in data.event.data &&
+    data.event.data.commentId !==
+      data.event.data.commentDeliveryAccess?.commentId
+  )
+    return;
+  const db = getDb(context.env);
+  let current: WebhookMessage["data"];
+  try {
+    // Read D1, not a cached configuration or queued credential snapshot.
+    const config = resolveSystemConfig(await ConfigRepo.getSystemConfig(db));
+    if (!(config?.notification?.admin?.channels?.webhook ?? true)) return;
+    const endpoint = config?.notification?.webhooks?.find(
+      (item) => item.id === data.endpointId,
+    );
+    if (
+      !endpoint?.enabled ||
+      !endpoint.events.some((type) => type === data.event.type)
+    )
       return;
-    }
+    current = {
+      endpointId: endpoint.id,
+      type: endpoint.type ?? "generic",
+      url: endpoint.type === "telegram" ? "" : endpoint.url.trim(),
+      secret: endpoint.secret,
+      botToken: endpoint.botToken,
+      chatId: endpoint.chatId,
+      template: endpoint.template,
+      event: data.event,
+    };
+    // Reusing an id after an endpoint change must not redirect an old snapshot.
+    const keys = [
+      "type",
+      "url",
+      "secret",
+      "botToken",
+      "chatId",
+      "template",
+    ] as const;
+    if (
+      keys.some(
+        (key) =>
+          (current[key] ?? "") !==
+          (data[key] ?? (key === "type" ? "generic" : "")),
+      )
+    )
+      return;
+    if (
+      "postTitle" in data.event.data &&
+      !(await canDeliverComment(
+        { db, env: context.env },
+        data.event.data.commentDeliveryAccess,
+        { publicOnly: true },
+      ))
+    )
+      return;
+  } catch {
+    throw new Error("Webhook delivery access check failed");
   }
-  await sendWebhookRequest(context, data, messageId);
+  await sendWebhookRequest(context, current, messageId);
 }

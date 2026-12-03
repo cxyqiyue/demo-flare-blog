@@ -75,6 +75,8 @@ export function getRevisionReasonColorClass(
 
 export function getRestoreErrorMessage(reason: string) {
   switch (reason) {
+    case "POST_STATE_CHANGED":
+      return m.editor_action_post_state_changed();
     case "POST_NOT_FOUND":
       return m.editor_history_error_post_not_found();
     case "POST_REVISION_NOT_FOUND":

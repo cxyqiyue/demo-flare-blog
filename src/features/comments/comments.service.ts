@@ -11,6 +11,7 @@ import type {
 } from "@/features/comments/comments.schema";
 import type { CommentTarget } from "@/features/comments/data/comments.data";
 import * as CommentRepo from "@/features/comments/data/comments.data";
+import { sanitizeCommentContent } from "@/features/comments/utils/comment-content";
 import { sendReplyNotification } from "@/features/comments/workflows/helpers";
 import * as MomentRepo from "@/features/moments/data/moments.data";
 import { publishNotificationEvent } from "@/features/notification/service/notification.publisher";
@@ -32,11 +33,10 @@ import { m } from "@/paraglide/messages";
 async function normalizeCommentContent<T extends { content: unknown }>(
   item: T,
 ): Promise<T> {
-  const content = await normalizeRawMarkdownContent(
+  const converted = await normalizeRawMarkdownContent(
     item.content as JSONContent | null,
   );
-  if (content === (item.content as unknown)) return item;
-  return { ...item, content };
+  return { ...item, content: sanitizeCommentContent(converted) };
 }
 
 async function normalizePublicComment<
@@ -255,6 +255,7 @@ async function notifyAdminRootComment(
   await publishNotificationEvent(context, {
     type: "comment.admin_root_created",
     data: {
+      commentId: comment.id,
       to: ADMIN_EMAIL,
       postTitle: target.title,
       commenterName,
@@ -421,10 +422,11 @@ export async function createComment(
   }
 
   const isAdmin = context.session.user.role === "admin";
+  const { content } = await normalizeCommentContent({ content: data.content });
 
   const comment = await CommentRepo.insertComment(context.db, {
     ...target,
-    content: data.content,
+    content,
     rootId,
     replyToCommentId,
     userId: context.session.user.id,
@@ -447,14 +449,14 @@ export async function createComment(
   // - Skip if it's a reply (only root comments trigger admin notification)
   const isRootComment = rootId === null;
   if (!isAdmin && isRootComment) {
-    await notifyAdminRootComment(context, comment, data.content);
+    await notifyAdminRootComment(context, comment, content);
   }
 
   return ok(comment);
 }
 
 export async function deleteComment(
-  context: AuthContext,
+  context: AuthContext & { viewer?: ViewerAccess },
   data: DeleteCommentInput,
 ) {
   const comment = await CommentRepo.findCommentById(context.db, data.id);
@@ -463,9 +465,15 @@ export async function deleteComment(
     return err({ reason: "COMMENT_NOT_FOUND" });
   }
 
-  // Only allow deleting own comments (unless admin)
-  const userRole = context.session.user.role;
-  if (comment.userId !== context.session.user.id && userRole !== "admin") {
+  // A Comment never grants access to its current parent Post.
+  if (
+    comment.postId != null &&
+    !(await canReadCommentTarget(context, { postId: comment.postId }))
+  ) {
+    return err({ reason: "PERMISSION_DENIED" });
+  }
+  const moderator = isSuperAdmin(context.session.user, context.env);
+  if (comment.userId !== context.session.user.id && !moderator) {
     return err({ reason: "PERMISSION_DENIED" });
   }
 

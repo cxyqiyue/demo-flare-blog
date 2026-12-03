@@ -1,9 +1,18 @@
 import type { JSONContent } from "@tiptap/react";
+import { eq } from "drizzle-orm";
 import { blogConfig } from "@/blog.config";
 import type { SubscriptionConfig } from "@/features/config/config.schema";
 import * as ConfigRepo from "@/features/config/data/config.data";
 import { resolveSystemConfig } from "@/features/config/service/config.service";
+import type { ContentDeliveryAccess } from "@/features/notification/notification.schema";
+import {
+  canDeliverContent,
+  captureContentDeliveryAccess,
+  deliveryHash,
+} from "@/features/notification/service/content-delivery-access";
 import { convertToPlainText } from "@/features/posts/utils/content";
+import { calculatePostHash } from "@/features/posts/utils/sync";
+import { PostsTable } from "@/lib/db/schema";
 import { serverEnv } from "@/lib/env/server.env";
 import { err, ok } from "@/lib/errors";
 import { m } from "@/paraglide/messages";
@@ -49,6 +58,7 @@ interface NotifiablePost {
   title: string;
   slug: string;
   contentHash?: string;
+  publicationGeneration?: number;
 }
 
 const QUEUE_BATCH_SIZE = 10;
@@ -57,13 +67,41 @@ export async function notifySubscribersOfNewPost(
   context: DbContext,
   post: NotifiablePost,
 ) {
-  const contentHash =
-    post.contentHash ??
-    (await hashContent({ title: post.title, slug: post.slug }));
+  const deliveryAccess = await captureContentDeliveryAccess(context.db, {
+    postId: post.id,
+  });
+  if (
+    !deliveryAccess ||
+    deliveryAccess.kind !== "post" ||
+    !(await canDeliverContent(context, deliveryAccess, { publicOnly: true }))
+  )
+    return ok({ recipients: 0, skipped: true });
+  const current = await context.db.query.PostsTable.findFirst({
+    where: eq(PostsTable.id, post.id),
+    with: { postTags: { columns: { tagId: true } } },
+  });
+  if (
+    !current ||
+    current.publicContentJson == null ||
+    current.title !== post.title ||
+    current.slug !== post.slug ||
+    current.publicationGeneration !== deliveryAccess.publicationGeneration ||
+    (post.publicationGeneration != null &&
+      current.publicationGeneration !== post.publicationGeneration)
+  )
+    return ok({ recipients: 0, skipped: true });
+  const contentHash = await calculatePostHash({
+    ...current,
+    contentJson: current.publicContentJson,
+    tagIds: current.postTags.map((tag) => tag.tagId),
+  });
+  if (post.contentHash != null && post.contentHash !== contentHash)
+    return ok({ recipients: 0, skipped: true });
   return notifySubscribers(context, {
     id: post.id,
     contentHash,
     contentType: "article",
+    deliveryAccess,
     title: post.title,
     url: `https://${serverEnv(context.env).DOMAIN}/post/${encodeURIComponent(post.slug)}`,
     preview: "",
@@ -84,6 +122,11 @@ export async function notifySubscribersOfUpdatedMoment(
     images: moment.images,
     videoUrl: moment.videoUrl,
   });
+  const deliveryAccess = await captureContentDeliveryAccess(context.db, {
+    momentId: moment.id,
+  });
+  if (!deliveryAccess || deliveryAccess.contentHash !== contentHash)
+    return ok({ recipients: 0, skipped: true });
   const preview = convertToPlainText(moment.content)
     .replaceAll(/\s+/g, " ")
     .trim()
@@ -94,6 +137,7 @@ export async function notifySubscribersOfUpdatedMoment(
     id: moment.id,
     contentHash,
     contentType: "moment",
+    deliveryAccess,
     title: m.subscription_email_moment_title({}, { locale: LOCALE }),
     url: `https://${DOMAIN}/moments?momentId=${moment.id}#moment-${moment.id}`,
     preview,
@@ -107,6 +151,7 @@ interface NotifiableContent {
   title: string;
   url: string;
   preview: string;
+  deliveryAccess: ContentDeliveryAccess;
 }
 
 async function notifySubscribers(
@@ -209,7 +254,17 @@ async function notifySubscribers(
           try {
             await context.env.QUEUE.send({
               type: "EMAIL",
-              data: { to: claim.email, subject, html },
+              data: {
+                version: 1,
+                purpose: "subscription",
+                to: claim.email,
+                subject,
+                html,
+                subscriptionAccess: {
+                  recipientUserId: recipient.id,
+                  target: content.deliveryAccess,
+                },
+              },
             });
           } catch (error) {
             await SubscriptionData.finishSubscriptionDelivery(
@@ -271,13 +326,7 @@ async function notifySubscribers(
 }
 
 async function hashContent(content: unknown): Promise<string> {
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(JSON.stringify(content)),
-  );
-  return Array.from(new Uint8Array(digest), (byte) =>
-    byte.toString(16).padStart(2, "0"),
-  ).join("");
+  return deliveryHash(content);
 }
 
 function buildFallbackBodyHtml(
@@ -287,7 +336,7 @@ function buildFallbackBodyHtml(
 ): string {
   const heading = m.subscription_email_default_heading({}, { locale });
   const body = m.subscription_email_default_body(
-    { articleTitle, siteName },
+    { articleTitle: escapeHtml(articleTitle), siteName: escapeHtml(siteName) },
     { locale },
   );
   return [
@@ -303,7 +352,7 @@ function buildMomentFallbackBodyHtml(
 ): string {
   const heading = m.subscription_email_moment_default_heading({}, { locale });
   const body = m.subscription_email_moment_default_body(
-    { siteName },
+    { siteName: escapeHtml(siteName) },
     { locale },
   );
   const previewHtml = preview

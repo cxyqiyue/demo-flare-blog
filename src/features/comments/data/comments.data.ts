@@ -22,6 +22,14 @@ import {
 } from "@/lib/db/schema";
 
 const DEFAULT_PAGE_SIZE = 20;
+function safeLimit(value: number) {
+  return Number.isFinite(value)
+    ? Math.min(100, Math.max(1, Math.trunc(value)))
+    : DEFAULT_PAGE_SIZE;
+}
+function safeOffset(value: number) {
+  return Number.isFinite(value) ? Math.max(0, Math.trunc(value)) : 0;
+}
 
 export type CommentTarget =
   | { postId: number }
@@ -87,8 +95,8 @@ export async function getRootCommentsByTarget(
     .leftJoin(user, eq(CommentsTable.userId, user.id))
     .where(conditions)
     .orderBy(desc(CommentsTable.createdAt))
-    .limit(Math.min(limit, 100))
-    .offset(offset);
+    .limit(safeLimit(limit))
+    .offset(safeOffset(offset));
 
   return comments;
 }
@@ -189,8 +197,8 @@ export async function getRepliesByRootId(
     .leftJoin(user, eq(CommentsTable.userId, user.id))
     .where(conditions)
     .orderBy(CommentsTable.createdAt)
-    .limit(Math.min(limit, 100))
-    .offset(offset);
+    .limit(safeLimit(limit))
+    .offset(safeOffset(offset));
 
   // Fetch replyTo user info separately for each reply
   const repliesWithReplyTo = await Promise.all(
@@ -272,8 +280,8 @@ export async function getCommentsByUserId(
     .from(CommentsTable)
     .where(conditions)
     .orderBy(desc(CommentsTable.createdAt))
-    .limit(Math.min(limit, 100))
-    .offset(offset);
+    .limit(safeLimit(limit))
+    .offset(safeOffset(offset));
 
   return comments;
 }
@@ -403,8 +411,8 @@ export async function getAllComments(
     .leftJoin(parentUser, eq(parentComment.userId, parentUser.id))
     .where(finalConditions)
     .orderBy(desc(CommentsTable.createdAt))
-    .limit(Math.min(limit, 100))
-    .offset(offset);
+    .limit(safeLimit(limit))
+    .offset(safeOffset(offset));
 
   return comments;
 }

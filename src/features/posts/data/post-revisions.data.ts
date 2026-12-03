@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, exists, inArray, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import {
   CategoriesTable,
@@ -112,6 +112,7 @@ export async function restorePostSnapshot(
   data: {
     postId: number;
     snapshot: PostRevisionSnapshot;
+    expected: { authorId: string | null; generation: number };
     backupRevision: {
       reason: PostRevisionReason;
       snapshotJson: PostRevisionSnapshot;
@@ -120,16 +121,42 @@ export async function restorePostSnapshot(
     };
   },
 ) {
+  const postTarget = and(
+    eq(PostsTable.id, data.postId),
+    sql`${PostsTable.authorId} IS ${data.expected.authorId}`,
+    eq(PostsTable.publicationGeneration, data.expected.generation),
+  );
+  const postMatches = exists(
+    db.select({ id: PostsTable.id }).from(PostsTable).where(postTarget),
+  );
   const tagIds = normalizeTagIds(data.snapshot.tagIds);
+  const backupInsert = db.insert(PostRevisionsTable).select(
+    db
+      .select({
+        id: sql<number | null>`NULL`.as("id"),
+        postId: sql<number>`${data.postId}`.as("post_id"),
+        reason: sql<PostRevisionReason>`${data.backupRevision.reason}`.as(
+          "reason",
+        ),
+        snapshotJson:
+          sql<PostRevisionSnapshot>`${JSON.stringify(data.backupRevision.snapshotJson)}`.as(
+            "snapshot_json",
+          ),
+        snapshotHash: sql<string>`${data.backupRevision.snapshotHash}`.as(
+          "snapshot_hash",
+        ),
+        restoredFromRevisionId: sql<
+          number | null
+        >`${data.backupRevision.restoredFromRevisionId ?? null}`.as(
+          "restored_from_revision_id",
+        ),
+        createdAt: sql<Date>`unixepoch()`.as("created_at"),
+      })
+      .from(PostsTable)
+      .where(postTarget),
+  );
   const batchQueries: [BatchItem<"sqlite">, ...Array<BatchItem<"sqlite">>] = [
-    db.insert(PostRevisionsTable).values({
-      postId: data.postId,
-      reason: data.backupRevision.reason,
-      snapshotJson: data.backupRevision.snapshotJson,
-      snapshotHash: data.backupRevision.snapshotHash,
-      restoredFromRevisionId:
-        data.backupRevision.restoredFromRevisionId ?? null,
-    }),
+    backupInsert,
     db
       .update(PostsTable)
       .set({
@@ -143,18 +170,20 @@ export async function restorePostSnapshot(
         readTimeInMinutes: data.snapshot.readTimeInMinutes,
         contentJson: data.snapshot.contentJson,
       })
-      .where(eq(PostsTable.id, data.postId)),
-    db.delete(PostTagsTable).where(eq(PostTagsTable.postId, data.postId)),
+      .where(postTarget)
+      .returning({ id: PostsTable.id }),
+    db
+      .delete(PostTagsTable)
+      .where(and(eq(PostTagsTable.postId, data.postId), postMatches)),
   ];
 
   if (tagIds.length > 0) {
     batchQueries.push(
-      db.insert(PostTagsTable).values(
-        tagIds.map((tagId) => ({
-          postId: data.postId,
-          tagId,
-        })),
-      ),
+      db.insert(PostTagsTable).select(sql`
+        SELECT ${data.postId}, CAST(value AS INTEGER)
+        FROM json_each(${JSON.stringify(tagIds)})
+        WHERE ${postMatches}
+      `),
     );
   }
 
@@ -170,13 +199,26 @@ export async function restorePostSnapshot(
   batchQueries.push(
     db
       .insert(PostCategoriesTable)
-      .values({ postId: data.postId, categoryId: category?.id ?? null })
+      .select(
+        db
+          .select({
+            postId: sql<number>`${data.postId}`.as("post_id"),
+            categoryId: sql<number | null>`${category?.id ?? null}`.as(
+              "category_id",
+            ),
+            publicCategoryId: sql<number | null>`NULL`.as("public_category_id"),
+          })
+          .from(PostsTable)
+          .where(postTarget),
+      )
       .onConflictDoUpdate({
         target: PostCategoriesTable.postId,
         set: { categoryId: category?.id ?? null },
       }),
   );
-  await db.batch(batchQueries);
+  const results = await db.batch(batchQueries);
+  const updateResult = results[1] as Array<{ id: number }>;
+  if (updateResult.length === 0) return null;
   return await findPostById(db, data.postId);
 }
 

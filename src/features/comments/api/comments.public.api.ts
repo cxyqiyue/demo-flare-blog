@@ -98,9 +98,18 @@ export const deleteCommentFn = createServerFn({
     authMiddleware,
   ])
   .inputValidator(DeleteCommentInputSchema)
-  .handler(
-    async ({ data, context }) =>
-      await CommentService.deleteComment(context, data),
+  .handler(async ({ data, context }) =>
+    CommentService.deleteComment(
+      {
+        ...context,
+        viewer: createViewerAccess(
+          context.env,
+          context.session?.user,
+          getRequestHeader("cookie"),
+        ),
+      },
+      data,
+    ),
   );
 
 export const getMyCommentsFn = createServerFn()

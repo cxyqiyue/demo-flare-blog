@@ -90,7 +90,7 @@ describe("reply notification navigation and logging", () => {
                 postId: target.postId,
                 recipientUserId: "recipient",
               }
-            : { kind: "non_post" },
+            : { kind: "non_post", recipientUserId: "recipient" },
       }),
     });
     expect(console.log).toHaveBeenCalledWith(

@@ -1,5 +1,8 @@
 import { ArrowLeft, ExternalLink, Loader2, X } from "lucide-react";
-import type { AccessGateMode, GateContentProps } from "@/components/common/access-gate.types";
+import type {
+  AccessGateMode,
+  GateContentProps,
+} from "@/components/common/access-gate.types";
 import { m } from "@/paraglide/messages";
 import { gateErrorMessage } from "./gate-messages";
 
@@ -59,7 +62,7 @@ export function FuwariGateContent(props: GateContentProps) {
         <button
           type="button"
           onClick={onClose}
-          disabled={isSubmitting}
+          disabled={isSubmitting || isSuccess}
           className="shrink-0 p-1 -mr-1 -mt-1 fuwari-text-50 hover:text-(--fuwari-primary) transition-colors disabled:opacity-50"
           aria-label={m.common_close()}
         >
@@ -100,7 +103,6 @@ export function FuwariGateContent(props: GateContentProps) {
                 onChange={(event) => setPassword(event.target.value)}
                 placeholder={m.access_gate_input_placeholder()}
                 autoComplete="off"
-                autoFocus
                 disabled={isSubmitting || isSuccess}
                 className="w-full bg-(--fuwari-input-bg) border border-(--fuwari-input-border) rounded-xl px-4 py-3 text-(--fuwari-text-90) placeholder:text-black/30 dark:placeholder:text-white/30 focus:outline-none focus:border-(--fuwari-primary)/50 focus:bg-(--fuwari-primary)/5 transition-all text-sm disabled:opacity-50"
               />
@@ -109,7 +111,8 @@ export function FuwariGateContent(props: GateContentProps) {
             {error && (
               <p role="alert" className="text-xs font-semibold text-red-500">
                 {gateErrorMessage(error)}
-                {retryAfterSeconds > 0 && ` ${m.access_gate_retry_countdown({ seconds: String(retryAfterSeconds) })}`}
+                {retryAfterSeconds > 0 &&
+                  ` ${m.access_gate_retry_countdown({ seconds: String(retryAfterSeconds) })}`}
               </p>
             )}
 
@@ -142,7 +145,12 @@ export function FuwariGateContent(props: GateContentProps) {
 
               <button
                 type="submit"
-                disabled={isSubmitting || isSuccess || retryAfterSeconds > 0 || !password.trim()}
+                disabled={
+                  isSubmitting ||
+                  isSuccess ||
+                  retryAfterSeconds > 0 ||
+                  !password.trim()
+                }
                 className="flex items-center justify-center gap-2 py-3 px-6 rounded-xl fuwari-btn-primary font-bold text-sm active:scale-[0.98] transition-all"
               >
                 {isSubmitting && <Loader2 size={14} className="animate-spin" />}

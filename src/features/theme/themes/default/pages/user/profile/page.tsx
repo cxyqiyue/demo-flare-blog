@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { OAuthClientsSection } from "@/features/oauth-clients/components/oauth-clients-section";
 import type { ProfilePageProps } from "@/features/theme/contract/pages";
 import { cn } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
@@ -303,6 +304,7 @@ export function ProfilePage({
           </Button>
         </section>
       </div>
+      <OAuthClientsSection showEndpoint={false} />
     </div>
   );
 }

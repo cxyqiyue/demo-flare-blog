@@ -8,6 +8,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { type ReactNode, useState } from "react";
+import { toast } from "sonner";
 import { AdminPagination } from "@/components/admin/admin-pagination";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -209,31 +210,58 @@ export function BookmarkManager({ ownerId }: { ownerId?: string }) {
   const confirmDeleteFolder = async () => {
     if (!deletingFolder) return;
     setBusyId(`folder-${deletingFolder.id}`);
-    await deleteFolder({ data: { id: deletingFolder.id } });
-    setBusyId(null);
-    setDeletingFolder(null);
+    try {
+      const result = await deleteFolder({ data: { id: deletingFolder.id } });
+      if (!result.error) setDeletingFolder(null);
+    } catch {
+      toast.error(m.navigation_admin_toast_folder_delete_fail());
+    } finally {
+      setBusyId(null);
+    }
   };
 
   const confirmDeleteBookmark = async () => {
     if (!deletingBookmark) return;
     setBusyId(`bookmark-${deletingBookmark.id}`);
-    await deleteBookmark({ data: { id: deletingBookmark.id } });
-    setBusyId(null);
-    setDeletingBookmark(null);
+    try {
+      const result = await deleteBookmark({
+        data: { id: deletingBookmark.id },
+      });
+      if (!result.error) setDeletingBookmark(null);
+    } catch {
+      toast.error(m.navigation_admin_toast_bookmark_delete_fail());
+    } finally {
+      setBusyId(null);
+    }
   };
 
   const confirmBatchDelete = async () => {
     if (!batchDeleteTarget) return;
     setIsBatchDeleting(true);
-    if (batchDeleteTarget === "folders") {
-      await deleteFolders({ data: { ids: selectedFolderIds } });
-      setSelectedFolderIds([]);
-    } else {
-      await deleteBookmarks({ data: { ids: selectedBookmarkIds } });
-      setSelectedBookmarkIds([]);
+    try {
+      if (batchDeleteTarget === "folders") {
+        const result = await deleteFolders({
+          data: { ids: selectedFolderIds },
+        });
+        if (result.error) return;
+        setSelectedFolderIds([]);
+      } else {
+        const result = await deleteBookmarks({
+          data: { ids: selectedBookmarkIds },
+        });
+        if (result.error) return;
+        setSelectedBookmarkIds([]);
+      }
+      setBatchDeleteTarget(null);
+    } catch {
+      toast.error(
+        batchDeleteTarget === "folders"
+          ? m.navigation_admin_toast_folder_delete_batch_fail()
+          : m.navigation_admin_toast_bookmark_delete_batch_fail(),
+      );
+    } finally {
+      setIsBatchDeleting(false);
     }
-    setIsBatchDeleting(false);
-    setBatchDeleteTarget(null);
   };
 
   const batchDeleteCount =

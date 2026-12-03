@@ -1,4 +1,5 @@
 import { Loader2 } from "lucide-react";
+import { useId } from "react";
 import { Input } from "@/components/ui/input";
 import type { RegisterFormData } from "@/features/theme/contract/pages";
 import { m } from "@/paraglide/messages";
@@ -8,6 +9,7 @@ interface RegisterFormProps {
 }
 
 export function RegisterForm({ form }: RegisterFormProps) {
+  const formId = useId();
   const {
     register,
     errors,
@@ -33,11 +35,15 @@ export function RegisterForm({ form }: RegisterFormProps) {
         <>
           <div className="space-y-4">
             <div className="space-y-2">
-              <label className="text-sm font-medium text-foreground/90">
+              <label
+                htmlFor={`${formId}-name`}
+                className="text-sm font-medium text-foreground/90"
+              >
                 {m.register_nickname()}
               </label>
               <Input
                 type="text"
+                id={`${formId}-name`}
                 {...register("name")}
                 className={inputClassName}
                 placeholder={m.register_nickname_placeholder()}
@@ -51,11 +57,15 @@ export function RegisterForm({ form }: RegisterFormProps) {
             </div>
 
             <div className="space-y-2">
-              <label className="text-sm font-medium text-foreground/90">
+              <label
+                htmlFor={`${formId}-email`}
+                className="text-sm font-medium text-foreground/90"
+              >
                 {m.login_email_address()}
               </label>
               <Input
                 type="email"
+                id={`${formId}-email`}
                 {...register("email")}
                 className={inputClassName}
                 placeholder={m.login_email_placeholder()}
@@ -70,11 +80,15 @@ export function RegisterForm({ form }: RegisterFormProps) {
 
             <div className="grid grid-cols-1 gap-4">
               <div className="space-y-2">
-                <label className="text-sm font-medium text-foreground/90">
+                <label
+                  htmlFor={`${formId}-password`}
+                  className="text-sm font-medium text-foreground/90"
+                >
                   {m.register_password()}
                 </label>
                 <Input
                   type="password"
+                  id={`${formId}-password`}
                   {...register("password")}
                   className={inputClassName}
                   placeholder={m.login_password_placeholder()}
@@ -87,11 +101,15 @@ export function RegisterForm({ form }: RegisterFormProps) {
                 )}
               </div>
               <div className="space-y-2">
-                <label className="text-sm font-medium text-foreground/90">
+                <label
+                  htmlFor={`${formId}-confirmPassword`}
+                  className="text-sm font-medium text-foreground/90"
+                >
                   {m.register_confirm_password()}
                 </label>
                 <Input
                   type="password"
+                  id={`${formId}-confirmPassword`}
                   {...register("confirmPassword")}
                   className={inputClassName}
                   placeholder={m.login_password_placeholder()}
@@ -143,13 +161,13 @@ export function RegisterForm({ form }: RegisterFormProps) {
 
           <div className="space-y-2">
             <label
-              htmlFor="register-otp"
+              htmlFor={`${formId}-otp`}
               className="text-sm font-medium text-foreground/90"
             >
               {m.otp_code_label()}
             </label>
             <Input
-              id="register-otp"
+              id={`${formId}-otp`}
               type="text"
               inputMode="numeric"
               autoComplete="one-time-code"

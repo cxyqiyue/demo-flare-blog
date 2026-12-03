@@ -15,13 +15,13 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { getExportDownloadUrl } from "@/features/import-export/import-export.service";
 import {
   useExportProgress,
   useImportProgress,
   useStartExport,
   useUploadForImport,
 } from "@/features/import-export/queries/import-export.queries";
+import { getExportDownloadUrl } from "@/features/import-export/utils/download-url";
 import { ms } from "@/lib/duration";
 import { m } from "@/paraglide/messages";
 

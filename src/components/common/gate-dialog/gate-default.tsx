@@ -1,5 +1,8 @@
 import { ArrowLeft, ExternalLink, Loader2, X } from "lucide-react";
-import type { AccessGateMode, GateContentProps } from "@/components/common/access-gate.types";
+import type {
+  AccessGateMode,
+  GateContentProps,
+} from "@/components/common/access-gate.types";
 import { m } from "@/paraglide/messages";
 import { gateErrorMessage } from "./gate-messages";
 
@@ -59,7 +62,7 @@ export function DefaultGateContent(props: GateContentProps) {
         <button
           type="button"
           onClick={onClose}
-          disabled={isSubmitting}
+          disabled={isSubmitting || isSuccess}
           className="p-1 -mr-1 -mt-1 text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
           aria-label={m.common_close()}
         >
@@ -100,7 +103,6 @@ export function DefaultGateContent(props: GateContentProps) {
                 onChange={(event) => setPassword(event.target.value)}
                 placeholder={m.access_gate_input_placeholder()}
                 autoComplete="off"
-                autoFocus
                 disabled={isSubmitting || isSuccess}
                 className="w-full bg-transparent border-0 border-b border-border/40 text-foreground font-mono text-sm py-2 focus:border-foreground focus:outline-none transition-all placeholder:text-muted-foreground/30 rounded-none shadow-none disabled:opacity-50 disabled:cursor-not-allowed"
               />
@@ -112,7 +114,8 @@ export function DefaultGateContent(props: GateContentProps) {
                 className="text-[10px] font-mono uppercase tracking-widest text-destructive"
               >
                 {gateErrorMessage(error)}
-                {retryAfterSeconds > 0 && ` ${m.access_gate_retry_countdown({ seconds: String(retryAfterSeconds) })}`}
+                {retryAfterSeconds > 0 &&
+                  ` ${m.access_gate_retry_countdown({ seconds: String(retryAfterSeconds) })}`}
               </p>
             )}
 
@@ -145,7 +148,12 @@ export function DefaultGateContent(props: GateContentProps) {
 
               <button
                 type="submit"
-                disabled={isSubmitting || isSuccess || retryAfterSeconds > 0 || !password.trim()}
+                disabled={
+                  isSubmitting ||
+                  isSuccess ||
+                  retryAfterSeconds > 0 ||
+                  !password.trim()
+                }
                 className="text-[10px] font-mono font-bold uppercase tracking-widest text-foreground hover:opacity-70 transition-opacity disabled:opacity-30 disabled:cursor-not-allowed inline-flex items-center gap-2"
               >
                 {isSubmitting && <Loader2 size={12} className="animate-spin" />}

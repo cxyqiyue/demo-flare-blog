@@ -4,7 +4,7 @@ import {
   ChevronRight,
 } from "lucide-react";
 import type React from "react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { isFlare, isFuwari } from "@/lib/theme-mode";
 import { m } from "@/paraglide/messages";
 import { getLocale } from "@/paraglide/runtime";
@@ -15,6 +15,24 @@ interface DatePickerProps {
   className?: string;
 }
 
+/** A date input is a local calendar day, never a UTC timestamp. */
+function parseCalendarDate(value: string): Date {
+  const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (parts) {
+    const [, year, month, day] = parts.map(Number);
+    const date = new Date(0);
+    date.setFullYear(year, month - 1, day);
+    date.setHours(12, 0, 0, 0);
+    if (
+      date.getFullYear() === year &&
+      date.getMonth() === month - 1 &&
+      date.getDate() === day
+    )
+      return date;
+  }
+  return new Date();
+}
+
 const DatePicker: React.FC<DatePickerProps> = ({
   value,
   onChange,
@@ -22,123 +40,94 @@ const DatePicker: React.FC<DatePickerProps> = ({
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const calendarId = useId();
+  const [viewDate, setViewDate] = useState(() => parseCalendarDate(value));
+  const localeTag = getLocale() === "zh" ? "zh-CN" : "en-US";
+  const monthLabel = viewDate.toLocaleString(localeTag, {
+    month: "long",
+    year: "numeric",
+  });
+  const daysOfWeek = Array.from({ length: 7 }, (_, index) => {
+    const date = new Date(2024, 0, 7 + index, 12);
+    return {
+      key: index,
+      short: new Intl.DateTimeFormat(localeTag, { weekday: "narrow" }).format(
+        date,
+      ),
+      full: new Intl.DateTimeFormat(localeTag, { weekday: "long" }).format(
+        date,
+      ),
+    };
+  });
 
-  // Parse initial value or default to today
-  const initialDate = value ? new Date(value) : new Date();
-  const [viewDate, setViewDate] = useState(initialDate);
-  const locale = getLocale();
-  const localeTag = locale === "zh" ? "zh-CN" : "en-US";
-
-  const daysOfWeek = Array.from({ length: 7 }, (_, index) =>
-    new Intl.DateTimeFormat(localeTag, { weekday: "narrow" }).format(
-      new Date(Date.UTC(2024, 0, 7 + index)),
-    ),
-  );
+  useEffect(() => {
+    setViewDate(parseCalendarDate(value));
+  }, [value]);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       if (
         containerRef.current &&
         !containerRef.current.contains(event.target as Node)
-      ) {
+      )
         setIsOpen(false);
-      }
     };
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  const getDaysInMonth = (date: Date) => {
-    const year = date.getFullYear();
-    const month = date.getMonth();
-    return new Date(year, month + 1, 0).getDate();
-  };
-
-  const getFirstDayOfMonth = (date: Date) => {
-    const year = date.getFullYear();
-    const month = date.getMonth();
-    return new Date(year, month, 1).getDay();
-  };
-
   const changeMonth = (offset: number) => {
-    const newDate = new Date(
-      viewDate.getFullYear(),
-      viewDate.getMonth() + offset,
-      1,
+    setViewDate(
+      new Date(viewDate.getFullYear(), viewDate.getMonth() + offset, 1, 12),
     );
-    setViewDate(newDate);
   };
-
   const handleDayClick = (day: number) => {
-    const year = viewDate.getFullYear();
-    const month = (viewDate.getMonth() + 1).toString().padStart(2, "0");
-    const dayStr = day.toString().padStart(2, "0");
-    const dateString = `${year}-${month}-${dayStr}`;
-
-    onChange(dateString);
+    const year = String(viewDate.getFullYear()).padStart(4, "0");
+    const month = String(viewDate.getMonth() + 1).padStart(2, "0");
+    onChange(`${year}-${month}-${String(day).padStart(2, "0")}`);
     setIsOpen(false);
+    triggerRef.current?.focus();
   };
-
-  const isSelected = (day: number) => {
-    if (!value) return false;
-    const currentYear = viewDate.getFullYear();
-    const currentMonth = viewDate.getMonth();
-    const [vYear, vMonth, vDay] = value.split("-").map(Number);
-    return vYear === currentYear && vMonth - 1 === currentMonth && vDay === day;
-  };
-
-  const isToday = (day: number) => {
-    const today = new Date();
-    return (
-      today.getDate() === day &&
-      today.getMonth() === viewDate.getMonth() &&
-      today.getFullYear() === viewDate.getFullYear()
-    );
-  };
-
   const renderCalendar = () => {
-    const daysInMonth = getDaysInMonth(viewDate);
-    const firstDay = getFirstDayOfMonth(viewDate);
+    const year = viewDate.getFullYear();
+    const month = viewDate.getMonth();
+    const firstDay = new Date(year, month, 1, 12).getDay();
+    const daysInMonth = new Date(year, month + 1, 0, 12).getDate();
+    const today = new Date();
     const slots = [];
-
-    for (let i = 0; i < firstDay; i++) {
-      slots.push(<div key={`empty-${i}`} className="w-8 h-8"></div>);
-    }
-
-    for (let i = 1; i <= daysInMonth; i++) {
-      const selected = isSelected(i);
-      const today = isToday(i);
-
+    for (let i = 0; i < firstDay; i++)
+      slots.push(<div key={`empty-${i}`} className="w-8 h-8" />);
+    for (let day = 1; day <= daysInMonth; day++) {
+      const selected =
+        value ===
+        `${String(year).padStart(4, "0")}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+      const isToday =
+        today.getDate() === day &&
+        today.getMonth() === month &&
+        today.getFullYear() === year;
       slots.push(
         <button
-          key={i}
-          onClick={() => handleDayClick(i)}
-          className={`
-            w-8 h-8 text-xs font-medium flex items-center justify-center transition-all rounded-full relative
-            ${
-              selected
-                ? isFuwari
-                  ? "bg-(--fuwari-primary) text-white font-bold shadow-sm active:scale-90"
-                  : "bg-foreground text-background"
-                : isFuwari
-                  ? "fuwari-text-50 hover:bg-(--fuwari-btn-plain-bg-hover) hover:fuwari-text-90"
-                  : "text-muted-foreground hover:text-foreground hover:bg-accent/50"
-            }
-            ${today && !selected ? "font-bold fuwari-text-90" : ""}
-          `}
+          key={day}
+          type="button"
+          aria-label={new Date(year, month, day, 12).toLocaleDateString(
+            localeTag,
+            { dateStyle: "long" },
+          )}
+          aria-pressed={selected}
+          aria-current={isToday ? "date" : undefined}
+          onClick={() => handleDayClick(day)}
+          className={`w-8 h-8 text-xs font-medium flex items-center justify-center transition-all rounded-full relative ${selected ? (isFuwari ? "bg-(--fuwari-primary) text-white font-bold shadow-sm active:scale-90" : "bg-foreground text-background") : isFuwari ? "fuwari-text-50 hover:bg-(--fuwari-btn-plain-bg-hover) hover:fuwari-text-90" : "text-muted-foreground hover:text-foreground hover:bg-accent/50"} ${isToday && !selected ? "font-bold fuwari-text-90" : ""}`}
         >
-          {i}
-          {today && !selected && (
+          {day}
+          {isToday && !selected && (
             <div
-              className={`absolute bottom-1 left-1/2 -translate-x-1/2 w-1 h-px ${
-                isFuwari ? "bg-(--fuwari-primary)" : "bg-foreground"
-              }`}
-            ></div>
+              className={`absolute bottom-1 left-1/2 -translate-x-1/2 w-1 h-px ${isFuwari ? "bg-(--fuwari-primary)" : "bg-foreground"}`}
+            />
           )}
         </button>,
       );
     }
-
     return slots;
   };
 
@@ -154,44 +143,49 @@ const DatePicker: React.FC<DatePickerProps> = ({
     );
 
   return (
-    <div className={`relative ${className}`} ref={containerRef}>
-      <div
-        onClick={() => setIsOpen(!isOpen)}
-        className={`
-            relative w-full text-sm font-light pl-9 pr-4 py-3 cursor-pointer select-none transition-all
-            ${
-              isFuwari
-                ? "rounded-xl border border-(--fuwari-input-border) bg-(--fuwari-input-bg) fuwari-text-75 focus-within:border-(--fuwari-primary)/50"
-                : "bg-transparent border-b border-border/40"
-            }
-            ${isOpen ? "border-(--fuwari-primary)" : "hover:border-(--fuwari-primary)/50"}
-        `}
+    <div
+      className={`relative ${className}`}
+      ref={containerRef}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && isOpen) {
+          event.preventDefault();
+          setIsOpen(false);
+          triggerRef.current?.focus();
+        }
+      }}
+    >
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-label={m.common_select_date()}
+        aria-expanded={isOpen}
+        aria-controls={isOpen ? calendarId : undefined}
+        onClick={() => {
+          if (!isOpen) setViewDate(parseCalendarDate(value));
+          setIsOpen(!isOpen);
+        }}
+        className={`relative w-full text-left text-sm font-light pl-9 pr-4 py-3 cursor-pointer select-none transition-all ${isFuwari ? "rounded-xl border border-(--fuwari-input-border) bg-(--fuwari-input-bg) fuwari-text-75 focus-within:border-(--fuwari-primary)/50" : "bg-transparent border-b border-border/40"} ${isOpen ? "border-(--fuwari-primary)" : "hover:border-(--fuwari-primary)/50"}`}
       >
         <CalendarIcon
-          className={`absolute left-3 top-1/2 -translate-y-1/2 transition-colors w-4 h-4 ${
-            isFuwari
-              ? "fuwari-text-30"
-              : isOpen
-                ? "text-foreground"
-                : "text-muted-foreground/50"
-          }`}
+          className={`absolute left-3 top-1/2 -translate-y-1/2 transition-colors w-4 h-4 ${isFuwari ? "fuwari-text-30" : isOpen ? "text-foreground" : "text-muted-foreground/50"}`}
           size={14}
           strokeWidth={1.5}
         />
         <span className={value ? "opacity-100" : "opacity-40"}>
           {value || m.common_select_date()}
         </span>
-      </div>
-
+      </button>
       {isOpen && (
         <div
+          id={calendarId}
+          role="group"
+          aria-label={monthLabel}
           className={
             isFuwari
               ? "fuwari-card-base absolute top-full left-0 z-50 mt-2 p-4 w-70 shadow-lg animate-in fade-in zoom-in-95 duration-200"
               : "absolute top-full left-0 z-50 mt-2 bg-popover border border-border/30 p-4 w-70 animate-in fade-in duration-200"
           }
         >
-          {/* Header */}
           <div className="flex items-center justify-between mb-4">
             <h4
               className={
@@ -200,52 +194,42 @@ const DatePicker: React.FC<DatePickerProps> = ({
                   : "text-sm font-serif font-medium text-foreground"
               }
             >
-              {viewDate.toLocaleString(localeTag, {
-                month: "long",
-                year: "numeric",
-              })}
+              {monthLabel}
             </h4>
             <div className="flex items-center gap-1">
               <button
+                type="button"
+                aria-label={m.pagination_prev()}
                 onClick={() => changeMonth(-1)}
-                className={`transition-colors p-1 rounded-lg active:scale-90 ${
-                  isFuwari
-                    ? "fuwari-text-50 hover:text-(--fuwari-primary) hover:bg-(--fuwari-btn-regular-bg)"
-                    : "text-muted-foreground/50 hover:text-foreground"
-                }`}
+                className={`transition-colors p-1 rounded-lg active:scale-90 ${isFuwari ? "fuwari-text-50 hover:text-(--fuwari-primary) hover:bg-(--fuwari-btn-regular-bg)" : "text-muted-foreground/50 hover:text-foreground"}`}
               >
                 <ChevronLeft size={14} strokeWidth={1.5} />
               </button>
               <button
+                type="button"
+                aria-label={m.pagination_next()}
                 onClick={() => changeMonth(1)}
-                className={`transition-colors p-1 rounded-lg active:scale-90 ${
-                  isFuwari
-                    ? "fuwari-text-50 hover:text-(--fuwari-primary) hover:bg-(--fuwari-btn-regular-bg)"
-                    : "text-muted-foreground/50 hover:text-foreground"
-                }`}
+                className={`transition-colors p-1 rounded-lg active:scale-90 ${isFuwari ? "fuwari-text-50 hover:text-(--fuwari-primary) hover:bg-(--fuwari-btn-regular-bg)" : "text-muted-foreground/50 hover:text-foreground"}`}
               >
                 <ChevronRight size={14} strokeWidth={1.5} />
               </button>
             </div>
           </div>
-
-          {/* Grid Header (Days) */}
           <div className="grid grid-cols-7 gap-0.5 mb-1">
-            {daysOfWeek.map((d) => (
-              <div
-                key={d}
+            {daysOfWeek.map((day) => (
+              <abbr
+                key={day.key}
+                title={day.full}
                 className={
                   isFuwari
-                    ? "w-8 text-center text-xs fuwari-text-30"
-                    : "w-8 text-center text-[9px] font-mono text-muted-foreground/40 uppercase"
+                    ? "w-8 text-center text-xs fuwari-text-30 no-underline"
+                    : "w-8 text-center text-[9px] font-mono text-muted-foreground/40 uppercase no-underline"
                 }
               >
-                {d}
-              </div>
+                {day.short}
+              </abbr>
             ))}
           </div>
-
-          {/* Grid Body */}
           <div className="grid grid-cols-7 gap-0.5">{renderCalendar()}</div>
         </div>
       )}

@@ -1,3 +1,4 @@
+import * as ConfigRepo from "@/features/config/data/config.data";
 import * as ConfigService from "@/features/config/service/config.service";
 import { createEmailMessageFromNotification } from "@/features/email/service/email-message.mapper";
 import type { NotificationEvent } from "@/features/notification/notification.schema";
@@ -6,7 +7,10 @@ import {
   notificationEventSchema,
   USER_NOTIFICATION_EVENTS,
 } from "@/features/notification/notification.schema";
-import { canDeliverPublicReplyNotification } from "@/features/notification/service/reply-notification-access";
+import {
+  canDeliverComment,
+  captureCommentDeliveryAccess,
+} from "@/features/notification/service/content-delivery-access";
 import type { NotificationWebhookEventType } from "@/features/webhook/webhook.schema";
 import { isNotificationWebhookEventType } from "@/features/webhook/webhook.schema";
 import { serverEnv } from "@/lib/env/server.env";
@@ -44,6 +48,23 @@ async function enqueueEmailNotification(
   context: DbContext,
   event: NotificationEvent,
 ) {
+  if ("postTitle" in event.data) {
+    const reply =
+      "replyNotificationAccess" in event.data
+        ? event.data.replyNotificationAccess
+        : undefined;
+    if (
+      !(await canDeliverComment(context, event.data.commentDeliveryAccess, {
+        publicOnly: false,
+        recipientEmail: event.data.to,
+        recipientUserId:
+          reply && "recipientUserId" in reply
+            ? reply.recipientUserId
+            : undefined,
+      }))
+    )
+      return;
+  }
   const emailMessage = createEmailMessageFromNotification(
     event,
     serverEnv(context.env).LOCALE,
@@ -84,8 +105,18 @@ export async function publishNotificationEvent(
   context: DbContext & { executionCtx: ExecutionContext },
   event: NotificationEvent,
 ) {
-  const parsed = notificationEventSchema.parse(event);
-  const config = await ConfigService.getSystemConfig(context);
+  let parsed = notificationEventSchema.parse(event);
+  if ("postTitle" in parsed.data) {
+    const access = await captureCommentDeliveryAccess(context, parsed);
+    if (!access) return;
+    parsed = notificationEventSchema.parse({
+      ...parsed,
+      data: { ...parsed.data, commentDeliveryAccess: access },
+    });
+  }
+  const config = ConfigService.resolveSystemConfig(
+    await ConfigRepo.getSystemConfig(context.db),
+  );
   const adminEmailEnabled =
     config?.notification?.admin?.channels?.email ?? true;
   const adminWebhookEnabled =
@@ -117,11 +148,10 @@ export async function publishNotificationEvent(
     }
 
     const replyWebhookAllowed =
-      parsed.type !== "comment.reply_to_admin_published" ||
-      (await canDeliverPublicReplyNotification(
-        context,
-        parsed.data.replyNotificationAccess,
-      ));
+      !("postTitle" in parsed.data) ||
+      (await canDeliverComment(context, parsed.data.commentDeliveryAccess, {
+        publicOnly: true,
+      }));
     const deliverWebhook = adminWebhookEnabled && replyWebhookAllowed;
     if (deliverWebhook && isNotificationWebhookEventType(parsed)) {
       deliveries.push(enqueueWebhookNotification(context, parsed, config));

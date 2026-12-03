@@ -43,9 +43,6 @@ const FOLD_THRESHOLD = 400;
 
 export const CodeBlock = memo(
   ({ code, language, highlightedHtml }: CodeBlockProps) => {
-    const fallback = `<pre class="shiki font-mono text-sm leading-relaxed whitespace-pre text-(--fuwari-btn-content) bg-transparent! p-0 m-0 border-0"><code>${code}</code></pre>`;
-    const html = highlightedHtml || fallback;
-
     const [copied, setCopied] = useState(false);
     const [isCollapsed, setIsCollapsed] = useState(true);
     const [needsFolding, setNeedsFolding] = useState(false);
@@ -61,7 +58,7 @@ export const CodeBlock = memo(
           setContentHeight(scrollHeight);
         }
       }
-    }, [html]);
+    }, [highlightedHtml, code]);
 
     // Helper to get display label (following expressive-code language badge logic)
     const normalizedLanguage = language?.toLowerCase();
@@ -130,10 +127,18 @@ export const CodeBlock = memo(
               ref={contentRef}
               className="text-sm font-mono leading-relaxed transition-opacity duration-300"
             >
-              <div
-                className="[&>pre]:px-5 [&>pre]:py-4 [&>pre]:m-0 [&>pre]:min-w-full [&>pre]:w-fit [&_code]:block [&_code]:w-fit [&>pre]:rounded-xl [&>pre>code]:p-0"
-                dangerouslySetInnerHTML={{ __html: html }}
-              />
+              {highlightedHtml ? (
+                <div
+                  className="[&>pre]:px-5 [&>pre]:py-4 [&>pre]:m-0 [&>pre]:min-w-full [&>pre]:w-fit [&_code]:block [&_code]:w-fit [&>pre]:rounded-xl [&>pre>code]:p-0"
+                  dangerouslySetInnerHTML={{ __html: highlightedHtml }}
+                />
+              ) : (
+                <div className="[&>pre]:px-5 [&>pre]:py-4 [&>pre]:m-0 [&>pre]:min-w-full [&>pre]:w-fit [&_code]:block [&_code]:w-fit [&>pre]:rounded-xl [&>pre>code]:p-0">
+                  <pre className="shiki font-mono text-sm leading-relaxed whitespace-pre text-(--fuwari-btn-content) bg-transparent! p-0 m-0 border-0">
+                    <code>{code}</code>
+                  </pre>
+                </div>
+              )}
             </div>
 
             {needsFolding && (

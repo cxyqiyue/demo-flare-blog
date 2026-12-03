@@ -64,7 +64,7 @@ export async function getUserById(db: DB, userId: string) {
 
 export async function getAuthorAccountOptions(db: DB) {
   return db
-    .select({ id: user.id, name: user.name, email: user.email })
+    .select({ id: user.id, name: user.name, email: user.email, role: user.role })
     .from(user)
     .where(or(isNull(user.banned), eq(user.banned, false)))
     .orderBy(user.name);

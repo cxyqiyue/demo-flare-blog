@@ -459,7 +459,7 @@ function RouteComponent() {
         icon: KeyRound,
         title: m.settings_mcp_title(),
         desc: m.settings_mcp_desc(),
-        children: <OAuthClientsSection />,
+        children: <OAuthClientsSection canRename />,
       },
     ];
 
@@ -806,7 +806,7 @@ function RouteComponent() {
                   {m.settings_mcp_desc()}
                 </p>
               </div>
-              <OAuthClientsSection />
+              <OAuthClientsSection canRename />
             </TabsContent>
 
             <TabsContent value="email" className="mt-0 space-y-10">

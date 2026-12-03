@@ -18,6 +18,7 @@ import {
   TAGS_CACHE_KEYS,
   TagWithCountSchema,
 } from "@/features/tags/tags.schema";
+import { isSuperAdmin } from "@/lib/auth/access";
 import { err, ok } from "@/lib/errors";
 import { purgeCDNCache } from "@/lib/invalidate";
 
@@ -90,10 +91,26 @@ export async function getTagsWithCount(
  * Get tags for a specific post
  */
 export async function getTagsByPostId(
-  context: DbContext,
+  context: DbContext & { session: Session },
   data: GetTagsByPostIdInput,
 ) {
-  return await TagRepo.getTagsByPostId(context.db, data.postId);
+  const post = await context.db.query.PostsTable.findFirst({
+    where: (posts, { eq }) => eq(posts.id, data.postId),
+    columns: { authorId: true },
+  });
+  if (
+    !post ||
+    (!isSuperAdmin(context.session.user, context.env) &&
+      post.authorId !== context.session.user.id)
+  )
+    return [];
+  // Recheck ownership in the association query as well: a transfer between
+  // the authorization read and this statement must not reveal private tags.
+  return await TagRepo.getTagsByPostId(context.db, data.postId, {
+    authorId: isSuperAdmin(context.session.user, context.env)
+      ? undefined
+      : context.session.user.id,
+  });
 }
 
 // ============ Admin Service Methods ============

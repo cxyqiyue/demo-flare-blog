@@ -7,6 +7,7 @@ import {
   PlusCircle,
   XCircle,
 } from "lucide-react";
+import { useId } from "react";
 import type {
   MyFriendLink,
   SubmitFriendLinkPageProps,
@@ -44,6 +45,7 @@ export function SubmitFriendLinkPage({
   myLinks,
   form,
 }: SubmitFriendLinkPageProps) {
+  const formId = useId();
   return (
     <div className="flex flex-col gap-4 w-full">
       {/* Header */}
@@ -80,14 +82,14 @@ export function SubmitFriendLinkPage({
           <form onSubmit={form.handleSubmit} className="space-y-5">
             <div>
               <label
-                htmlFor="siteName"
+                htmlFor={`${formId}-siteName`}
                 className="block text-sm font-medium fuwari-text-75 mb-1.5 transition-colors"
               >
                 {m.friend_link_field_site_name()}{" "}
                 <span className="text-red-500">*</span>
               </label>
               <input
-                id="siteName"
+                id={`${formId}-siteName`}
                 {...form.register("siteName")}
                 className="w-full px-4 py-2.5 rounded-xl border border-(--fuwari-input-border) bg-(--fuwari-input-bg) focus:outline-none focus:ring-2 focus:ring-(--fuwari-primary)/50 focus:border-transparent transition-all"
                 placeholder={m.friend_link_placeholder_site_name_fuwari()}
@@ -100,11 +102,15 @@ export function SubmitFriendLinkPage({
             </div>
 
             <div>
-              <label className="block text-sm font-medium fuwari-text-75 mb-1.5 transition-colors">
+              <label
+                htmlFor={`${formId}-siteUrl`}
+                className="block text-sm font-medium fuwari-text-75 mb-1.5 transition-colors"
+              >
                 {m.friend_link_field_site_url_fuwari()}{" "}
                 <span className="text-red-500">*</span>
               </label>
               <input
+                id={`${formId}-siteUrl`}
                 {...form.register("siteUrl")}
                 type="url"
                 className="w-full px-4 py-2.5 rounded-xl border border-(--fuwari-input-border) bg-(--fuwari-input-bg) focus:outline-none focus:ring-2 focus:ring-(--fuwari-primary)/50 focus:border-transparent transition-all"
@@ -118,10 +124,14 @@ export function SubmitFriendLinkPage({
             </div>
 
             <div>
-              <label className="block text-sm font-medium fuwari-text-75 mb-1.5 transition-colors">
+              <label
+                htmlFor={`${formId}-description`}
+                className="block text-sm font-medium fuwari-text-75 mb-1.5 transition-colors"
+              >
                 {m.friend_link_field_description()}
               </label>
               <input
+                id={`${formId}-description`}
                 {...form.register("description")}
                 className="w-full px-4 py-2.5 rounded-xl border border-(--fuwari-input-border) bg-(--fuwari-input-bg) focus:outline-none focus:ring-2 focus:ring-(--fuwari-primary)/50 focus:border-transparent transition-all"
                 placeholder={m.friend_link_placeholder_description_fuwari()}
@@ -134,10 +144,14 @@ export function SubmitFriendLinkPage({
             </div>
 
             <div>
-              <label className="block text-sm font-medium fuwari-text-75 mb-1.5 transition-colors">
+              <label
+                htmlFor={`${formId}-logoUrl`}
+                className="block text-sm font-medium fuwari-text-75 mb-1.5 transition-colors"
+              >
                 {m.friend_link_field_logo_url()}
               </label>
               <input
+                id={`${formId}-logoUrl`}
                 {...form.register("logoUrl")}
                 type="url"
                 className="w-full px-4 py-2.5 rounded-xl border border-(--fuwari-input-border) bg-(--fuwari-input-bg) focus:outline-none focus:ring-2 focus:ring-(--fuwari-primary)/50 focus:border-transparent transition-all"
@@ -151,11 +165,15 @@ export function SubmitFriendLinkPage({
             </div>
 
             <div>
-              <label className="block text-sm font-medium fuwari-text-75 mb-1.5 transition-colors">
+              <label
+                htmlFor={`${formId}-contactEmail`}
+                className="block text-sm font-medium fuwari-text-75 mb-1.5 transition-colors"
+              >
                 {m.friend_link_field_contact_email()}{" "}
                 <span className="text-red-500">*</span>
               </label>
               <input
+                id={`${formId}-contactEmail`}
                 {...form.register("contactEmail")}
                 type="email"
                 className="w-full px-4 py-2.5 rounded-xl border border-(--fuwari-input-border) bg-(--fuwari-input-bg) focus:outline-none focus:ring-2 focus:ring-(--fuwari-primary)/50 focus:border-transparent transition-all"

@@ -15,6 +15,7 @@ export const CF_SERVICES = [
 ] as const;
 
 export type CfService = (typeof CF_SERVICES)[number];
+export type CfMeasurementPeriod = "day" | "month" | "current-stock";
 
 // ── 单个服务用量数据 ─────────────────────────────────────────
 export const CfServiceUsageSchema = z.object({
@@ -25,6 +26,9 @@ export const CfServiceUsageSchema = z.object({
   unit: z.string(),
   percentage: z.number().min(0).max(100),
   billingMetric: z.string().optional(),
+  measurementPeriod: z.enum(["day", "month", "current-stock"]).optional(),
+  measuredFrom: z.string().optional(),
+  measuredThrough: z.string().optional(),
   /** 该服务查询失败的原因；存在时 used=0 不可信，UI 应显示不可用 */
   error: z.string().optional(),
 });
@@ -77,7 +81,7 @@ export const TestCloudflareConnectionInputSchema = z.object({
 
 // ── 缓存 Key ────────────────────────────────────────────────
 export const CF_USAGE_CACHE_KEYS = {
-  usage: ["cloudflare-usage", "data"] as const,
+  usage: ["cloudflare-usage", "quota-v2"] as const,
   alert: ["cloudflare-usage", "alert"] as const,
   /** 定时告警去重状态（每服务当日已发送的最高档位） */
   alertState: ["cloudflare-usage", "alert-state"] as const,
@@ -152,66 +156,75 @@ export const CF_SERVICE_DESCRIPTIONS: Record<CfService, string> = {
   r2: "R2 对象存储占用：R2 原生图床存储的图片容量",
   kv: "KV 读取次数：缓存命中、会话等键值读取",
   kvWrites: "KV 写入次数：缓存写入、状态更新等键值写入",
-  kvStorage: "KV 存储容量：键值数据总量（按日峰值计）",
-  queues: "Queues 队列消息数：邮件发送、Webhook 推送等异步任务",
-  workflows: "Workflows 调用次数：导入导出、定时发布等工作流执行",
+  kvStorage: "KV 存储容量：键值数据总量（显示最新测量值）",
+  queues: "Queues 计费操作数：异步任务的写入、读取和删除分别计费",
+  workflows:
+    "Workflows 启动次数：与 Workers 请求共享每日额度，并非独立月度额度",
   workersAi: "Workers AI 推理量（Neurons）：图片审查等 AI 功能消耗",
   durableObjects: "Durable Objects 请求：限流器、密码哈希等 DO 调用",
 };
 
 // ── 服务默认限制 (Free Tier) ─────────────────────────────────
+// Official free-plan pricing checked 2026-12-03. Storage is a current gauge,
+// not accumulated byte-days. Workflows starts share the Workers request budget.
+// Sources: developers.cloudflare.com/{queues,workflows,durable-objects}/platform/pricing/
 export const CF_FREE_TIER_LIMITS: Record<
   CfService,
-  { limit: number; unit: string; metric: string }
+  { limit: number; unit: string; metric: string; period: CfMeasurementPeriod }
 > = {
   workers: {
     limit: 100_000,
     unit: "requests/day",
     metric: "Requests",
+    period: "day",
   },
   d1: {
     limit: 5_000_000,
     unit: "rows read/day",
     metric: "Rows Read",
+    period: "day",
   },
   r2: {
-    limit: 10 * 1024 * 1024 * 1024,
+    limit: 10 * 1024 ** 3,
     unit: "bytes",
     metric: "Storage",
+    period: "current-stock",
   },
-  kv: {
-    limit: 100_000,
-    unit: "reads/day",
-    metric: "Reads",
-  },
+  kv: { limit: 100_000, unit: "reads/day", metric: "Reads", period: "day" },
   kvWrites: {
     limit: 1_000,
     unit: "writes/day",
     metric: "Writes",
+    period: "day",
   },
   kvStorage: {
     limit: 1024 ** 3,
     unit: "bytes",
     metric: "Storage",
+    period: "current-stock",
   },
   queues: {
-    limit: 1_000_000,
-    unit: "messages/month",
-    metric: "Messages",
+    limit: 10_000,
+    unit: "operations/day",
+    metric: "Billable Operations",
+    period: "day",
   },
   workflows: {
-    limit: 1_000,
-    unit: "invocations/month",
-    metric: "Invocations",
+    limit: 100_000,
+    unit: "starts/day (shared Workers quota)",
+    metric: "Workflow Starts",
+    period: "day",
   },
   workersAi: {
     limit: 10_000,
     unit: "neurons/day",
     metric: "Neurons",
+    period: "day",
   },
   durableObjects: {
-    limit: 1_000_000,
+    limit: 100_000,
     unit: "requests/day",
     metric: "Requests",
+    period: "day",
   },
 };

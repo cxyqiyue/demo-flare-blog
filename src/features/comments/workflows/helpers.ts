@@ -83,7 +83,7 @@ export async function sendReplyNotification(
           postId: target.postId,
           recipientUserId: replyToAuthor.id,
         }
-      : { kind: "non_post" };
+      : { kind: "non_post", recipientUserId: replyToAuthor.id };
   try {
     if (
       !(await canDeliverReplyNotification(
@@ -146,6 +146,7 @@ export async function sendReplyNotification(
             : "comment.reply_to_user_published",
         data: {
           to: replyToAuthor.email,
+          commentId: comment.id,
           postTitle: target.title,
           replierName,
           replyPreview: `${replyPreview}${replyPreview.length >= 100 ? "..." : ""}`,

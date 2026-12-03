@@ -255,7 +255,12 @@ export async function restorePostRevision(
     hashSnapshot(targetSnapshot),
   ]);
 
-  if (currentHash === targetHash) {
+  // Status is editorial state, intentionally absent from the publication hash.
+  // A restore must nevertheless apply a status-only historical difference.
+  if (
+    currentHash === targetHash &&
+    currentSnapshot.status === targetSnapshot.status
+  ) {
     return ok({
       post: stripStoredSecrets(post),
       restored: false,
@@ -279,6 +284,10 @@ export async function restorePostRevision(
   const restoredPost = await PostRevisionRepo.restorePostSnapshot(context.db, {
     postId: data.postId,
     snapshot: targetSnapshot,
+    expected: {
+      authorId: post.authorId,
+      generation: post.publicationGeneration,
+    },
     backupRevision: {
       reason: "restore_backup",
       snapshotJson: currentSnapshot,
@@ -288,7 +297,7 @@ export async function restorePostRevision(
   });
 
   if (!restoredPost) {
-    return err({ reason: "POST_NOT_FOUND" });
+    return err({ reason: "POST_STATE_CHANGED" });
   }
 
   if (targetSnapshot.contentJson !== undefined) {

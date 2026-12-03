@@ -2,7 +2,6 @@ import { env } from "cloudflare:workers";
 import type { JSONContent } from "@tiptap/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { PostFrontmatter } from "@/features/import-export/import-export.schema";
-import { EXPORT_MANIFEST_VERSION } from "@/features/import-export/import-export.schema";
 import { stringifyFrontmatter } from "@/features/import-export/utils/frontmatter";
 import {
   jsonContentToMarkdown,
@@ -28,7 +27,7 @@ function toBytes(text: string): Uint8Array {
 
 function buildManifest(postCount: number): string {
   return JSON.stringify({
-    version: EXPORT_MANIFEST_VERSION,
+    version: "1.0",
     exportedAt: new Date().toISOString(),
     postCount,
     generator: "blog-cms",
@@ -156,7 +155,9 @@ describe("Import/Export Integration", () => {
       expect(post).not.toBeNull();
       expect(post!.title).toBe("测试文章");
       expect(post!.summary).toBe("这是摘要");
-      expect(post!.status).toBe("published");
+      expect(post!.status).toBe("draft");
+      expect(post!.publicContentJson).toBeNull();
+      expect(post!.visibility).toBe("private");
       expect(post!.readTimeInMinutes).toBe(3);
       expect(post!.contentJson).toEqual(SAMPLE_CONTENT);
 
@@ -197,7 +198,9 @@ describe("Import/Export Integration", () => {
 
       const post = await PostRepo.findPostBySlug(db, "password-roundtrip");
       expect(post).not.toBeNull();
-      expect(post!.visibility).toBe("password");
+      expect(post!.visibility).toBe("private");
+      expect(post!.status).toBe("draft");
+      expect(post!.publicContentJson).toBeNull();
       expect(post!.passwordChannel).toBe("post");
     });
 
@@ -514,7 +517,8 @@ describe("Import/Export Integration", () => {
       expect(reimported).not.toBeNull();
       expect(reimported!.title).toBe(fullPost.title);
       expect(reimported!.summary).toBe(fullPost.summary);
-      expect(reimported!.status).toBe(fullPost.status);
+      expect(reimported!.status).toBe("draft");
+      expect(reimported!.publicContentJson).toBeNull();
       expect(reimported!.readTimeInMinutes).toBe(fullPost.readTimeInMinutes);
       expect(reimported!.contentJson).toEqual(fullPost.contentJson);
 

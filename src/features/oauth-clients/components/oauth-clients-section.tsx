@@ -158,7 +158,7 @@ function OAuthConnectionCard({
 }: {
   connection: OAuthConnectionRecord;
   onDelete: (consentId: string) => void;
-  onRename: (input: RenameOAuthClientInput) => void;
+  onRename?: (input: RenameOAuthClientInput) => void;
 }) {
   const [isEditing, setIsEditing] = useState(false);
   const [clientName, setClientName] = useState(connection.clientName ?? "");
@@ -170,7 +170,7 @@ function OAuthConnectionCard({
       setIsEditing(false);
       return;
     }
-    onRename({
+    onRename?.({
       clientId: connection.clientId,
       clientName: clientName.trim(),
     });
@@ -194,7 +194,7 @@ function OAuthConnectionCard({
                   <ShieldCheck className="h-4 w-4 fuwari-text-30" />
                 )}
               </div>
-              {isEditing ? (
+              {isEditing && onRename ? (
                 <div className="flex items-center gap-2 w-full max-w-sm">
                   <Input
                     autoFocus
@@ -236,15 +236,17 @@ function OAuthConnectionCard({
                     {connection.clientName ||
                       m.settings_mcp_connection_unnamed()}
                   </CardTitle>
-                  <Button
-                    type="button"
-                    size="icon"
-                    variant="ghost"
-                    className="h-6 w-6 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity"
-                    onClick={() => setIsEditing(true)}
-                  >
-                    <Edit2 className="h-3 w-3" />
-                  </Button>
+                  {onRename && (
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="h-6 w-6 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity"
+                      onClick={() => setIsEditing(true)}
+                    >
+                      <Edit2 className="h-3 w-3" />
+                    </Button>
+                  )}
                 </>
               )}
             </div>
@@ -362,7 +364,7 @@ function OAuthConnectionCard({
                 <ShieldCheck className="h-4 w-4 text-muted-foreground/30" />
               )}
             </div>
-            {isEditing ? (
+            {isEditing && onRename ? (
               <div className="flex items-center gap-2 w-full max-w-sm">
                 <Input
                   autoFocus
@@ -403,15 +405,17 @@ function OAuthConnectionCard({
                 <CardTitle className="truncate">
                   {connection.clientName || m.settings_mcp_connection_unnamed()}
                 </CardTitle>
-                <Button
-                  type="button"
-                  size="icon"
-                  variant="ghost"
-                  className="h-6 w-6 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity"
-                  onClick={() => setIsEditing(true)}
-                >
-                  <Edit2 className="h-3 w-3" />
-                </Button>
+                {onRename && (
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    className="h-6 w-6 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity"
+                    onClick={() => setIsEditing(true)}
+                  >
+                    <Edit2 className="h-3 w-3" />
+                  </Button>
+                )}
               </>
             )}
           </div>
@@ -516,7 +520,13 @@ function OAuthConnectionCard({
   );
 }
 
-export function OAuthClientsSection() {
+export function OAuthClientsSection({
+  canRename = false,
+  showEndpoint = true,
+}: {
+  canRename?: boolean;
+  showEndpoint?: boolean;
+}) {
   const { connections, deleteConnection, isLoading, renameClient } =
     useOAuthClients();
   const [baseUrl] = useState(() =>
@@ -554,7 +564,7 @@ export function OAuthClientsSection() {
   if (isFuwari) {
     return (
       <div className="flex flex-col gap-4">
-        <MCPEndpointCard endpoint={mcpEndpoint} />
+        {showEndpoint && <MCPEndpointCard endpoint={mcpEndpoint} />}
 
         <div className="fuwari-card-base p-4 sm:p-5 md:p-6 fuwari-onload-animation">
           <div className="space-y-1.5">
@@ -588,7 +598,7 @@ export function OAuthClientsSection() {
                 key={connection.consentId}
                 connection={connection}
                 onDelete={handleDelete}
-                onRename={handleRename}
+                onRename={canRename ? handleRename : undefined}
               />
             ))
           ) : (
@@ -610,7 +620,7 @@ export function OAuthClientsSection() {
     <div className="space-y-10 animate-in fade-in slide-in-from-bottom-2 duration-700">
       <div className="space-y-8">
         {/* Configuration Card */}
-        <MCPEndpointCard endpoint={mcpEndpoint} />
+        {showEndpoint && <MCPEndpointCard endpoint={mcpEndpoint} />}
 
         {/* Header Section */}
         <section className="space-y-2">
@@ -644,7 +654,7 @@ export function OAuthClientsSection() {
                 key={connection.consentId}
                 connection={connection}
                 onDelete={handleDelete}
-                onRename={handleRename}
+                onRename={canRename ? handleRename : undefined}
               />
             ))
           ) : (

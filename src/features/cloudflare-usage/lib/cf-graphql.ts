@@ -1,4 +1,8 @@
-import type { CfService } from "@/features/cloudflare-usage/cloudflare-usage.schema";
+import {
+  CF_FREE_TIER_LIMITS,
+  type CfMeasurementPeriod,
+  type CfService,
+} from "@/features/cloudflare-usage/cloudflare-usage.schema";
 import { isNotInProduction, serverEnv } from "@/lib/env/server.env";
 
 // ── Cloudflare GraphQL Analytics API Client ─────────────────
@@ -373,17 +377,21 @@ const SERVICE_QUERIES: Record<CfService, ServiceQueryConfig> = {
 };
 
 // ── 日期范围计算 ─────────────────────────────────────────────
-function getDateRange(period: "today" | "7d" | "30d") {
-  const now = new Date();
+export function getDateRange(
+  period: "today" | "7d" | "30d" | "day" | "month" | "current-stock",
+  now = new Date(),
+) {
   const end = now.toISOString().split("T")[0];
   let start: string;
 
-  if (period === "today") {
+  if (period === "today" || period === "day") {
     start = end;
+  } else if (period === "month") {
+    start = `${end.slice(0, 7)}-01`;
   } else {
-    const days = period === "7d" ? 7 : 30;
+    const days = period === "7d" || period === "current-stock" ? 7 : 30;
     const startDate = new Date(now);
-    startDate.setDate(startDate.getDate() - days);
+    startDate.setUTCDate(startDate.getUTCDate() - days + 1);
     start = startDate.toISOString().split("T")[0];
   }
 
@@ -392,7 +400,7 @@ function getDateRange(period: "today" | "7d" | "30d") {
     end,
     // 部分数据集只接受 datetime 过滤参数
     startDatetime: `${start}T00:00:00Z`,
-    endDatetime: `${end}T23:59:59Z`,
+    endDatetime: now.toISOString(),
   };
 }
 
@@ -437,6 +445,9 @@ async function executeQuery<T>(
 export interface CfUsageResult {
   service: CfService;
   used: number;
+  measurementPeriod?: CfMeasurementPeriod;
+  measuredFrom?: string;
+  measuredThrough?: string;
   /** 查询失败原因；存在时 used 无意义，UI 应显示不可用而非 0 */
   error?: string;
 }
@@ -445,7 +456,7 @@ export async function fetchAllUsage(
   env: Env,
   accountId: string,
   apiToken: string,
-  period: "today" | "7d" | "30d" = "30d",
+  period: "today" | "7d" | "30d" | "quota" = "quota",
 ): Promise<Array<CfUsageResult>> {
   if (isNotInProduction(env)) {
     console.log(
@@ -457,11 +468,21 @@ export async function fetchAllUsage(
     return [];
   }
 
-  const range = getDateRange(period);
+  const now = new Date();
 
   const results = await Promise.all(
     (Object.keys(SERVICE_QUERIES) as CfService[]).map(async (service) => {
       const config = SERVICE_QUERIES[service];
+      const measurementPeriod = CF_FREE_TIER_LIMITS[service].period;
+      const range = getDateRange(
+        period === "quota" ? measurementPeriod : period,
+        now,
+      );
+      const measurement = {
+        measurementPeriod,
+        measuredFrom: range.startDatetime,
+        measuredThrough: range.endDatetime,
+      };
       try {
         const data = await executeQuery<Record<string, unknown>>(
           config.query,
@@ -473,7 +494,7 @@ export async function fetchAllUsage(
           apiToken,
         );
         const used = config.extract(data);
-        return { service, used } satisfies CfUsageResult;
+        return { service, used, ...measurement } satisfies CfUsageResult;
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         console.error(
@@ -483,7 +504,12 @@ export async function fetchAllUsage(
             error: message,
           }),
         );
-        return { service, used: 0, error: message } satisfies CfUsageResult;
+        return {
+          service,
+          used: 0,
+          error: message,
+          ...measurement,
+        } satisfies CfUsageResult;
       }
     }),
   );

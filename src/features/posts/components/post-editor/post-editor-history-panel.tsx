@@ -211,18 +211,26 @@ function HistoryPanelInternal({
       if (result.error) {
         throw new Error(result.error.reason);
       }
+      return result.data;
     },
-    onSuccess: async () => {
-      if (!selectedRevision) return;
-
+    onSuccess: async (result) => {
       onRestoreApplied({
-        snapshot: selectedRevision.snapshotJson,
+        snapshot: {
+          title: result.post.title,
+          summary: result.post.summary,
+          slug: result.post.slug,
+          status: result.post.status,
+          publishedAt: result.post.publishedAt?.toISOString() ?? null,
+          readTimeInMinutes: result.post.readTimeInMinutes,
+          contentJson: result.post.contentJson,
+          tagIds: result.post.tags.map((tag) => tag.id),
+          categoryId: result.post.categoryId ?? null,
+        },
       });
 
       await invalidatePostEditorQueries(queryClient, postId);
 
-      const title =
-        selectedRevision.snapshotJson.title.trim() || m.common_untitled();
+      const title = result.post.title.trim() || m.common_untitled();
       toast.success(m.editor_history_toast_restore_success(), {
         description: m.editor_history_toast_restore_success_desc({
           title,

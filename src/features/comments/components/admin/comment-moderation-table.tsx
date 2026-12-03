@@ -492,6 +492,7 @@ export const CommentModerationTable = ({
                       to="/moments"
                       hash={`comment-${comment.id}`}
                       search={{
+                        momentId: comment.moment.id,
                         highlightCommentId: comment.id,
                         rootId: comment.rootId || undefined,
                       }}
@@ -616,6 +617,7 @@ export const CommentModerationTable = ({
                     to="/moments"
                     hash={`comment-${comment.id}`}
                     search={{
+                      momentId: comment.moment.id,
                       highlightCommentId: comment.id,
                       rootId: comment.rootId || undefined,
                     }}
@@ -1015,6 +1017,7 @@ function FuwariCommentModerationTable({
                         to="/moments"
                         hash={`comment-${comment.id}`}
                         search={{
+                          momentId: comment.moment.id,
                           highlightCommentId: comment.id,
                           rootId: comment.rootId || undefined,
                         }}
@@ -1139,6 +1142,7 @@ function FuwariCommentModerationTable({
                       to="/moments"
                       hash={`comment-${comment.id}`}
                       search={{
+                        momentId: comment.moment.id,
                         highlightCommentId: comment.id,
                         rootId: comment.rootId || undefined,
                       }}

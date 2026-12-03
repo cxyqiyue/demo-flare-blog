@@ -152,12 +152,10 @@ export function useCommentImageUploader() {
   };
 
   const openUpload = useCallback(async (): Promise<string[]> => {
-    // R2 原生 / S3 / api-key 中非 imgbb 的 → 使用文件选择器
-    if (
-      providerCategory === "r2-native" ||
-      providerCategory === "s3" ||
-      (providerCategory === "api-key" && providerType !== "imgbb")
-    ) {
+    if (!enabled || !providerCategory) return [];
+    // Only the ImgBB web uploader requires a popup. All other configured
+    // channels accept a file through the authenticated upload endpoint.
+    if (!(providerCategory === "api-key" && providerType === "imgbb")) {
       return await uploadViaFileInput(policy);
     }
 
@@ -224,7 +222,7 @@ export function useCommentImageUploader() {
 
       window.addEventListener("message", onMessage);
     });
-  }, [providerCategory, providerType, policy]);
+  }, [enabled, providerCategory, providerType, policy]);
 
   return { enabled, providerCategory, openUpload };
 }

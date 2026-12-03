@@ -94,5 +94,5 @@ export function renderSubscriptionEmail(input: RenderSubscriptionEmailInput): {
     body += buildMandatoryBlock(vars);
   }
 
-  return { subject, html: wrapHtmlDocument(body) };
+  return { subject: sanitizeSubject(subject), html: wrapHtmlDocument(body) };
 }

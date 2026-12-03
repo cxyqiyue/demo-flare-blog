@@ -13,6 +13,7 @@ import { toast } from "sonner";
 import { ZoomableContentImage } from "@/components/content/zoomable-content-image";
 import { Button } from "@/components/ui/button";
 import ConfirmationModal from "@/components/ui/confirmation-modal";
+import { buildMomentEditorContent } from "@/features/moments/utils/moment-images";
 import { collectImageUrls } from "@/features/moments/components/moment-editor-config";
 import { MomentVideo } from "@/features/moments/components/moment-video";
 import type { MomentWithStats } from "@/features/moments/moments.schema";
@@ -199,23 +200,10 @@ export function MomentCard({
               onSaved={() => setEditing(false)}
               draftKey={videoUrl}
               isSubmitting={isSubmitting}
-              initialContent={{
-                type: "doc",
-                content: [
-                  ...(moment.content?.content ?? []),
-                  ...moment.images
-                    .filter(
-                      (src) =>
-                        !collectImageUrls(
-                          moment.content ?? { type: "doc", content: [] },
-                        ).includes(src),
-                    )
-                    .map((src) => ({
-                      type: "image",
-                      attrs: { src },
-                    })),
-                ],
-              }}
+              initialContent={buildMomentEditorContent(
+                moment.content,
+                moment.images,
+              )}
               allowEmpty={Boolean(videoUrl.trim())}
               onCancel={() => setEditing(false)}
             />

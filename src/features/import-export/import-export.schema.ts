@@ -33,6 +33,16 @@ export const TaskProgressSchema = z.object({
   errors: z.array(z.object({ post: z.string(), reason: z.string() })),
   warnings: z.array(z.string()),
   downloadKey: z.string().optional(),
+  startup: z
+    .object({
+      workflowId: z.string(),
+      startedAt: z.number().int().nonnegative(),
+      phase: z.enum(["uploading", "dispatching"]),
+    })
+    .optional(),
+  cleanup: z
+    .object({ archiveKey: z.string(), state: z.enum(["pending", "completed"]) })
+    .optional(),
   report: z
     .object({
       succeeded: z.array(z.object({ title: z.string(), slug: z.string() })),
@@ -53,7 +63,7 @@ export type GetProgressInput = z.infer<typeof GetProgressInputSchema>;
 
 // --- Manifest ---
 
-export const EXPORT_MANIFEST_VERSION = "1.0";
+export const EXPORT_MANIFEST_VERSION = "2.0";
 
 export const ExportManifestSchema = z.object({
   version: z.string(),
@@ -103,5 +113,6 @@ export interface PostEntry {
   dir: string;
   title: string;
   prefix: string;
+  nativeId?: number;
   mdPath?: string;
 }

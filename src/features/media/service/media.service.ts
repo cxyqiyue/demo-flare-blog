@@ -8,6 +8,7 @@ import type {
   TelegramChannel,
   WebDAVChannel,
 } from "@/features/image-hosting/image-hosting.schema";
+import { uploadToConfiguredApiKeyProvider } from "@/features/image-hosting/image-hosting.service";
 import { enforceImageModeration } from "@/features/image-hosting/moderation/moderation.service";
 import {
   copyS3Object,
@@ -74,6 +75,10 @@ import {
 } from "./post-media-access.service";
 
 const DEFAULT_DIRECTORY_LIMIT = 50;
+
+function normalizeNativeProvider(provider: string): string {
+  return provider === "r2-native" ? "r2" : provider;
+}
 
 /**
  * 将 Hono 上下文适配为服务层依赖（db + env + executionCtx），
@@ -290,7 +295,15 @@ export async function uploadToProvider(
     if (result.error) return err({ reason: "WEBDAV_UPLOAD_FAILED" });
     uploadResult = ok(result.data);
   } else {
-    return err({ reason: "UNSUPPORTED_PROVIDER" });
+    const config = await ConfigService.getSystemConfig(context);
+    const configured = config?.imageHosting?.apiProviders?.find(
+      (item) => item.id === provider,
+    );
+    if (!configured?.apiKey?.trim())
+      return err({ reason: "PROVIDER_NOT_CONFIGURED" });
+    // The requested instance owns the transport credentials and the resulting row.
+    // Never fall through to another configured instance when this one fails.
+    uploadResult = await uploadToConfiguredApiKeyProvider(configured, file);
   }
 
   if (uploadResult.error) return err({ reason: uploadResult.error.reason });
@@ -447,7 +460,7 @@ export async function deleteImage(
   if (linkedCurrent.length > 0) return err({ reason: "MEDIA_IN_USE" });
 
   const record = await MediaRepo.getMediaByKey(context.db, key);
-  if (record && record.provider !== "r2")
+  if (record && normalizeNativeProvider(record.provider) !== "r2")
     return err({ reason: "UNSUPPORTED_PROVIDER" });
   try {
     await Storage.deleteFromR2(context.env, key);
@@ -653,7 +666,12 @@ async function changeMediaPath(
 ): Promise<MediaPathChangeResult> {
   try {
     const media = await MediaRepo.getMediaByKey(context.db, sourceKey);
-    if ((!media && !allowUntracked) || (media && media.provider !== provider))
+    if (
+      (!media && !allowUntracked) ||
+      (media &&
+        normalizeNativeProvider(media.provider) !==
+          normalizeNativeProvider(provider))
+    )
       return err({ reason: "MEDIA_NOT_FOUND" });
     if (sourceKey === targetKey) return ok({ success: true });
     if ((await getCurrentPostMediaKeys(context, [sourceKey], provider)).length)
@@ -726,14 +744,22 @@ export async function updateMediaName(
   context: DbContext & { executionCtx: ExecutionContext },
   data: UpdateMediaNameInput,
 ): Promise<MediaPathChangeResult> {
-  const provider = data.providerId ?? "r2";
+  const provider = normalizeNativeProvider(data.providerId ?? "r2");
   if (provider === "r2") {
     // R2 only changes the display label; linked image URLs remain unchanged.
     const media = await MediaRepo.getMediaByKey(context.db, data.key);
-    if (!media || media.provider !== "r2")
+    if (!media || normalizeNativeProvider(media.provider) !== "r2")
       return err({ reason: "MEDIA_NOT_FOUND" });
-    await MediaRepo.updateMediaName(context.db, data.key, data.name);
-    return ok({ success: true });
+    const committed = await MediaRepo.updateMediaPathIfUnchanged(
+      context.db,
+      media,
+      {
+        key: media.key,
+        fileName: data.name,
+        url: media.url,
+      },
+    );
+    return committed ? ok({ success: true }) : err({ reason: "MEDIA_CHANGED" });
   }
   if (!["s3", "huggingface", "webdav"].includes(provider))
     return err({ reason: "UNSUPPORTED_PROVIDER" });
@@ -758,7 +784,7 @@ export async function moveMediaFile(
   context: DbContext & { executionCtx: ExecutionContext },
   data: MoveMediaFileInput,
 ): Promise<MediaPathChangeResult> {
-  const provider = data.providerId ?? "r2";
+  const provider = normalizeNativeProvider(data.providerId ?? "r2");
   if (!["r2", "s3", "huggingface", "webdav"].includes(provider))
     return err({ reason: "UNSUPPORTED_PROVIDER" });
   const name = getBasename(data.key);
@@ -935,7 +961,7 @@ export async function renameFolder(
     return err({ reason: "MEDIA_INVALID_FOLDER_NAME" });
   const newKey = joinFolderKey(getParentFolder(folderKey), name);
   if (newKey === folderKey) return ok({ key: folderKey });
-  const provider = data.providerId ?? "r2";
+  const provider = normalizeNativeProvider(data.providerId ?? "r2");
   if (!["r2", "s3", "huggingface", "webdav"].includes(provider))
     return err({ reason: "UNSUPPORTED_PROVIDER" });
   try {
@@ -1100,7 +1126,7 @@ export async function deleteFolders(
   context: DbContext & { executionCtx: ExecutionContext },
   data: DeleteMediaFoldersInput,
 ) {
-  const provider = data.providerId ?? "r2";
+  const provider = normalizeNativeProvider(data.providerId ?? "r2");
   if (!["r2", "s3", "huggingface", "webdav"].includes(provider))
     return err({ reason: "UNSUPPORTED_PROVIDER" });
   const config =

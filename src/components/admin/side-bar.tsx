@@ -147,7 +147,6 @@ export function SideBar({
         isMobileSidebarOpen={isMobileSidebarOpen}
         closeMobileSidebar={closeMobileSidebar}
         user={user}
-        onSignOut={handleSignOutClick}
         onConfirmSignOut={handleConfirmSignOut}
       />
     );
@@ -160,7 +159,6 @@ export function SideBar({
         isMobileSidebarOpen={isMobileSidebarOpen}
         closeMobileSidebar={closeMobileSidebar}
         user={user}
-        onSignOut={handleSignOutClick}
         onConfirmSignOut={handleConfirmSignOut}
       />
     );
@@ -299,7 +297,6 @@ interface FuwariSidebarProps {
   isMobileSidebarOpen: boolean;
   closeMobileSidebar: () => void;
   user?: EnrichedSessionUser;
-  onSignOut: () => void;
   onConfirmSignOut: () => Promise<void>;
 }
 
@@ -313,7 +310,6 @@ function FuwariSidebar({
   isMobileSidebarOpen,
   closeMobileSidebar,
   user,
-  onSignOut,
   onConfirmSignOut,
 }: FuwariSidebarProps) {
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
@@ -321,7 +317,15 @@ function FuwariSidebar({
 
   const handleConfirmLogout = async () => {
     setIsLoggingOut(true);
-    await onConfirmSignOut();
+    try {
+      await onConfirmSignOut();
+      setShowLogoutConfirm(false);
+    } catch {
+      // The logout hook normally reports service errors. Keep the confirmation
+      // available for retry if the transport/navigation itself rejects.
+    } finally {
+      setIsLoggingOut(false);
+    }
   };
 
   const sidebarContent = (
@@ -365,7 +369,7 @@ function FuwariSidebar({
             <Settings size={18} strokeWidth={1.5} />
           </Link>
           <button
-            onClick={onSignOut}
+            onClick={() => setShowLogoutConfirm(true)}
             className="fuwari-btn-regular rounded-lg h-10 px-4 flex items-center justify-center gap-2 text-sm font-medium fuwari-text-75 hover:text-(--fuwari-primary) active:scale-90 transition-all"
             title={m.admin_sidebar_logout()}
           >

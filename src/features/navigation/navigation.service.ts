@@ -356,7 +356,18 @@ export async function updateSearchEngine(
     return err({ reason: "NOT_FOUND" });
   }
 
-  const { id, isDefault, ...updateData } = data;
+  // ownerId is routing metadata, never a mutable record field. Keep this
+  // allowlist at runtime because callers can bypass the server-fn validator.
+  const {
+    id,
+    isDefault,
+    name,
+    urlTemplate,
+    iconUrl,
+    domain,
+    sortOrder,
+    enabled,
+  } = data;
 
   if (isDefault === true) {
     await NavigationRepo.clearDefaultSearchEngine(
@@ -382,7 +393,15 @@ export async function updateSearchEngine(
   const updated = await NavigationRepo.updateSearchEngine(
     context.db,
     id,
-    { ...updateData, isDefault: isDefault ?? existing.isDefault },
+    {
+      name,
+      urlTemplate,
+      iconUrl,
+      domain,
+      sortOrder,
+      enabled,
+      isDefault: isDefault ?? existing.isDefault,
+    },
     ownerId,
     includeLegacy,
   );
@@ -521,11 +540,11 @@ export async function updateFolder(
     return err({ reason: "NOT_FOUND" });
   }
 
-  const { id, ...updateData } = data;
+  const { id, name, sortOrder } = data;
   const updated = await NavigationRepo.updateFolder(
     context.db,
     id,
-    updateData,
+    { name, sortOrder },
     ownerId,
     includeLegacy,
   );
@@ -645,11 +664,11 @@ export async function updateBookmark(
     if (!folder) return err({ reason: "FOLDER_NOT_FOUND" });
   }
 
-  const { id, ...updateData } = data;
+  const { id, folderId, name, url, sortOrder } = data;
   const updated = await NavigationRepo.updateBookmark(
     context.db,
     id,
-    updateData,
+    { folderId, name, url, sortOrder },
     ownerId,
     includeLegacy,
   );
@@ -718,58 +737,12 @@ export async function importBookmarks(
     context.env,
     targetOwnerId,
   );
-  const { replace, items } = data;
-
-  if (replace) {
-    await NavigationRepo.deleteAllBookmarks(context.db, ownerId, includeLegacy);
-    const existingFolders = await NavigationRepo.getAllFolders(
-      context.db,
-      ownerId,
-      includeLegacy,
-    );
-    await Promise.all(
-      existingFolders.map((folder) =>
-        NavigationRepo.deleteFolder(
-          context.db,
-          folder.id,
-          ownerId,
-          includeLegacy,
-        ),
-      ),
-    );
-  }
-
-  let importCount = 0;
-  for (const item of items) {
-    if (item.bookmarks.length === 0) continue;
-
-    let folderId: number | null = null;
-    if (item.folderName) {
-      const existingFolder = (
-        await NavigationRepo.getAllFolders(context.db, ownerId, includeLegacy)
-      ).find((folder) => folder.name === item.folderName);
-      const folder = existingFolder
-        ? existingFolder
-        : await NavigationRepo.insertFolder(context.db, {
-            name: item.folderName,
-            sortOrder: 0,
-            ownerId,
-          });
-      folderId = folder.id;
-    }
-
-    const inserted = await NavigationRepo.insertBookmarksBatch(
-      context.db,
-      item.bookmarks.map((bookmark, index) => ({
-        folderId,
-        name: bookmark.name,
-        url: bookmark.url,
-        sortOrder: index + 1,
-        ownerId,
-      })),
-    );
-    importCount += inserted.length;
-  }
+  const importCount = await NavigationRepo.importBookmarksAtomic(
+    context.db,
+    data,
+    ownerId,
+    includeLegacy,
+  );
 
   invalidateCache(context);
   return ok({ imported: importCount });

@@ -137,6 +137,7 @@ describe.each([
         onClearFilters: vi.fn(),
         hasNextPage: false,
         isFetchingNextPage: false,
+        isFetchNextPageError: false,
         fetchNextPage: vi.fn(),
       }),
     );
@@ -166,6 +167,7 @@ it.each([
       onTagClick,
       hasNextPage: false,
       isFetchingNextPage: false,
+      isFetchNextPageError: false,
       fetchNextPage: vi.fn(),
     }),
   );
@@ -190,6 +192,7 @@ it("default archive clears both filters with one navigation action", () => {
       onClearFilters: clear,
       hasNextPage: false,
       isFetchingNextPage: false,
+      isFetchNextPageError: false,
       fetchNextPage: vi.fn(),
     }),
   );

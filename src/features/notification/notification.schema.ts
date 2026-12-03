@@ -6,11 +6,49 @@ export const replyNotificationAccessSchema = z.discriminatedUnion("kind", [
     postId: z.number().int().positive(),
     recipientUserId: z.string().min(1),
   }),
-  z.object({ kind: z.literal("non_post") }),
+  z.object({
+    kind: z.literal("non_post"),
+    recipientUserId: z.string().min(1).optional(),
+  }),
 ]);
 export type ReplyNotificationAccess = z.infer<
   typeof replyNotificationAccessSchema
 >;
+
+export const contentDeliveryAccessSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("post"),
+    postId: z.number().int().positive(),
+    publicationGeneration: z.number().int().nonnegative(),
+    contentHash: z.string().min(1),
+  }),
+  z.object({
+    kind: z.literal("moment"),
+    momentId: z.number().int().positive(),
+    contentHash: z.string().min(1),
+  }),
+  z.object({
+    kind: z.literal("about"),
+    aboutArticleId: z.number().int().positive(),
+    contentHash: z.string().min(1),
+  }),
+]);
+export type ContentDeliveryAccess = z.infer<typeof contentDeliveryAccessSchema>;
+export const commentDeliveryAccessSchema = z.object({
+  commentId: z.number().int().positive(),
+  commentHash: z.string().min(1),
+  target: contentDeliveryAccessSchema,
+  thread: z
+    .object({
+      rootId: z.number().int().positive(),
+      parentId: z.number().int().positive(),
+      rootHash: z.string().min(1),
+      parentHash: z.string().min(1),
+      recipientUserId: z.string().min(1),
+    })
+    .optional(),
+});
+export type CommentDeliveryAccess = z.infer<typeof commentDeliveryAccessSchema>;
 
 export const NOTIFICATION_CHANNELS = ["email", "webhook"] as const;
 export const notificationChannelSchema = z.enum(NOTIFICATION_CHANNELS);
@@ -46,6 +84,8 @@ const commentAdminRootCreatedNotificationSchema = z.object({
   data: z.object({
     to: z.string(),
     postTitle: z.string(),
+    commentId: z.number().int().positive().optional(),
+    commentDeliveryAccess: commentDeliveryAccessSchema.optional(),
     commenterName: z.string(),
     commentPreview: z.string(),
     commentUrl: z.string(),
@@ -57,6 +97,8 @@ const commentAdminPendingReviewNotificationSchema = z.object({
   data: z.object({
     to: z.string(),
     postTitle: z.string(),
+    commentId: z.number().int().positive().optional(),
+    commentDeliveryAccess: commentDeliveryAccessSchema.optional(),
     commenterName: z.string(),
     commentPreview: z.string(),
     reviewUrl: z.string(),
@@ -68,6 +110,8 @@ const commentAdminBlockedNotificationSchema = z.object({
   data: z.object({
     to: z.string(),
     postTitle: z.string(),
+    commentId: z.number().int().positive().optional(),
+    commentDeliveryAccess: commentDeliveryAccessSchema.optional(),
     commenterName: z.string(),
     commentPreview: z.string(),
     reason: z.string().optional(),
@@ -80,6 +124,8 @@ const commentReplyToAdminPublishedNotificationSchema = z.object({
   data: z.object({
     to: z.string(),
     postTitle: z.string(),
+    commentId: z.number().int().positive().optional(),
+    commentDeliveryAccess: commentDeliveryAccessSchema.optional(),
     replierName: z.string(),
     replyPreview: z.string(),
     commentUrl: z.string(),
@@ -93,6 +139,8 @@ const commentReplyToUserPublishedNotificationSchema = z.object({
   data: z.object({
     to: z.string(),
     postTitle: z.string(),
+    commentId: z.number().int().positive().optional(),
+    commentDeliveryAccess: commentDeliveryAccessSchema.optional(),
     replierName: z.string(),
     replyPreview: z.string(),
     commentUrl: z.string(),

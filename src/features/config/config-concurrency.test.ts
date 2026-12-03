@@ -36,6 +36,65 @@ function setup() {
 }
 
 describe("config durable concurrency", () => {
+  it("reads the D1 authority after warm reads when optional KV is disabled or unavailable", async () => {
+    const context = setup();
+    const otherColo = { ...context, env: {} as Env };
+    const warm = await ConfigService.getSystemConfig(context);
+    await ConfigService.getSystemConfig(otherColo);
+    effects.bump.mockRejectedValue(new Error("KV unavailable"));
+    await ConfigService.updateSystemConfigSection(context, {
+      section: "storage",
+      data: { kvEnabled: false },
+    });
+    await ConfigService.updateSystemConfigSection(context, {
+      section: "site",
+      data: { title: "Authoritative title" },
+    });
+    expect((await ConfigService.getSystemConfig(context)).site?.title).toBe(
+      "Authoritative title",
+    );
+    expect((await ConfigService.getSystemConfig(otherColo)).site?.title).toBe(
+      "Authoritative title",
+    );
+    expect(
+      (await ConfigService.getSystemConfig(otherColo)).storage?.kvEnabled,
+    ).toBe(false);
+    expect(warm.site?.title).not.toBe("Authoritative title");
+    expect(effects.bump).not.toHaveBeenCalled();
+  });
+
+  it("round-trips every Cloudflare threshold through section saves and authority reads", async () => {
+    const context = setup();
+    const thresholds = {
+      workersRequestsPct: 11,
+      workersCpuPct: 12,
+      d1RowsReadPct: 13,
+      r2StoragePct: 14,
+      kvReadPct: 15,
+      kvWritePct: 16,
+      kvStoragePct: 17,
+      queuesMessagesPct: 18,
+      workflowsInvocationsPct: 19,
+      workersAiPct: 20,
+      durableObjectsRequestsPct: 21,
+    };
+    await ConfigService.updateSystemConfigSection(context, {
+      section: "cloudflareAnalytics",
+      data: { alert: { thresholds } },
+    });
+    expect(
+      (await ConfigService.getSystemConfig(context)).cloudflareAnalytics?.alert
+        ?.thresholds,
+    ).toEqual(thresholds);
+    await ConfigService.updateSystemConfigSection(context, {
+      section: "site",
+      data: { title: "Unrelated section save" },
+    });
+    expect(
+      (await ConfigService.getSystemConfig(context)).cloudflareAnalytics?.alert
+        ?.thresholds,
+    ).toEqual(thresholds);
+  });
   it("keeps both sections and enforces singleton during concurrent first saves", async () => {
     const context = setup();
     await Promise.all([
