@@ -3,13 +3,15 @@ import {
   CF_FREE_TIER_LIMITS,
   CF_SERVICE_ORDER,
   CF_USAGE_CACHE_KEYS,
-  type CfService,
   type CfServiceUsage,
   type CfUsageData,
   CfUsageDataSchema,
   thresholdForService,
 } from "@/features/cloudflare-usage/cloudflare-usage.schema";
-import { fetchAllUsage } from "@/features/cloudflare-usage/lib/cf-graphql";
+import {
+  type CfUsageResult,
+  fetchAllUsage,
+} from "@/features/cloudflare-usage/lib/cf-graphql";
 import * as ConfigService from "@/features/config/service/config.service";
 
 // ── 格式化单位 ───────────────────────────────────────────────
@@ -29,11 +31,7 @@ function formatNumber(n: number): string {
 
 // ── 用量结果映射 ─────────────────────────────────────────────
 
-function toServiceUsage(result: {
-  service: CfService;
-  used: number;
-  error?: string;
-}): CfServiceUsage {
+function toServiceUsage(result: CfUsageResult): CfServiceUsage {
   const limitInfo = CF_FREE_TIER_LIMITS[result.service];
   const percentage =
     limitInfo.limit > 0
@@ -49,16 +47,15 @@ function toServiceUsage(result: {
     percentage,
     billingMetric: limitInfo.metric,
     error: result.error,
+    measurementPeriod: result.measurementPeriod ?? limitInfo.period,
+    measuredFrom: result.measuredFrom,
+    measuredThrough: result.measuredThrough,
   };
 }
 
 /** 把 fetchAllUsage 原始结果映射为带免费额度百分比的用量列表（按展示顺序排序） */
 export function mapUsageToServices(
-  results: Array<{
-    service: CfService;
-    used: number;
-    error?: string;
-  }>,
+  results: Array<CfUsageResult>,
 ): CfServiceUsage[] {
   const services = results.map(toServiceUsage);
   services.sort(
@@ -81,20 +78,20 @@ export async function getCloudflareUsage(
     return {
       services: [],
       fetchedAt: Date.now(),
-      period: "today",
+      period: "quota",
     };
   }
 
   const fetcher = async (): Promise<CfUsageData> => {
     const apiToken = ca!.apiToken!;
     const env = context.env;
-    // 与 Cloudflare 告警邮件同口径：今日用量 vs 每日免费额度
-    const results = await fetchAllUsage(env, accountId, apiToken, "today");
+    // Measure each service against the matching daily/monthly/current-stock period.
+    const results = await fetchAllUsage(env, accountId, apiToken, "quota");
 
     return {
       services: mapUsageToServices(results),
       fetchedAt: Date.now(),
-      period: "today",
+      period: "quota",
     };
   };
 
@@ -142,7 +139,7 @@ export async function getCloudflareAlertStatus(
 
   for (const svc of usage.services) {
     const threshold = thresholdForService(thresholds, svc.service);
-    if (threshold !== undefined && svc.percentage >= threshold) {
+    if (!svc.error && threshold !== undefined && svc.percentage >= threshold) {
       alerts.push({
         service: svc.service,
         displayName: svc.displayName,

@@ -25,6 +25,7 @@ export async function checkForUpdate(
   context: BaseContext & { executionCtx: ExecutionContext },
   force = false,
 ): Promise<CheckForUpdateResult> {
+  const cacheKey = [...VERSION_CACHE_KEYS.updateCheck, __APP_VERSION__];
   const fetcher = async () => {
     const headers: Record<string, string> = {
       "User-Agent": "demo-flare-blog",
@@ -107,17 +108,14 @@ export async function checkForUpdate(
     if (force) {
       data = await fetcher();
       context.executionCtx.waitUntil(
-        CacheService.set(
-          context,
-          VERSION_CACHE_KEYS.updateCheck,
-          JSON.stringify(data),
-          { ttl: "1h" },
-        ),
+        CacheService.set(context, cacheKey, JSON.stringify(data), {
+          ttl: "1h",
+        }),
       );
     } else {
       data = await CacheService.get(
         context,
-        VERSION_CACHE_KEYS.updateCheck,
+        cacheKey,
         UpdateCheckResultSchema,
         fetcher,
         { ttl: "1h" },

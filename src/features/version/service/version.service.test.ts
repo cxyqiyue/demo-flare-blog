@@ -10,6 +10,7 @@ vi.mock("@/lib/env/server.env", () => ({
   }),
 }));
 
+import * as CacheService from "@/features/cache/cache.service";
 import { checkForUpdate } from "./version.service";
 
 describe("checkForUpdate remote response handling", () => {
@@ -25,6 +26,47 @@ describe("checkForUpdate remote response handling", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+  });
+
+  it("scopes cached comparisons and forced refreshes to the running build", async () => {
+    const cache = new Map<string, unknown>();
+    vi.mocked(CacheService.get).mockImplementation(
+      async (_context, key, _schema, fetcher) => {
+        const id = JSON.stringify(key);
+        if (!cache.has(id)) cache.set(id, await fetcher());
+        return cache.get(id) as Awaited<ReturnType<typeof fetcher>>;
+      },
+    );
+    vi.mocked(CacheService.set).mockClear();
+    vi.mocked(CacheService.set).mockImplementation(
+      async (_context, key, value) => {
+        cache.set(JSON.stringify(key), JSON.parse(String(value)));
+      },
+    );
+    const remote = vi.fn(async () =>
+      Response.json({
+        tag_name: "v1.2.4",
+        html_url: "https://github.com/example/releases/v1.2.4",
+      }),
+    );
+    vi.stubGlobal("fetch", remote);
+    expect((await checkForUpdate(context)).data).toMatchObject({
+      currentVersion: "1.2.3",
+      hasUpdate: true,
+    });
+    vi.stubGlobal("__APP_VERSION__", "1.2.4");
+    expect((await checkForUpdate(context)).data).toMatchObject({
+      currentVersion: "1.2.4",
+      hasUpdate: false,
+    });
+    await checkForUpdate(context, true);
+    expect(CacheService.set).toHaveBeenLastCalledWith(
+      context,
+      ["version", "update-check", "1.2.4"],
+      expect.any(String),
+      { ttl: "1h" },
+    );
+    expect(remote).toHaveBeenCalledTimes(3);
   });
 
   it("fails closed when the tags fallback returns a non-404 error", async () => {

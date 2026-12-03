@@ -134,13 +134,13 @@ export function renderUsageAlertContent(
 
   if (locale === "zh") {
     const subject = `[Cloudflare 用量告警] ${alerts.length} 项服务超过阈值`;
-    const message = `以下 Cloudflare 服务今日用量已达到设定阈值：\n${rows}\n请前往后台「Cloudflare 用量概览」查看详情。`;
-    const html = `<h2 style="margin:0 0 12px">Cloudflare 用量告警</h2><p>以下服务今日用量已达到设定阈值：</p><ul>${alerts.map((a) => `<li><b>${a.displayName}</b>（${a.metric}）：${formatValue(a.used, a.unit)} / ${formatValue(a.limit, a.unit)}（${a.percentage.toFixed(1)}%，阈值 ${a.threshold}%）</li>`).join("")}</ul><p style="color:#888">请前往后台「Cloudflare 用量概览」查看详情。</p>`;
+    const message = `以下 Cloudflare 服务用量已达到各自统计周期的设定阈值：\n${rows}\n请前往后台「Cloudflare 用量概览」查看详情。`;
+    const html = `<h2 style="margin:0 0 12px">Cloudflare 用量告警</h2><p>以下服务用量已达到各自统计周期的设定阈值：</p><ul>${alerts.map((a) => `<li><b>${a.displayName}</b>（${a.metric}）：${formatValue(a.used, a.unit)} / ${formatValue(a.limit, a.unit)}（${a.percentage.toFixed(1)}%，阈值 ${a.threshold}%）</li>`).join("")}</ul><p style="color:#888">请前往后台「Cloudflare 用量概览」查看详情。</p>`;
     return { subject, message, html };
   }
 
   const subject = `[Cloudflare Usage Alert] ${alerts.length} service(s) over threshold`;
-  const message = `The following Cloudflare services reached their configured thresholds today:\n${rows}\nVisit the admin dashboard for details.`;
-  const html = `<h2 style="margin:0 0 12px">Cloudflare Usage Alert</h2><p>The following services reached their configured thresholds today:</p><ul>${alerts.map((a) => `<li><b>${a.displayName}</b> (${a.metric}): ${formatValue(a.used, a.unit)} / ${formatValue(a.limit, a.unit)} (${a.percentage.toFixed(1)}%, threshold ${a.threshold}%)</li>`).join("")}</ul><p style="color:#888">Visit the admin dashboard for details.</p>`;
+  const message = `The following Cloudflare services reached their configured thresholds for their measurement periods:\n${rows}\nVisit the admin dashboard for details.`;
+  const html = `<h2 style="margin:0 0 12px">Cloudflare Usage Alert</h2><p>The following services reached their configured thresholds for their measurement periods:</p><ul>${alerts.map((a) => `<li><b>${a.displayName}</b> (${a.metric}): ${formatValue(a.used, a.unit)} / ${formatValue(a.limit, a.unit)} (${a.percentage.toFixed(1)}%, threshold ${a.threshold}%)</li>`).join("")}</ul><p style="color:#888">Visit the admin dashboard for details.</p>`;
   return { subject, message, html };
 }
