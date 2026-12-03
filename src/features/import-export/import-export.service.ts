@@ -365,9 +365,6 @@ async function readProgress(
       : IMPORT_EXPORT_CACHE_KEYS.importProgress(taskId),
   );
 }
-export function getExportDownloadUrl(taskId: string): string {
-  return `/api/admin/export/download/${taskId}`;
-}
 function parseProgress(raw: string | null) {
   if (!raw) return err({ reason: "TASK_NOT_FOUND" });
   try {
