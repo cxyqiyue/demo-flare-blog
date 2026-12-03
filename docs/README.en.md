@@ -417,6 +417,14 @@ The default setup connects to remote D1 / R2 / KV resources. For a fully local s
 
 In the admin panel, **Settings → Maintenance**, click **Check for updates**. It queries the GitHub Release of the source repository [cxyqiyue/demo-flare-blog](https://github.com/cxyqiyue/demo-flare-blog) and compares it with the currently deployed version. When a new version is detected, the **View** action in the notification jumps to the corresponding Release page.
 
+### Compatibility Notes for the Security and Recovery Update
+
+Queued email now requires a version and an explicit purpose. After deployment, old unmarked email messages are discarded and acknowledged because they cannot be classified safely. Users must request undelivered login codes, verification emails, and password resets again; operators must resend undelivered announcements. Legacy comment notifications and Webhooks without content-binding metadata are also discarded.
+
+Native backups use format 2.0 and preserve editable content separately from its public snapshot, along with comments, individual visit events, and media references that have reliable mappings. Authors map only to existing accounts with a uniquely matching verified email; unmatched authors produce Posts accessible only to super-admin. Legacy Posts without an independent public snapshot are restored as drafts. Editable content is never substituted for the public body, and visit events are never fabricated from aggregate counts. Password credentials, accounts, roles, and service secrets are not restored from archives.
+
+Backups are **ordinary, unencrypted ZIP files** and may contain private Posts and commenter email addresses. Store them securely. Current limits are 20 MiB compressed, 32 MiB total expanded, 10 MiB per file, and 4000 entries; export larger sites in batches. Import progress is stored in the database and completed entries can be replayed safely. Querying task progress retries private-archive cleanup after a terminal task if cleanup previously failed.
+
 ### Syncing Updates to Your Fork
 
 The update check targets the source repository (not your fork); the notification does not modify your repository. When a new version is available, sync manually as follows and your fork's Actions will redeploy automatically:
