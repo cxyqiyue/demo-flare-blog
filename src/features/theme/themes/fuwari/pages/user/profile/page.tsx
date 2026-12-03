@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { CodeSquare, Loader2, LogOut, Settings2, Shield } from "lucide-react";
+import { OAuthClientsSection } from "@/features/oauth-clients/components/oauth-clients-section";
 import type { ProfilePageProps } from "@/features/theme/contract/pages";
 import { cn } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
@@ -310,6 +311,7 @@ export function ProfilePage({
           </div>
         </div>
       </div>
+      <OAuthClientsSection showEndpoint={false} />
     </div>
   );
 }

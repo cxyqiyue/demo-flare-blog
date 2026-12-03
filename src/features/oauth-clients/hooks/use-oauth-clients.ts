@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { authClient } from "@/lib/auth/auth.client";
 import { m } from "@/paraglide/messages";
 import {
   deleteOAuthConnectionFn,
@@ -9,10 +10,12 @@ import { OAUTH_CONNECTION_KEYS, oauthConnectionsQuery } from "../queries";
 
 export function useOAuthClients() {
   const queryClient = useQueryClient();
-  const connectionsQuery = useQuery(oauthConnectionsQuery);
+  const { data: session } = authClient.useSession();
+  const userId = session?.user.id;
+  const connectionsQuery = useQuery(oauthConnectionsQuery(userId));
 
   const invalidate = () =>
-    queryClient.invalidateQueries({ queryKey: OAUTH_CONNECTION_KEYS.list });
+    queryClient.invalidateQueries({ queryKey: OAUTH_CONNECTION_KEYS.byUser(userId) });
 
   const renameMutation = useMutation({
     mutationFn: renameOAuthClientFn,

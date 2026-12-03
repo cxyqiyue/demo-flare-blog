@@ -22,7 +22,10 @@ export function useAdminUsers() {
   const queryClient = useQueryClient();
 
   const invalidate = () =>
-    queryClient.invalidateQueries({ queryKey: USERS_KEYS.all });
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: USERS_KEYS.all }),
+      queryClient.invalidateQueries({ queryKey: ["posts", "author-manager"] }),
+    ]);
 
   const setRoleMutation = useMutation({
     mutationFn: async (input: Parameters<typeof setUserRoleFn>[0]) =>

@@ -30,7 +30,13 @@ export const friendLinksUpdateTool = defineMcpTool({
       | Awaited<ReturnType<typeof FriendLinkService.approveFriendLink>>
       | Awaited<ReturnType<typeof FriendLinkService.rejectFriendLink>>;
 
-    if (status === "approved") {
+    const fieldResult = hasFieldUpdates
+      ? await FriendLinkService.updateFriendLink(context, { id, ...updateData })
+      : undefined;
+
+    if (fieldResult?.error) {
+      result = fieldResult;
+    } else if (status === "approved") {
       result = await FriendLinkService.approveFriendLink(context, { id });
     } else if (status === "rejected") {
       result = await FriendLinkService.rejectFriendLink(context, {
@@ -38,7 +44,7 @@ export const friendLinksUpdateTool = defineMcpTool({
         rejectionReason,
       });
     } else {
-      result = await FriendLinkService.updateFriendLink(context, {
+      result = fieldResult ?? await FriendLinkService.updateFriendLink(context, {
         id,
         ...updateData,
       });

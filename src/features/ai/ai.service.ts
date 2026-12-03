@@ -10,6 +10,7 @@ import type {
 import * as ConfigService from "@/features/config/service/config.service";
 import { markdownToJsonContent } from "@/features/import-export/utils/markdown-parser";
 import { err, ok } from "@/lib/errors";
+import { createClaudeLanguageModel } from "./claude-language-model";
 
 export type ModerationVerdict = "approve" | "block" | "review";
 
@@ -49,6 +50,13 @@ function buildTextModel(
   if (ai?.activeProviderId && ai.providers) {
     const active = ai.providers.find((p) => p.id === ai.activeProviderId);
     if (active?.baseUrl?.trim() && active.model?.trim()) {
+      if (active.type === "claude-compatible") {
+        return createClaudeLanguageModel({
+          baseURL: active.baseUrl.trim(),
+          apiKey: active.apiKey?.trim(),
+          modelId: active.model.trim(),
+        });
+      }
       const provider = createOpenAICompatible({
         name: `blog-ai-${active.id}`,
         baseURL: active.baseUrl.trim().replace(/\/+$/, ""),

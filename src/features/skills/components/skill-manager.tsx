@@ -1008,6 +1008,21 @@ export function SkillManager() {
                   </span>
                 </div>
               </div>
+              {skillToEdit?.id === skill.id && (
+                <InlineSkillEditForm
+                  initialName={skill.name}
+                  initialDescription={skill.description ?? ""}
+                  isSubmitting={updateSkillMutation.isPending}
+                  onCancel={() => setSkillToEdit(null)}
+                  onSubmit={(data) =>
+                    updateSkillMutation.mutate({
+                      id: skill.id,
+                      name: data.name,
+                      description: data.description,
+                    })
+                  }
+                />
+              )}
               <div className="flex items-center justify-end gap-2 border-t border-border/30 pt-3">
                 <Button
                   variant="ghost"
@@ -1064,7 +1079,7 @@ export function SkillManager() {
   );
 }
 
-function InlineSkillEditForm({
+export function InlineSkillEditForm({
   initialName,
   initialDescription,
   isSubmitting,
@@ -1087,6 +1102,7 @@ function InlineSkillEditForm({
           <Input
             autoFocus
             value={name}
+            aria-label={m.skills_manager_col_name()}
             onChange={(e) => setName(e.target.value)}
             className="h-8 flex-1"
           />
@@ -1130,6 +1146,7 @@ function InlineSkillEditForm({
       <div className="flex items-center gap-2">
         <input
           autoFocus
+          aria-label={m.skills_manager_col_name()}
           value={name}
           onChange={(e) => setName(e.target.value)}
           className="h-7 flex-1 border-0 border-b border-foreground rounded-none focus-visible:ring-0 px-1 bg-transparent font-mono text-sm outline-none"
@@ -1138,6 +1155,7 @@ function InlineSkillEditForm({
           type="button"
           size="icon"
           variant="ghost"
+          aria-label={m.skills_manager_inline_confirm()}
           disabled={isSubmitting || !name.trim()}
           onClick={() =>
             onSubmit({ name: name.trim(), description: description.trim() })
@@ -1150,6 +1168,7 @@ function InlineSkillEditForm({
           type="button"
           size="icon"
           variant="ghost"
+          aria-label={m.skills_manager_inline_cancel()}
           onClick={onCancel}
           className="h-6 w-6 text-muted-foreground hover:text-red-500 hover:bg-red-500/10"
         >
@@ -1157,6 +1176,7 @@ function InlineSkillEditForm({
         </Button>
       </div>
       <input
+        aria-label={m.skills_manager_col_desc()}
         value={description}
         onChange={(e) => setDescription(e.target.value)}
         placeholder={m.skills_manager_inline_desc_placeholder()}
