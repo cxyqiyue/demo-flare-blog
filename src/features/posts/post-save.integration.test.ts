@@ -301,7 +301,7 @@ describe("atomic post editor saves", () => {
       id,
       data: { title: "Owner edit", tagIds: [initialTag.id, initialTag.id] },
     });
-    expect(unchanged.error).toBeUndefined();
+    expect(unchanged.error).toBeNull();
 
     const changedTag = await createTag("Other tag");
     const forbiddenTags = await PostService.updatePost(ownerContext, {
