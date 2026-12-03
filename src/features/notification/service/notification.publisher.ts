@@ -6,6 +6,7 @@ import {
   notificationEventSchema,
   USER_NOTIFICATION_EVENTS,
 } from "@/features/notification/notification.schema";
+import { canDeliverPublicReplyNotification } from "@/features/notification/service/reply-notification-access";
 import type { NotificationWebhookEventType } from "@/features/webhook/webhook.schema";
 import { isNotificationWebhookEventType } from "@/features/webhook/webhook.schema";
 import { serverEnv } from "@/lib/env/server.env";
@@ -115,7 +116,14 @@ export async function publishNotificationEvent(
       deliveries.push(enqueueEmailNotification(context, parsed));
     }
 
-    if (adminWebhookEnabled && isNotificationWebhookEventType(parsed)) {
+    const replyWebhookAllowed =
+      parsed.type !== "comment.reply_to_admin_published" ||
+      (await canDeliverPublicReplyNotification(
+        context,
+        parsed.data.replyNotificationAccess,
+      ));
+    const deliverWebhook = adminWebhookEnabled && replyWebhookAllowed;
+    if (deliverWebhook && isNotificationWebhookEventType(parsed)) {
       deliveries.push(enqueueWebhookNotification(context, parsed, config));
     }
 
@@ -126,7 +134,7 @@ export async function publishNotificationEvent(
         eventType: parsed.type,
         deliveries: {
           email: adminEmailEnabled,
-          webhook: adminWebhookEnabled,
+          webhook: deliverWebhook,
         },
       }),
     );

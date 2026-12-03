@@ -272,39 +272,36 @@ export async function findPostBySlug(
   return buildGatedShell(gateMeta);
 }
 
-/** 受限文章的公开壳：仅元信息，无正文；gate 指示前台渲染门禁形态 */
+/** Password Posts expose an unlock shell; unreadable private Posts match missing Posts. */
 function buildGatedShell(
   gateMeta: NonNullable<
     Awaited<ReturnType<typeof PostRepo.findPostGateBySlug>>
   >,
 ) {
-  const isPrivate = gateMeta.visibility === "private";
+  if (gateMeta.visibility !== "password") return null;
   return {
     id: gateMeta.id,
     slug: gateMeta.slug,
-    title: isPrivate ? "" : gateMeta.title,
+    title: gateMeta.title,
     summary: "",
     readTimeInMinutes: gateMeta.readTimeInMinutes,
     status: gateMeta.status,
     visibility: gateMeta.visibility,
-    passwordChannel: isPrivate ? null : gateMeta.passwordChannel,
-    passwordHint: isPrivate ? null : gateMeta.passwordHint,
+    passwordChannel: gateMeta.passwordChannel,
+    passwordHint: gateMeta.passwordHint,
     publishedAt: gateMeta.publishedAt,
     publicationGeneration: gateMeta.publicationGeneration,
     pinnedAt: gateMeta.pinnedAt,
     createdAt: gateMeta.createdAt,
     updatedAt: gateMeta.updatedAt,
     skillId: null,
-    authorId: isPrivate ? null : gateMeta.authorId,
-    author: isPrivate ? null : (gateMeta.author ?? null),
+    authorId: gateMeta.authorId,
+    author: gateMeta.author ?? null,
     publicContentRenderVersion: gateMeta.publicContentRenderVersion,
     tags: [],
     contentJson: null,
     toc: null,
-    gate:
-      gateMeta.visibility === "password"
-        ? ("password" as const)
-        : ("private" as const),
+    gate: "password" as const,
   };
 }
 
@@ -652,7 +649,8 @@ export async function updatePost(
   // 服务端在此派生安全字段后落库，确保明文/杂凑的生成只在服务端完成。
   const {
     password: plainPassword,
-    categoryId: _categoryId,
+    categoryId,
+    tagIds: requestedTagIds,
     ...input
   } = data.data;
   const persisted: Parameters<typeof PostRepo.updatePost>[2] = { ...input };
@@ -660,11 +658,23 @@ export async function updatePost(
   delete persisted.passwordHash;
   delete persisted.passwordCipher;
 
-  if (data.data.categoryId != null) {
+  const tagIds =
+    requestedTagIds === undefined ? undefined : [...new Set(requestedTagIds)];
+  if (!actorIsSuper && tagIds !== undefined) {
+    const existingTagIds = new Set(existingPost.tags.map((tag) => tag.id));
+    if (
+      tagIds.length !== existingTagIds.size ||
+      tagIds.some((id) => !existingTagIds.has(id))
+    ) {
+      return err({ reason: "PERMISSION_DENIED" });
+    }
+  }
+
+  if (categoryId != null) {
     const category = await context.db
       .select({ id: CategoriesTable.id })
       .from(CategoriesTable)
-      .where(eq(CategoriesTable.id, data.data.categoryId))
+      .where(eq(CategoriesTable.id, categoryId))
       .get();
     if (!category) return err({ reason: "CATEGORY_NOT_FOUND" });
   }
@@ -717,26 +727,29 @@ export async function updatePost(
     if (!readable) return err({ reason: "PERMISSION_DENIED" });
   }
 
-  const updatedPost = Object.values(persisted).some(
-    (value) => value !== undefined,
-  )
-    ? await PostRepo.updatePost(context.db, data.id, persisted, {
-        authorId: existingPost.authorId,
-        generation: existingPost.publicationGeneration,
-      })
-    : existingPost;
+  const effectiveTagIds =
+    tagIds !== undefined &&
+    tagIds.length === existingPost.tags.length &&
+    tagIds.every((tagId) => existingPost.tags.some((tag) => tag.id === tagId))
+      ? undefined
+      : tagIds;
+  const updatedPost =
+    Object.values(persisted).some((value) => value !== undefined) ||
+    categoryId !== undefined ||
+    effectiveTagIds !== undefined
+      ? await PostRepo.updatePost(
+          context.db,
+          data.id,
+          persisted,
+          {
+            authorId: existingPost.authorId,
+            generation: existingPost.publicationGeneration,
+          },
+          { categoryId, tagIds: effectiveTagIds },
+        )
+      : existingPost;
   if (!updatedPost) {
     return err({ reason: "POST_NOT_FOUND" });
-  }
-
-  if (data.data.categoryId !== undefined) {
-    await context.db
-      .insert(PostCategoriesTable)
-      .values({ postId: data.id, categoryId: data.data.categoryId })
-      .onConflictDoUpdate({
-        target: PostCategoriesTable.postId,
-        set: { categoryId: data.data.categoryId },
-      });
   }
 
   const accessChanged =
@@ -787,7 +800,7 @@ export async function updatePost(
             title: updatedPost.title,
             summary: updatedPost.summary,
             contentJson: updatedPost.publicContentJson ?? null,
-            tags: existingPost.tags.map((tag) => tag.name),
+            tags: updatedPost.tags.map((tag) => tag.name),
           },
           { immediate: true, generation: updatedPost.publicationGeneration },
         ),

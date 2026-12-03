@@ -1,5 +1,8 @@
 import { z } from "zod";
-import { notificationEventSchema } from "@/features/notification/notification.schema";
+import {
+  notificationEventSchema,
+  replyNotificationAccessSchema,
+} from "@/features/notification/notification.schema";
 import { webhookTypeSchema } from "@/features/webhook/webhook.schema";
 import { EMAIL_UNSUBSCRIBE_TYPES } from "@/lib/db/schema";
 
@@ -11,6 +14,7 @@ export const emailMessageSchema = z.object({
     html: z.string(),
     headers: z.record(z.string(), z.string()).optional(),
     idempotencyKey: z.string().optional(),
+    replyNotificationAccess: replyNotificationAccessSchema.optional(),
     unsubscribe: z
       .object({
         userId: z.string(),

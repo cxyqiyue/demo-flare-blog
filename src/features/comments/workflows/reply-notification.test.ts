@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const probe = vi.hoisted(() => ({
   publish: vi.fn(async () => {}),
+  canDeliver: vi.fn(async () => true),
   author: vi.fn(async (_db: unknown, id: number) => ({
     id: id === 10 ? "recipient" : "replier",
     email: id === 10 ? "recipient@example.com" : "replier@example.com",
@@ -17,6 +18,9 @@ vi.mock("@/features/email/email.utils", () => ({
 }));
 vi.mock("@/features/notification/service/notification.publisher", () => ({
   publishNotificationEvent: probe.publish,
+}));
+vi.mock("@/features/notification/service/reply-notification-access", () => ({
+  canDeliverReplyNotification: probe.canDeliver,
 }));
 vi.mock("@/features/posts/utils/content", () => ({
   convertToPlainText: () => "Fixture reply",
@@ -56,7 +60,12 @@ describe("reply notification navigation and logging", () => {
       path: "/moments?momentId=7&highlightCommentId=20&rootId=10#comment-20",
     },
     {
-      target: { kind: "post", slug: "encoded title", title: "Post" } as const,
+      target: {
+        kind: "post",
+        postId: 7,
+        slug: "encoded title",
+        title: "Post",
+      } as const,
       path: "/post/encoded%20title?highlightCommentId=20&rootId=10#comment-20",
     },
     {
@@ -74,6 +83,14 @@ describe("reply notification navigation and logging", () => {
         to: "recipient@example.com",
         commentUrl: `https://example.com${path}`,
         unsubscribeUrl: expect.stringContaining("token=fixture-token"),
+        replyNotificationAccess:
+          target.kind === "post"
+            ? {
+                kind: "post",
+                postId: target.postId,
+                recipientUserId: "recipient",
+              }
+            : { kind: "non_post" },
       }),
     });
     expect(console.log).toHaveBeenCalledWith(
@@ -81,6 +98,54 @@ describe("reply notification navigation and logging", () => {
     );
     expect(JSON.stringify(vi.mocked(console.log).mock.calls)).not.toContain(
       "@example.com",
+    );
+  });
+
+  it("does not enqueue a reply when the current Post is unreadable", async () => {
+    probe.canDeliver.mockResolvedValueOnce(false);
+
+    await sendReplyNotification(context, {
+      comment,
+      target: { kind: "post", postId: 7, slug: "private-post", title: "Post" },
+    });
+
+    expect(probe.canDeliver).toHaveBeenCalledWith(
+      context,
+      { kind: "post", postId: 7, recipientUserId: "recipient" },
+      "recipient@example.com",
+    );
+    expect(probe.publish).not.toHaveBeenCalled();
+    expect(probe.author).toHaveBeenCalledTimes(1);
+    expect(console.log).toHaveBeenCalledWith(
+      JSON.stringify({
+        message: "reply notification skipped",
+        reason: "target_not_readable",
+      }),
+    );
+  });
+
+  it("fails closed without exposing raw access-check errors", async () => {
+    probe.canDeliver.mockRejectedValueOnce(
+      new Error("recipient@example.com private access-check details"),
+    );
+
+    await sendReplyNotification(context, {
+      comment,
+      target: { kind: "post", postId: 7, slug: "private-post", title: "Post" },
+    });
+
+    expect(probe.publish).not.toHaveBeenCalled();
+    expect(console.error).toHaveBeenCalledWith(
+      JSON.stringify({
+        message: "reply notification skipped",
+        reason: "access_check_failed",
+      }),
+    );
+    expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain(
+      "private access-check details",
+    );
+    expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain(
+      "recipient@example.com",
     );
   });
 
