@@ -389,11 +389,11 @@ bun dev
 | :--------------------- | :---------------------------------------------------------- |
 | `bun db:studio`        | Invokes the Drizzle Studio visual database interface        |
 | `bun db:generate`      | Generates schema migration files                            |
-| `bun db:migrate`       | Safely applies remote D1 migrations, auto-rollback on failure |
+| `bun db:migrate`       | Safely applies remote D1 migrations; stops on failure with manual recovery guidance |
 | `bun db:migrate:local` | Safely applies local D1 migrations, auto-restores local state |
 | `bun db:migrate:unsafe`| Applies remote D1 migrations directly without verification |
 
-> `bun db:migrate` validates `posts` and `comments` key counts before and after migration; in remote mode it records a D1 Time Travel bookmark and auto-restores on failure. The safe migration script is located at `scripts/safe-d1-migrate/`.
+> `bun db:migrate` validates `posts` and `comments` key counts before and after migration; remote mode records a D1 Time Travel bookmark. If a remote migration or validation fails, the script stops with manual recovery guidance and does not auto-restore, to avoid overwriting concurrent writes. Inspect the current state and explicitly confirm any recovery first. The safe migration script is located at `scripts/safe-d1-migrate/`.
 
 ### Simulating Cloudflare Resources Locally
 

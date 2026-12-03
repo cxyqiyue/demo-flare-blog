@@ -389,11 +389,11 @@ bun dev
 | :---------------- | :---------------------------------- |
 | `bun db:studio`   | 启动 Drizzle Studio（可视化数据库） |
 | `bun db:generate` | 生成迁移文件                        |
-| `bun db:migrate`  | 安全应用远程 D1 迁移，校验失败自动回滚 |
+| `bun db:migrate`  | 安全应用远程 D1 迁移，失败停止并提供人工恢复指引 |
 | `bun db:migrate:local` | 安全应用本地 D1 迁移，校验失败自动恢复 |
 | `bun db:migrate:unsafe` | 直接应用远程 D1 迁移，不做校验 |
 
-> `bun db:migrate` 会复用 schema 中的状态常量，迁移前后校验 `posts`、`comments` 的关键计数；远程模式默认记录 D1 Time Travel bookmark，校验失败自动 restore。安全迁移脚本位于 `scripts/safe-d1-migrate/`。
+> `bun db:migrate` 会复用 schema 中的状态常量，迁移前后校验 `posts`、`comments` 的关键计数；远程模式默认记录 D1 Time Travel bookmark。远程迁移或校验失败时，脚本会停止并输出人工恢复指引，不会自动 restore，以免覆盖并发写入；恢复前须核对现场并明确确认。安全迁移脚本位于 `scripts/safe-d1-migrate/`。
 
 ### 本地模拟 Cloudflare 资源
 
