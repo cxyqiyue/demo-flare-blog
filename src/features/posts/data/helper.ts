@@ -2,6 +2,7 @@ import type { SQL } from "drizzle-orm";
 import { and, asc, desc, eq, inArray, like, or, sql } from "drizzle-orm";
 import type { PostStatus, PostVisibility } from "@/lib/db/schema";
 import { PostsTable } from "@/lib/db/schema";
+import { publicPostPublishedAt, publicPostTitle, publicPostUpdatedAt } from "./public-snapshot";
 
 export type SortField = "publishedAt" | "updatedAt";
 export type SortDirection = "ASC" | "DESC";
@@ -42,7 +43,7 @@ export function buildPostWhereClause(options: {
     // publishedAt is stored as Unix seconds; date('now') returns today's UTC date.
     // This matches the isFuturePublishDate() string-based date comparison used in scheduling.
     whereClauses.push(
-      sql`date(${PostsTable.publishedAt}, 'unixepoch') <= date('now')`,
+      sql`date(${publicPostPublishedAt}, 'unixepoch') <= date('now')`,
     );
   }
 
@@ -69,7 +70,7 @@ export function buildPostWhereClause(options: {
   if (options.search) {
     const searchTerm = options.search.trim();
     if (searchTerm) {
-      whereClauses.push(like(PostsTable.title, `%${searchTerm}%`));
+      whereClauses.push(like(options.publicOnly ? publicPostTitle : PostsTable.title, `%${searchTerm}%`));
     }
   }
 
@@ -79,9 +80,10 @@ export function buildPostWhereClause(options: {
 export function buildPostOrderByClause(
   sortDir?: SortDirection,
   sortBy?: SortField,
+  publicOnly = false,
 ): SQL {
   const direction = sortDir ?? "DESC";
   const field = sortBy ?? "updatedAt";
   const orderFn = direction === "DESC" ? desc : asc;
-  return orderFn(PostsTable[field]);
+  return orderFn(publicOnly ? field === "publishedAt" ? publicPostPublishedAt : publicPostUpdatedAt : PostsTable[field]);
 }

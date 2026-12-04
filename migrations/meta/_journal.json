@@ -253,6 +253,34 @@
       "when": 1796203780287,
       "tag": "0037_about_article_singleton",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "6",
+      "when": 1796203780288,
+      "tag": "0038_content_snapshots_tokens",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "6",
+      "when": 1796203780289,
+      "tag": "0039_agent_connections",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "6",
+      "when": 1796203780290,
+      "tag": "0040_config_section_revisions",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "6",
+      "when": 1796203780291,
+      "tag": "0041_media_reference_guards",
+      "breakpoints": true
     }
   ]
 }

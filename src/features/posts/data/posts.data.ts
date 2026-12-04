@@ -12,9 +12,11 @@ import {
   lt,
   ne,
   or,
+  type SQL,
   sql,
 } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
+import { buildMediaReferenceWrite } from "@/features/media/data/media-references.data";
 import type { SortDirection, SortField } from "@/features/posts/data/helper";
 import {
   buildPostOrderByClause,
@@ -26,11 +28,33 @@ import type { PostStatus, PostVisibility, Tag } from "@/lib/db/schema";
 import {
   CategoriesTable,
   PostCategoriesTable,
+  PostRevisionsTable,
   PostsTable,
   PostTagsTable,
   TagsTable,
 } from "@/lib/db/schema";
 import { user } from "@/lib/db/schema/auth.table";
+import {
+  type PublicPostSnapshot,
+  PublicPostTagsTable,
+} from "@/lib/db/schema/posts.table";
+import {
+  projectPublicPost,
+  publicPostCategoryName,
+  publicPostPublishedAt,
+  publicPostReadTime,
+  publicPostSlug,
+  publicPostSummary,
+  publicPostTitle,
+  publicPostUpdatedAt,
+} from "./public-snapshot";
+import {
+  buildRevisionInsert,
+  type GuardedWriteOptions,
+  postWriteTarget,
+  prepareRevisionReferences,
+  type RevisionWrite,
+} from "./save-state";
 
 const DEFAULT_PAGE_SIZE = 12;
 const DEFAULT_SITEMAP_BATCH_SIZE = 500;
@@ -77,7 +101,11 @@ export async function getPosts(
     ...filters
   } = options;
   const whereClause = buildPostWhereClause(filters);
-  const orderByClause = buildPostOrderByClause(sortDir, sortBy);
+  const orderByClause = buildPostOrderByClause(
+    sortDir,
+    sortBy,
+    !!filters.publicOnly,
+  );
   const conditions = [];
   if (whereClause) {
     conditions.push(whereClause);
@@ -87,7 +115,7 @@ export async function getPosts(
   }
 
   const posts = await db
-    .select(POST_LIST_COLUMNS)
+    .select(filters.publicOnly ? PUBLIC_POST_LIST_COLUMNS : POST_LIST_COLUMNS)
     .from(PostsTable)
     .leftJoin(user, eq(PostsTable.authorId, user.id))
     .where(conditions.length > 0 ? and(...conditions) : undefined)
@@ -173,15 +201,29 @@ export async function getPostsCursor(
   if (cursor) {
     const reference = await db.query.PostsTable.findFirst({
       where: eq(PostsTable.id, cursor),
-      columns: { publishedAt: true, id: true },
+      columns: { publishedAt: true, id: true, publicSnapshotJson: true },
     });
 
-    if (reference?.publishedAt) {
+    const referenceDate =
+      reference?.publicSnapshotJson?.publishedAt == null
+        ? reference?.publishedAt
+        : new Date(reference.publicSnapshotJson.publishedAt * 1000);
+    if (reference && referenceDate) {
       conditions.push(
         or(
-          lt(PostsTable.publishedAt, reference.publishedAt),
+          publicOnly
+            ? lt(
+                publicPostPublishedAt,
+                Math.floor(referenceDate.getTime() / 1000),
+              )
+            : lt(PostsTable.publishedAt, referenceDate),
           and(
-            eq(PostsTable.publishedAt, reference.publishedAt),
+            publicOnly
+              ? eq(
+                  publicPostPublishedAt,
+                  Math.floor(referenceDate.getTime() / 1000),
+                )
+              : eq(PostsTable.publishedAt, referenceDate),
             lt(PostsTable.id, reference.id),
           ),
         ),
@@ -193,44 +235,31 @@ export async function getPostsCursor(
   }
 
   if (tagName) {
-    conditions.push(eq(TagsTable.name, tagName));
+    conditions.push(eq(PublicPostTagsTable.name, tagName));
   }
 
-  if (categoryName) {
-    conditions.push(
-      inArray(
-        PostsTable.id,
-        db
-          .select({ postId: PostCategoriesTable.postId })
-          .from(PostCategoriesTable)
-          .innerJoin(
-            CategoriesTable,
-            eq(CategoriesTable.id, PostCategoriesTable.publicCategoryId),
-          )
-          .where(eq(CategoriesTable.name, categoryName)),
-      ),
-    );
-  }
+  if (categoryName) conditions.push(eq(publicPostCategoryName, categoryName));
 
   if (excludePinned) {
     conditions.push(sql`${PostsTable.pinnedAt} IS NULL`);
   }
 
   let query = db
-    .select(POST_LIST_COLUMNS)
+    .select(publicOnly ? PUBLIC_POST_LIST_COLUMNS : POST_LIST_COLUMNS)
     .from(PostsTable)
     .leftJoin(user, eq(PostsTable.authorId, user.id))
     .$dynamic();
 
   if (tagName) {
-    query = query
-      .innerJoin(PostTagsTable, eq(PostsTable.id, PostTagsTable.postId))
-      .innerJoin(TagsTable, eq(PostTagsTable.tagId, TagsTable.id));
+    query = query.innerJoin(
+      PublicPostTagsTable,
+      eq(PostsTable.id, PublicPostTagsTable.postId),
+    );
   }
 
   const itemsWithPotentialNext = await query
     .where(conditions.length > 0 ? and(...conditions) : undefined)
-    .orderBy(desc(PostsTable.publishedAt), desc(PostsTable.id))
+    .orderBy(desc(publicPostPublishedAt), desc(PostsTable.id))
     .limit(limit + 1);
 
   // Check if there's a next page
@@ -246,16 +275,15 @@ export async function getPostsCursor(
     const postIds = items.map((p) => p.id);
     const tagsResults = await db
       .select({
-        postId: PostTagsTable.postId,
+        postId: PublicPostTagsTable.postId,
         tag: {
-          id: TagsTable.id,
-          name: TagsTable.name,
-          createdAt: TagsTable.createdAt,
+          id: PublicPostTagsTable.tagId,
+          name: PublicPostTagsTable.name,
+          createdAt: PublicPostTagsTable.createdAt,
         },
       })
-      .from(PostTagsTable)
-      .innerJoin(TagsTable, eq(PostTagsTable.tagId, TagsTable.id))
-      .where(inArray(PostTagsTable.postId, postIds));
+      .from(PublicPostTagsTable)
+      .where(inArray(PublicPostTagsTable.postId, postIds));
 
     // Map tags back to items
     const tagsByPostId = new Map<number, Array<Tag>>();
@@ -293,30 +321,30 @@ export async function getPublishedPostsForSitemapBatch(
   return await db
     .select({
       id: PostsTable.id,
-      slug: PostsTable.slug,
+      slug: publicPostSlug,
       createdAt: PostsTable.createdAt,
-      updatedAt: PostsTable.updatedAt,
-      publishedAt: PostsTable.publishedAt,
+      updatedAt: publicPostUpdatedAt,
+      publishedAt: publicPostPublishedAt,
     })
     .from(PostsTable)
     .where(
       and(
         eq(PostsTable.status, "published"),
         eq(PostsTable.visibility, "public"),
-        isNotNull(PostsTable.publishedAt),
-        sql`date(${PostsTable.publishedAt}, 'unixepoch') <= date('now')`,
+        isNotNull(publicPostPublishedAt),
+        sql`date(${publicPostPublishedAt}, 'unixepoch') <= date('now')`,
         cursor
           ? or(
-              lt(PostsTable.publishedAt, cursor.publishedAt),
+              lt(publicPostPublishedAt, cursor.publishedAt),
               and(
-                eq(PostsTable.publishedAt, cursor.publishedAt),
+                eq(publicPostPublishedAt, cursor.publishedAt),
                 lt(PostsTable.id, cursor.id),
               ),
             )
           : undefined,
       ),
     )
-    .orderBy(desc(PostsTable.publishedAt), desc(PostsTable.id))
+    .orderBy(desc(publicPostPublishedAt), desc(PostsTable.id))
     .limit(limit);
 }
 
@@ -351,6 +379,12 @@ export async function findPostById(db: DB, id: number) {
   };
 }
 
+/** Frozen publication metadata with the current access/owner/generation fields. */
+export async function findPublishedSnapshotById(db: DB, id: number) {
+  const post = await findPostById(db, id);
+  return post ? projectPublicPost(post) : null;
+}
+
 export async function findPostsByIds(db: DB, ids: Array<number>) {
   if (ids.length === 0) return [];
 
@@ -373,9 +407,11 @@ export async function findPostsBySlugs(db: DB, slugs: string[]) {
   const posts = await db.query.PostsTable.findMany({
     where: and(
       buildPostWhereClause({ publicOnly: true }),
-      inArray(PostsTable.slug, slugs),
+      inArray(publicPostSlug, slugs),
     ),
     columns: {
+      publicSnapshotJson: true,
+      publicSlug: true,
       id: true,
       title: true,
       summary: true,
@@ -404,9 +440,13 @@ export async function findPostsBySlugs(db: DB, slugs: string[]) {
   return posts.map((p) => {
     const { author, ...rest } = p;
     return {
-      ...rest,
+      ...projectPublicPost(rest),
       author: author?.name ?? null,
-      tags: p.postTags.map((pt) => pt.tag),
+      tags:
+        p.publicSnapshotJson?.tags.map((tag) => ({
+          ...tag,
+          createdAt: new Date(tag.createdAt * 1000),
+        })) ?? p.postTags.map((pt) => pt.tag),
     };
   });
 }
@@ -423,7 +463,10 @@ export async function findPostBySlug(
     excludeRestricted,
   });
   const post = await db.query.PostsTable.findFirst({
-    where: and(eq(PostsTable.slug, slug), whereClause),
+    where: and(
+      publicOnly ? eq(publicPostSlug, slug) : eq(PostsTable.slug, slug),
+      whereClause,
+    ),
     with: {
       postTags: {
         with: {
@@ -449,10 +492,19 @@ export async function findPostBySlug(
     .where(eq(PostCategoriesTable.postId, post.id))
     .get();
   return {
-    ...rest,
+    ...(publicOnly ? projectPublicPost(rest) : rest),
     author: author?.name ?? null,
-    tags,
-    category: category ?? null,
+    tags:
+      publicOnly && post.publicSnapshotJson
+        ? post.publicSnapshotJson.tags.map((tag) => ({
+            ...tag,
+            createdAt: new Date(tag.createdAt * 1000),
+          }))
+        : tags,
+    category:
+      publicOnly && post.publicSnapshotJson
+        ? post.publicSnapshotJson.category
+        : (category ?? null),
   };
 }
 
@@ -466,8 +518,10 @@ export async function findPostGateBySlug(db: DB, slug: string) {
     excludeRestricted: false,
   });
   const post = await db.query.PostsTable.findFirst({
-    where: and(eq(PostsTable.slug, slug), whereClause),
+    where: and(eq(publicPostSlug, slug), whereClause),
     columns: {
+      publicSnapshotJson: true,
+      publicSlug: true,
       id: true,
       slug: true,
       status: true,
@@ -493,7 +547,7 @@ export async function findPostGateBySlug(db: DB, slug: string) {
   });
   if (!post) return null;
   const { author, ...rest } = post;
-  return { ...rest, author: author?.name ?? null };
+  return { ...projectPublicPost(rest), author: author?.name ?? null };
 }
 
 /** Minimal, current published Post gate for related-resource authorization. */
@@ -514,30 +568,175 @@ export async function findPostGateById(db: DB, id: number) {
   );
 }
 
-export async function updatePost(
+type StoredPost = NonNullable<Awaited<ReturnType<typeof findPostById>>>;
+type PostChanges = Partial<
+  Omit<typeof PostsTable.$inferInsert, "id" | "createdAt">
+>;
+type PostRelations = {
+  categoryId?: number | null;
+  tagIds?: Array<number>;
+  tagNames?: string[];
+};
+
+/** Prepare every side write before the final compare-and-swap. D1 batch is atomic. */
+async function preparePostWrite(
   db: DB,
-  id: number,
-  data: Partial<Omit<typeof PostsTable.$inferInsert, "id" | "createdAt">>,
-  expected?: { authorId: string | null; generation: number },
-  relations: { categoryId?: number | null; tagIds?: Array<number> } = {},
+  current: StoredPost,
+  data: PostChanges,
+  expected: { authorId: string | null; generation: number; saveToken?: string },
+  relations: PostRelations,
+  options: GuardedWriteOptions,
+  nextToken: string = crypto.randomUUID(),
 ) {
-  const target = and(
-    eq(PostsTable.id, id),
-    expected ? sql`${PostsTable.authorId} IS ${expected.authorId}` : undefined,
-    expected
-      ? eq(PostsTable.publicationGeneration, expected.generation)
-      : undefined,
-  );
-  const postMatches = exists(
+  const id = current.id;
+  const state = {
+    ...expected,
+    saveToken: expected.saveToken ?? current.saveToken,
+  };
+  const publishing =
+    options.publish ||
+    (data.status === "published" && current.status !== "published");
+  const editorialChange =
+    !!publishing ||
+    relations.categoryId !== undefined ||
+    relations.tagIds !== undefined ||
+    relations.tagNames !== undefined ||
+    Object.entries(data).some(
+      ([key, value]) =>
+        value !== undefined &&
+        !["pinnedAt", "updatedAt", "publicContentRenderVersion"].includes(key),
+    );
+  const tagIds =
+    relations.tagIds === undefined ? undefined : [...new Set(relations.tagIds)];
+  const tags =
+    tagIds === undefined
+      ? current.tags
+      : tagIds.length
+        ? await db.select().from(TagsTable).where(inArray(TagsTable.id, tagIds))
+        : [];
+  const effective = {
+    ...current,
+    ...data,
+    tags,
+    categoryId:
+      relations.categoryId === undefined
+        ? current.categoryId
+        : relations.categoryId,
+    updatedAt:
+      data.updatedAt instanceof Date
+        ? data.updatedAt
+        : editorialChange
+          ? new Date()
+          : current.updatedAt,
+  } as StoredPost;
+  const snapshot =
+    publishing && effective.status === "published"
+      ? await buildPublicSnapshot(db, effective)
+      : current.publicSnapshotJson;
+  const taxonomyGuards: SQL[] = [];
+  if (tagIds?.length)
+    taxonomyGuards.push(
+      sql`(SELECT count(*) FROM tags WHERE id IN (SELECT CAST(value AS INTEGER) FROM json_each(${JSON.stringify(tagIds)}))) = ${tagIds.length}`,
+    );
+  if (relations.categoryId != null)
+    taxonomyGuards.push(
+      exists(
+        db
+          .select({ id: CategoriesTable.id })
+          .from(CategoriesTable)
+          .where(eq(CategoriesTable.id, relations.categoryId)),
+      ),
+    );
+  if (publishing && snapshot) {
+    for (const tag of snapshot.tags)
+      taxonomyGuards.push(
+        exists(
+          db
+            .select({ id: TagsTable.id })
+            .from(TagsTable)
+            .where(and(eq(TagsTable.id, tag.id), eq(TagsTable.name, tag.name))),
+        ),
+      );
+    if (snapshot.category)
+      taxonomyGuards.push(
+        exists(
+          db
+            .select({ id: CategoriesTable.id })
+            .from(CategoriesTable)
+            .where(
+              and(
+                eq(CategoriesTable.id, snapshot.category.id),
+                eq(CategoriesTable.name, snapshot.category.name),
+              ),
+            ),
+        ),
+      );
+  }
+  const baseTarget = postWriteTarget(id, state, [
+    ...(options.guards ?? []),
+    ...taxonomyGuards,
+  ]);
+  const documents = [
+    effective.contentJson,
+    publishing ? effective.contentJson : current.publicContentJson,
+    snapshot,
+    effective.title,
+    effective.summary,
+  ];
+  const media = await buildMediaReferenceWrite(db, {
+    sourceType: "post",
+    sourceId: String(id),
+    documents,
+    guard: exists(
+      db.select({ id: PostsTable.id }).from(PostsTable).where(baseTarget),
+    ),
+    ownOrigins: options.ownOrigins,
+  });
+  const revisionMedia = options.revision
+    ? await prepareRevisionReferences(
+        db,
+        options.revision,
+        baseTarget,
+        options.ownOrigins,
+      )
+    : null;
+  const guards = [
+    ...taxonomyGuards,
+    ...media.guards,
+    ...(revisionMedia?.guards ?? []),
+  ];
+  const target = postWriteTarget(id, state, [
+    ...(options.guards ?? []),
+    ...guards,
+  ]);
+  const checkedMedia = await buildMediaReferenceWrite(db, {
+    sourceType: "post",
+    sourceId: String(id),
+    documents,
+    guard: exists(
+      db.select({ id: PostsTable.id }).from(PostsTable).where(target),
+    ),
+    ownOrigins: options.ownOrigins,
+  });
+  const checkedRevision = options.revision
+    ? await prepareRevisionReferences(
+        db,
+        options.revision,
+        target,
+        options.ownOrigins,
+      )
+    : null;
+  const matches = exists(
     db.select({ id: PostsTable.id }).from(PostsTable).where(target),
   );
-  const relationQueries: Array<BatchItem<"sqlite">> = [];
-
-  // D1 batches are atomic. Apply relations before the post UPDATE so every
-  // statement sees the same owner/generation, even if this save changes them.
-  // A stale UPDATE must also leave every relation unchanged.
+  const queries: BatchItem<"sqlite">[] = [
+    ...(options.before ?? []),
+    ...(checkedRevision?.statements ?? []),
+  ];
+  if (options.revision)
+    queries.push(buildRevisionInsert(db, options.revision, target));
   if (relations.categoryId !== undefined) {
-    relationQueries.push(
+    queries.push(
       db
         .insert(PostCategoriesTable)
         .select(
@@ -560,95 +759,308 @@ export async function updatePost(
         }),
     );
   }
-  if (relations.tagIds !== undefined) {
-    relationQueries.push(
+  if (tagIds !== undefined) {
+    queries.push(
       db
         .delete(PostTagsTable)
-        .where(and(eq(PostTagsTable.postId, id), postMatches)),
+        .where(and(eq(PostTagsTable.postId, id), matches)),
     );
-    const tagIds = [...new Set(relations.tagIds)];
-    if (tagIds.length > 0) {
-      relationQueries.push(
-        db.insert(PostTagsTable).select(sql`
-          SELECT ${id}, CAST(value AS INTEGER)
-          FROM json_each(${JSON.stringify(tagIds)})
-          WHERE ${postMatches}
-        `),
+    if (tagIds.length)
+      queries.push(
+        db
+          .insert(PostTagsTable)
+          .select(
+            sql`SELECT ${id}, CAST(value AS INTEGER) FROM json_each(${JSON.stringify(tagIds)}) WHERE ${matches}`,
+          ),
       );
-    }
   }
-
-  const updateQuery = db
-    .update(PostsTable)
-    .set({
-      ...data,
-      updatedAt: data.updatedAt ?? new Date(),
-      ...(data.status !== undefined
-        ? {
-            publicationGeneration: sql`CASE WHEN ${PostsTable.status} <> ${data.status} THEN ${PostsTable.publicationGeneration} + 1 ELSE ${PostsTable.publicationGeneration} END`,
-          }
-        : {}),
-    })
-    .where(target)
-    .returning({ id: PostsTable.id });
-  const queries: [BatchItem<"sqlite">, ...Array<BatchItem<"sqlite">>] = [
-    updateQuery,
-  ];
-  queries.unshift(...relationQueries);
-  const results = await db.batch(queries);
-  // The final statement is always the guarded post UPDATE RETURNING.
-  const updated = results[results.length - 1] as Awaited<typeof updateQuery>;
-  return updated.length > 0 ? await findPostById(db, id) : null;
+  if (relations.tagNames !== undefined) {
+    const names = [
+      ...new Set(relations.tagNames.map((name) => name.trim()).filter(Boolean)),
+    ];
+    // Name creation and replacement share the same source/media/CAS guard.
+    if (names.length)
+      queries.push(
+        db
+          .insert(TagsTable)
+          .select(
+            sql`SELECT NULL, value, unixepoch() FROM json_each(${JSON.stringify(names)}) WHERE ${matches}`,
+          )
+          .onConflictDoNothing(),
+      );
+    queries.push(
+      db
+        .delete(PostTagsTable)
+        .where(and(eq(PostTagsTable.postId, id), matches)),
+    );
+    if (names.length)
+      queries.push(
+        db.insert(PostTagsTable).select(
+          db
+            .select({
+              postId: sql<number>`${id}`.as("post_id"),
+              tagId: TagsTable.id,
+            })
+            .from(TagsTable)
+            .where(and(inArray(TagsTable.name, names), matches)),
+        ),
+      );
+  }
+  if (publishing && snapshot) {
+    queries.push(
+      db
+        .update(PostCategoriesTable)
+        .set({ publicCategoryId: snapshot.category?.id ?? null })
+        .where(and(eq(PostCategoriesTable.postId, id), matches)),
+    );
+    queries.push(
+      db
+        .delete(PublicPostTagsTable)
+        .where(and(eq(PublicPostTagsTable.postId, id), matches)),
+    );
+    if (snapshot.tags.length)
+      queries.push(
+        db
+          .insert(PublicPostTagsTable)
+          .select(
+            sql`SELECT ${id}, CAST(json_extract(value, '$.id') AS INTEGER), json_extract(value, '$.name'), CAST(json_extract(value, '$.createdAt') AS INTEGER) FROM json_each(${JSON.stringify(snapshot.tags)}) WHERE ${matches}`,
+          ),
+      );
+  }
+  if (options.revision?.reason === "auto")
+    queries.push(
+      db.delete(PostRevisionsTable).where(
+        and(
+          eq(PostRevisionsTable.postId, id),
+          eq(PostRevisionsTable.reason, "auto"),
+          matches,
+          inArray(
+            PostRevisionsTable.id,
+            db
+              .select({ id: PostRevisionsTable.id })
+              .from(PostRevisionsTable)
+              .where(
+                and(
+                  eq(PostRevisionsTable.postId, id),
+                  eq(PostRevisionsTable.reason, "auto"),
+                ),
+              )
+              .orderBy(
+                desc(PostRevisionsTable.createdAt),
+                desc(PostRevisionsTable.id),
+              )
+              .limit(100000)
+              .offset(30),
+          ),
+        ),
+      ),
+    );
+  const saveToken = editorialChange ? nextToken : current.saveToken;
+  queries.push(...checkedMedia.statements);
+  queries.push(
+    db
+      .update(PostsTable)
+      .set({
+        ...data,
+        saveToken,
+        updatedAt:
+          data.updatedAt ?? (editorialChange ? new Date() : current.updatedAt),
+        ...(publishing ||
+        (data.status !== undefined && data.status !== current.status)
+          ? {
+              publicationGeneration: sql`${PostsTable.publicationGeneration} + 1`,
+            }
+          : {}),
+        ...(publishing && snapshot
+          ? {
+              publicSnapshotJson: snapshot,
+              publicSlug: snapshot.slug,
+              publicContentJson: effective.contentJson,
+              publicContentRenderVersion: null,
+              publishedAt: new Date(snapshot.publishedAt! * 1000),
+            }
+          : {}),
+      })
+      .where(target)
+      .returning(),
+  );
+  return { queries, guards, saveToken };
 }
 
-/** Commit the exact body selected by Publish before rotating public caches. */
+export async function updatePost(
+  db: DB,
+  id: number,
+  data: PostChanges,
+  expected?: {
+    authorId: string | null;
+    generation: number;
+    saveToken?: string;
+  },
+  relations: PostRelations = {},
+  options: GuardedWriteOptions = {},
+) {
+  const current = await findPostById(db, id);
+  if (!current) return null;
+  const prepared = await preparePostWrite(
+    db,
+    current,
+    data,
+    expected ?? {
+      authorId: current.authorId,
+      generation: current.publicationGeneration,
+      saveToken: current.saveToken,
+    },
+    relations,
+    options,
+  );
+  const results = await db.batch(
+    prepared.queries as [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]],
+  );
+  return (results.at(-1) as (typeof PostsTable.$inferSelect)[]).length
+    ? await findPostById(db, id)
+    : null;
+}
+
+export async function buildPublicSnapshot(
+  db: DB,
+  post: StoredPost,
+): Promise<PublicPostSnapshot> {
+  const category =
+    post.categoryId == null
+      ? null
+      : await db
+          .select({ id: CategoriesTable.id, name: CategoriesTable.name })
+          .from(CategoriesTable)
+          .where(eq(CategoriesTable.id, post.categoryId))
+          .get();
+  return {
+    version: 1,
+    title: post.title,
+    summary: post.summary,
+    slug: post.slug,
+    readTimeInMinutes: post.readTimeInMinutes,
+    publishedAt: Math.floor((post.publishedAt ?? new Date()).getTime() / 1000),
+    updatedAt: Math.floor(post.updatedAt.getTime() / 1000),
+    contentJson: post.contentJson,
+    category: category ?? null,
+    tags: post.tags.map((tag) => ({
+      id: tag.id,
+      name: tag.name,
+      createdAt: Math.floor(tag.createdAt.getTime() / 1000),
+    })),
+    provenance: { metadata: "publication", body: "publication" },
+  };
+}
+
+/** Explicit publish also republishes a saved draft of an already-live post. */
 export async function beginPublication(
   db: DB,
-  post: Pick<
-    typeof PostsTable.$inferSelect,
-    | "id"
-    | "publicationGeneration"
-    | "status"
-    | "contentJson"
-    | "publishedAt"
-    | "authorId"
-    | "title"
-    | "slug"
-    | "summary"
-    | "visibility"
-    | "readTimeInMinutes"
-  >,
+  post: StoredPost,
+  options: GuardedWriteOptions = {},
 ) {
-  const [committed] = await db
-    .update(PostsTable)
-    .set({
-      publicationGeneration: sql`${PostsTable.publicationGeneration} + 1`,
-      ...(post.status === "published"
-        ? {
-            publicContentJson: post.contentJson,
-            publicContentRenderVersion: null,
-            publishedAt: post.publishedAt ?? new Date(),
-          }
-        : {}),
-      updatedAt: sql`${PostsTable.updatedAt}`,
-    })
-    .where(
-      and(
-        eq(PostsTable.id, post.id),
-        eq(PostsTable.status, post.status),
-        eq(PostsTable.publicationGeneration, post.publicationGeneration),
-        sql`${PostsTable.contentJson} IS ${post.contentJson == null ? null : JSON.stringify(post.contentJson)}`,
-        sql`${PostsTable.authorId} IS ${post.authorId}`,
-        sql`${PostsTable.publishedAt} IS ${post.publishedAt == null ? null : Math.floor(post.publishedAt.getTime() / 1000)}`,
-        eq(PostsTable.title, post.title),
-        eq(PostsTable.slug, post.slug),
-        sql`${PostsTable.summary} IS ${post.summary}`,
-        eq(PostsTable.visibility, post.visibility),
-        eq(PostsTable.readTimeInMinutes, post.readTimeInMinutes),
-      ),
-    )
-    .returning();
-  return committed ?? null;
+  const prepared = await preparePostWrite(
+    db,
+    post,
+    { updatedAt: post.updatedAt },
+    {
+      authorId: post.authorId,
+      generation: post.publicationGeneration,
+      saveToken: post.saveToken,
+    },
+    {},
+    { ...options, publish: post.status === "published" },
+  );
+  // Unpublishing still invalidates work created under the previous generation.
+  if (post.status !== "published") {
+    prepared.queries[prepared.queries.length - 1] = db
+      .update(PostsTable)
+      .set({
+        saveToken: crypto.randomUUID(),
+        publicationGeneration: sql`${PostsTable.publicationGeneration} + 1`,
+        updatedAt: sql`${PostsTable.updatedAt}`,
+      })
+      .where(
+        postWriteTarget(
+          post.id,
+          {
+            authorId: post.authorId,
+            generation: post.publicationGeneration,
+            saveToken: post.saveToken,
+          },
+          [...(options.guards ?? []), ...prepared.guards],
+        ),
+      )
+      .returning();
+  }
+  const results = await db.batch(
+    prepared.queries as [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]],
+  );
+  return (results.at(-1) as (typeof PostsTable.$inferSelect)[])[0] ?? null;
+}
+
+/** Derived public writes retain the editorial CAS and validate all media in the same batch. */
+async function writePublicProjection(
+  db: DB,
+  current: StoredPost,
+  data: PostChanges,
+  guards: SQL[],
+  ownOrigins?: readonly string[],
+) {
+  const state = {
+    authorId: current.authorId,
+    generation: current.publicationGeneration,
+    saveToken: current.saveToken,
+  };
+  // Derived writes keep the editor token, so compare the complete source snapshot too.
+  guards = [
+    ...guards,
+    sql`${PostsTable.publicSnapshotJson} IS ${current.publicSnapshotJson == null ? null : JSON.stringify(current.publicSnapshotJson)}`,
+  ];
+  const base = postWriteTarget(current.id, state, guards);
+  const documents = [
+    data.contentJson === undefined ? current.contentJson : data.contentJson,
+    data.publicContentJson === undefined
+      ? current.publicContentJson
+      : data.publicContentJson,
+    data.publicSnapshotJson === undefined
+      ? current.publicSnapshotJson
+      : data.publicSnapshotJson,
+    data.title === undefined ? current.title : data.title,
+    data.summary === undefined ? current.summary : data.summary,
+  ];
+  const media = await buildMediaReferenceWrite(db, {
+    sourceType: "post",
+    sourceId: String(current.id),
+    documents,
+    guard: exists(
+      db.select({ id: PostsTable.id }).from(PostsTable).where(base),
+    ),
+    ownOrigins,
+  });
+  const target = postWriteTarget(current.id, state, [
+    ...guards,
+    ...media.guards,
+  ]);
+  const checked = await buildMediaReferenceWrite(db, {
+    sourceType: "post",
+    sourceId: String(current.id),
+    documents,
+    guard: exists(
+      db.select({ id: PostsTable.id }).from(PostsTable).where(target),
+    ),
+    ownOrigins,
+  });
+  const result = await db.batch([
+    ...checked.statements,
+    db
+      .update(PostsTable)
+      .set({ ...data, updatedAt: current.updatedAt })
+      .where(target)
+      .returning({ id: PostsTable.id }),
+  ] as unknown as [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]]);
+  return (result.at(-1) as { id: number }[]).length
+    ? findPostById(db, current.id)
+    : null;
 }
 
 /** AI completion must not overwrite a later edit, manual summary, or publish. */
@@ -659,21 +1071,26 @@ export async function updatePublicationSummary(
   previousSummary: string | null,
   summary: string,
   sourceContent: typeof PostsTable.$inferInsert.contentJson,
+  options: { ownOrigins?: readonly string[] } = {},
 ) {
-  const [updated] = await db
-    .update(PostsTable)
-    .set({ summary, updatedAt: sql`${PostsTable.updatedAt}` })
-    .where(
-      and(
-        eq(PostsTable.id, id),
-        eq(PostsTable.status, "published"),
-        eq(PostsTable.publicationGeneration, generation),
-        sql`${PostsTable.summary} IS ${previousSummary}`,
-        sql`${PostsTable.contentJson} IS ${sourceContent == null ? null : JSON.stringify(sourceContent)}`,
-      ),
-    )
-    .returning({ id: PostsTable.id });
-  return updated ? await findPostById(db, id) : null;
+  const current = await findPostById(db, id);
+  if (!current?.publicSnapshotJson) return null;
+  const source = sourceContent == null ? null : JSON.stringify(sourceContent);
+  const changes: PostChanges = {
+    publicSnapshotJson: { ...current.publicSnapshotJson, summary },
+  };
+  return writePublicProjection(
+    db,
+    current,
+    changes,
+    [
+      eq(PostsTable.status, "published"),
+      eq(PostsTable.publicationGeneration, generation),
+      sql`${publicPostSummary} IS ${previousSummary}`,
+      sql`${PostsTable.publicContentJson} IS ${source}`,
+    ],
+    options.ownOrigins,
+  );
 }
 
 /**
@@ -688,42 +1105,101 @@ export async function batchUpdatePostsStatus(
   ids: Array<number>,
   status: PostStatus,
   authorId?: string,
+  options: {
+    expectedPosts?: StoredPost[];
+    revisions?: RevisionWrite[];
+    ownOrigins?: readonly string[];
+  } = {},
 ) {
-  if (ids.length === 0) return [];
-  const target = and(
-    inArray(PostsTable.id, ids),
-    ne(PostsTable.status, status),
-    authorId !== undefined ? eq(PostsTable.authorId, authorId) : undefined,
+  const loaded =
+    options.expectedPosts ??
+    (
+      await Promise.all([...new Set(ids)].map((id) => findPostById(db, id)))
+    ).filter((post): post is StoredPost => !!post);
+  const posts = loaded.filter(
+    (post) =>
+      ids.includes(post.id) &&
+      post.status !== status &&
+      (authorId === undefined || post.authorId === authorId),
   );
-
-  if (status === "published") {
-    // publishedAt is stored as a unix-timestamp integer (seconds); the D1
-    // driver rejects Date objects inside raw SQL templates, so bind seconds.
-    const now = Math.floor(Date.now() / 1000);
-    return await db
-      .update(PostsTable)
-      .set({
+  if (!posts.length) return [];
+  const now = new Date();
+  const plans = await Promise.all(
+    posts.map((post) =>
+      preparePostWrite(
+        db,
+        post,
+        {
+          status,
+          publishedAt:
+            status === "published"
+              ? (post.publishedAt ?? now)
+              : post.publishedAt,
+          updatedAt: post.updatedAt,
+        },
+        {
+          authorId: post.authorId,
+          generation: post.publicationGeneration,
+          saveToken: post.saveToken,
+        },
+        {},
+        {
+          revision: options.revisions?.find(
+            (revision) => revision.postId === post.id,
+          ),
+          ownOrigins: options.ownOrigins,
+        },
+      ),
+    ),
+  );
+  const allGuards = plans.flatMap((plan) => plan.guards);
+  const queries: BatchItem<"sqlite">[] = [];
+  const updateIndices: number[] = [];
+  for (const [index, post] of posts.entries()) {
+    // Earlier groups have committed their new token inside this same batch.
+    // Requiring that token makes a failed first guard suppress every later group.
+    const expectedStates = posts.map((candidate, i) => ({
+      id: candidate.id,
+      authorId: candidate.authorId,
+      generation: candidate.publicationGeneration + (i < index ? 1 : 0),
+      saveToken: i < index ? plans[i].saveToken : candidate.saveToken,
+    }));
+    const states = [
+      sql`NOT EXISTS (SELECT 1 FROM json_each(${JSON.stringify(expectedStates)}) expected WHERE NOT EXISTS (SELECT 1 FROM posts actual WHERE actual.id = json_extract(expected.value, '$.id') AND actual.author_id IS json_extract(expected.value, '$.authorId') AND actual.publication_generation = json_extract(expected.value, '$.generation') AND actual.save_token = json_extract(expected.value, '$.saveToken')))`,
+    ];
+    const plan = await preparePostWrite(
+      db,
+      post,
+      {
         status,
-        publicContentJson: sql`${PostsTable.contentJson}`,
-        publicContentRenderVersion: null,
-        publicationGeneration: sql`${PostsTable.publicationGeneration} + 1`,
-        publishedAt: sql`COALESCE(${PostsTable.publishedAt}, ${now})`,
-        updatedAt: sql`${PostsTable.updatedAt}`,
-      })
-      .where(target)
-      .returning({ id: PostsTable.id });
-  } else {
-    return await db
-      .update(PostsTable)
-      .set({
-        status,
-        publicationGeneration: sql`${PostsTable.publicationGeneration} + 1`,
-        publishedAt: sql`${PostsTable.publishedAt}`,
-        updatedAt: sql`${PostsTable.updatedAt}`,
-      })
-      .where(target)
-      .returning({ id: PostsTable.id });
+        publishedAt:
+          status === "published" ? (post.publishedAt ?? now) : post.publishedAt,
+        updatedAt: post.updatedAt,
+      },
+      {
+        authorId: post.authorId,
+        generation: post.publicationGeneration,
+        saveToken: post.saveToken,
+      },
+      {},
+      {
+        guards: [...states, ...allGuards],
+        revision: options.revisions?.find(
+          (revision) => revision.postId === post.id,
+        ),
+        ownOrigins: options.ownOrigins,
+      },
+      plans[index].saveToken,
+    );
+    queries.push(...plan.queries);
+    updateIndices.push(queries.length - 1);
   }
+  const results = await db.batch(
+    queries as [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]],
+  );
+  return updateIndices.flatMap(
+    (index) => results[index] as (typeof PostsTable.$inferSelect)[],
+  );
 }
 
 export async function touchPostUpdatedAt(db: DB, id: number) {
@@ -740,41 +1216,62 @@ export async function updatePublicContentSnapshot(
   id: number,
   publicContentJson: typeof PostsTable.$inferInsert.publicContentJson,
   renderVersion?: string,
-  expected?: { generation: number },
+  expected?: {
+    generation: number;
+    ownOrigins?: readonly string[];
+    sourceContent?: typeof PostsTable.$inferInsert.publicContentJson;
+  },
 ) {
-  const [updated] = await db
-    .update(PostsTable)
-    .set({
+  const current = await findPostById(db, id);
+  if (!current) return null;
+  const guards = expected
+    ? [
+        eq(PostsTable.publicationGeneration, expected.generation),
+        eq(PostsTable.status, "published"),
+        ...(expected.sourceContent !== undefined
+          ? [
+              sql`${PostsTable.publicContentJson} IS ${expected.sourceContent === null ? null : JSON.stringify(expected.sourceContent)}`,
+            ]
+          : []),
+      ]
+    : [];
+  return writePublicProjection(
+    db,
+    current,
+    {
       publicContentJson,
+      publicSnapshotJson: current.publicSnapshotJson
+        ? {
+            ...current.publicSnapshotJson,
+            contentJson: publicContentJson ?? null,
+          }
+        : null,
       ...(renderVersion !== undefined
         ? { publicContentRenderVersion: renderVersion }
         : {}),
-      // Snapshot rebuilds should not affect editorial ordering/history.
-      updatedAt: sql`${PostsTable.updatedAt}`,
-    })
-    .where(
-      and(
-        eq(PostsTable.id, id),
-        expected
-          ? eq(PostsTable.publicationGeneration, expected.generation)
-          : undefined,
-        expected ? eq(PostsTable.status, "published") : undefined,
-      ),
-    )
-    .returning({ id: PostsTable.id });
-  return updated ? await findPostById(db, id) : null;
+    },
+    guards,
+    expected?.ownOrigins,
+  );
 }
 
 export async function deletePost(
   db: DB,
   id: number,
-  expected?: { authorId: string | null; generation: number },
+  expected?: {
+    authorId: string | null;
+    generation: number;
+    saveToken?: string;
+  },
 ) {
   const [deleted] = await db
     .delete(PostsTable)
     .where(
       and(
         eq(PostsTable.id, id),
+        expected?.saveToken
+          ? eq(PostsTable.saveToken, expected.saveToken)
+          : undefined,
         expected
           ? sql`${PostsTable.authorId} IS ${expected.authorId}`
           : undefined,
@@ -798,7 +1295,9 @@ export async function slugExists(
   options: { excludeId?: number } = {},
 ): Promise<boolean> {
   const { excludeId } = options;
-  const conditions = [eq(PostsTable.slug, slug)];
+  const conditions = [
+    or(eq(PostsTable.slug, slug), eq(PostsTable.publicSlug, slug)),
+  ];
   if (excludeId) {
     conditions.push(ne(PostsTable.id, excludeId));
   }
@@ -818,7 +1317,12 @@ export async function findSimilarSlugs(
   baseSlug: string,
   options: { excludeId?: number } = {},
 ) {
-  const conditions = [like(PostsTable.slug, `${baseSlug}-%`)];
+  const conditions = [
+    or(
+      like(PostsTable.slug, `${baseSlug}-%`),
+      like(PostsTable.publicSlug, `${baseSlug}-%`),
+    )!,
+  ];
 
   // 如果是编辑文章，要排除掉自己，防止把自己算作冲突
   if (options.excludeId) {
@@ -826,11 +1330,19 @@ export async function findSimilarSlugs(
   }
 
   const results = await db
-    .select({ slug: PostsTable.slug })
+    .select({ slug: PostsTable.slug, publicSlug: PostsTable.publicSlug })
     .from(PostsTable)
     .where(and(...conditions));
 
-  return results.map((r) => r.slug);
+  return [
+    ...new Set(
+      results.flatMap((row) =>
+        [row.slug, row.publicSlug].filter(
+          (slug): slug is string => !!slug && slug.startsWith(`${baseSlug}-`),
+        ),
+      ),
+    ),
+  ];
 }
 
 export async function getRelatedPostIds(
@@ -842,37 +1354,44 @@ export async function getRelatedPostIds(
 
   // 1. Get current post ID and its tags
   const currentPost = await db.query.PostsTable.findFirst({
-    where: eq(PostsTable.slug, slug),
+    where: eq(publicPostSlug, slug),
     with: {
       postTags: true,
     },
-    columns: { id: true },
+    columns: { id: true, publicSnapshotJson: true },
   });
 
-  if (!currentPost || currentPost.postTags.length === 0) {
+  if (!currentPost) {
     return [];
   }
 
-  const tagIds = currentPost.postTags.map((pt) => pt.tagId);
+  const tagIds =
+    currentPost.publicSnapshotJson?.tags.map((tag) => tag.id) ??
+    currentPost.postTags.map((pt) => pt.tagId);
 
   // 2. Find posts that share at least one tag
   // Return only IDs, ordered by match count
   const matchingPosts = await db
     .select({
       id: PostsTable.id,
-      matchCount: sql<number>`count(${PostTagsTable.tagId})`.as("match_count"),
+      matchCount: sql<number>`count(${PublicPostTagsTable.tagId})`.as(
+        "match_count",
+      ),
     })
     .from(PostsTable)
-    .innerJoin(PostTagsTable, eq(PostsTable.id, PostTagsTable.postId))
+    .innerJoin(
+      PublicPostTagsTable,
+      eq(PostsTable.id, PublicPostTagsTable.postId),
+    )
     .where(
       and(
         ne(PostsTable.id, currentPost.id),
-        eq(PostsTable.status, "published"),
-        inArray(PostTagsTable.tagId, tagIds),
+        buildPostWhereClause({ publicOnly: true }),
+        inArray(PublicPostTagsTable.tagId, tagIds),
       ),
     )
     .groupBy(PostsTable.id)
-    .orderBy(desc(sql`match_count`), desc(PostsTable.publishedAt))
+    .orderBy(desc(sql`match_count`), desc(publicPostPublishedAt))
     .limit(limit);
 
   return matchingPosts.map((p) => p.id);
@@ -886,20 +1405,20 @@ export async function getPublicPostsByIds(db: DB, ids: Array<number>) {
   const posts = await db
     .select({
       id: PostsTable.id,
-      title: PostsTable.title,
-      summary: PostsTable.summary,
-      readTimeInMinutes: PostsTable.readTimeInMinutes,
-      slug: PostsTable.slug,
+      title: publicPostTitle,
+      summary: publicPostSummary,
+      readTimeInMinutes: publicPostReadTime,
+      slug: publicPostSlug,
       status: PostsTable.status,
       visibility: PostsTable.visibility,
       passwordChannel: PostsTable.passwordChannel,
-      publishedAt: PostsTable.publishedAt,
+      publishedAt: publicPostPublishedAt,
       pinnedAt: PostsTable.pinnedAt,
       skillId: PostsTable.skillId,
       authorId: PostsTable.authorId,
       author: user.name,
       createdAt: PostsTable.createdAt,
-      updatedAt: PostsTable.updatedAt,
+      updatedAt: publicPostUpdatedAt,
       publicContentRenderVersion: PostsTable.publicContentRenderVersion,
       publicationGeneration: PostsTable.publicationGeneration,
     })
@@ -911,6 +1430,7 @@ export async function getPublicPostsByIds(db: DB, ids: Array<number>) {
 }
 
 const POST_LIST_COLUMNS = {
+  saveToken: PostsTable.saveToken,
   id: PostsTable.id,
   title: PostsTable.title,
   summary: PostsTable.summary,
@@ -930,6 +1450,17 @@ const POST_LIST_COLUMNS = {
   publicContentRenderVersion: PostsTable.publicContentRenderVersion,
   publicationGeneration: PostsTable.publicationGeneration,
 } as const;
+
+const { saveToken: _saveToken, ...PUBLIC_BASE_COLUMNS } = POST_LIST_COLUMNS;
+const PUBLIC_POST_LIST_COLUMNS = {
+  ...PUBLIC_BASE_COLUMNS,
+  title: publicPostTitle,
+  summary: publicPostSummary,
+  slug: publicPostSlug,
+  readTimeInMinutes: publicPostReadTime,
+  publishedAt: publicPostPublishedAt,
+  updatedAt: publicPostUpdatedAt,
+};
 
 async function addPublicCoverImages(
   db: DB,
@@ -1000,13 +1531,13 @@ export async function getPublicPostsPage(
 
   const [pagePosts, totalRows] = await Promise.all([
     db
-      .select(POST_LIST_COLUMNS)
+      .select(PUBLIC_POST_LIST_COLUMNS)
       .from(PostsTable)
       .leftJoin(user, eq(PostsTable.authorId, user.id))
       .where(pageWhereClause)
       .orderBy(
         desc(PostsTable.pinnedAt),
-        desc(PostsTable.publishedAt),
+        desc(publicPostPublishedAt),
         desc(PostsTable.id),
       )
       .limit(limit)
@@ -1022,7 +1553,7 @@ export async function getPublicPostsPage(
   // the regular list above so they don't occupy a timestamp slot.
   if (!options.paginatePinned && offset === 0) {
     const pinnedPosts = await db
-      .select(POST_LIST_COLUMNS)
+      .select(PUBLIC_POST_LIST_COLUMNS)
       .from(PostsTable)
       .leftJoin(user, eq(PostsTable.authorId, user.id))
       .where(and(publicWhereClause, isNotNull(PostsTable.pinnedAt)))
@@ -1036,16 +1567,15 @@ export async function getPublicPostsPage(
     const postIds = items.map((p) => p.id);
     const tagsResults = await db
       .select({
-        postId: PostTagsTable.postId,
+        postId: PublicPostTagsTable.postId,
         tag: {
-          id: TagsTable.id,
-          name: TagsTable.name,
-          createdAt: TagsTable.createdAt,
+          id: PublicPostTagsTable.tagId,
+          name: PublicPostTagsTable.name,
+          createdAt: PublicPostTagsTable.createdAt,
         },
       })
-      .from(PostTagsTable)
-      .innerJoin(TagsTable, eq(PostTagsTable.tagId, TagsTable.id))
-      .where(inArray(PostTagsTable.postId, postIds));
+      .from(PublicPostTagsTable)
+      .where(inArray(PublicPostTagsTable.postId, postIds));
 
     const tagsByPostId = new Map<number, Array<Tag>>();
     for (const result of tagsResults) {
@@ -1075,15 +1605,17 @@ export async function findAdjacentPosts(
   next: AdjacentPostRow | null;
 }> {
   const current = await db.query.PostsTable.findFirst({
-    where: eq(PostsTable.slug, slug),
-    columns: { id: true, publishedAt: true },
+    where: eq(publicPostSlug, slug),
+    columns: { id: true, publishedAt: true, publicSnapshotJson: true },
   });
 
   if (!current?.publishedAt) {
     return { previous: null, next: null };
   }
 
-  const currentPublishedAt = current.publishedAt;
+  const currentPublishedAt =
+    current.publicSnapshotJson?.publishedAt ??
+    Math.floor(current.publishedAt.getTime() / 1000);
   const currentId = current.id;
   const baseConditions = buildPostWhereClause({ publicOnly: true });
 
@@ -1091,31 +1623,31 @@ export async function findAdjacentPosts(
     const bounds =
       pinnedDir === "prev"
         ? or(
-            lt(PostsTable.publishedAt, currentPublishedAt),
+            lt(publicPostPublishedAt, currentPublishedAt),
             and(
-              eq(PostsTable.publishedAt, currentPublishedAt),
+              eq(publicPostPublishedAt, currentPublishedAt),
               lt(PostsTable.id, currentId),
             ),
           )
         : or(
-            gt(PostsTable.publishedAt, currentPublishedAt),
+            gt(publicPostPublishedAt, currentPublishedAt),
             and(
-              eq(PostsTable.publishedAt, currentPublishedAt),
+              eq(publicPostPublishedAt, currentPublishedAt),
               gt(PostsTable.id, currentId),
             ),
           );
 
     const order =
       pinnedDir === "prev"
-        ? [desc(PostsTable.publishedAt), desc(PostsTable.id)]
-        : [asc(PostsTable.publishedAt), asc(PostsTable.id)];
+        ? [desc(publicPostPublishedAt), desc(PostsTable.id)]
+        : [asc(publicPostPublishedAt), asc(PostsTable.id)];
 
     return db
       .select({
         id: PostsTable.id,
-        title: PostsTable.title,
-        slug: PostsTable.slug,
-        publishedAt: PostsTable.publishedAt,
+        title: publicPostTitle,
+        slug: publicPostSlug,
+        publishedAt: publicPostPublishedAt,
       })
       .from(PostsTable)
       .where(and(baseConditions, bounds))

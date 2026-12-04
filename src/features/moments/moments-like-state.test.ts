@@ -1,8 +1,10 @@
+import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MomentLikesTable, MomentsTable, user } from "@/lib/db/schema";
 import { createNodeD1 } from "../../../tests/node-d1";
 import { GetMomentLikeStateInputSchema } from "./moments.schema";
 import {
+  getMomentForEdit,
   getMomentLikeState,
   getPublicMomentsPage,
   toggleMomentLike,
@@ -33,24 +35,31 @@ let storage: ReturnType<typeof createNodeD1>;
 function context(userId: string) {
   return {
     db: storage.db,
-    env: {},
-    session: { user: { id: userId, role: "user" } },
+    env: {
+      BETTER_AUTH_SECRET: "test-only-secret",
+      BETTER_AUTH_URL: "https://example.test",
+      ADMIN_EMAIL: "super@example.test",
+      GITHUB_CLIENT_ID: "test-client",
+      GITHUB_CLIENT_SECRET: "test-client-secret",
+      DOMAIN: "example.test",
+    },
+    session: {
+      user: { id: userId, email: `${userId}@example.test`, role: "user" },
+    },
     executionCtx: { waitUntil: vi.fn() },
   } as unknown as Parameters<typeof toggleMomentLike>[0];
 }
 beforeEach(async () => {
   cache.clear();
   storage = createNodeD1();
-  await storage.db
-    .insert(user)
-    .values(
-      ["alice", "bob"].map((id) => ({
-        id,
-        name: id,
-        email: `${id}@example.test`,
-        updatedAt: new Date(),
-      })),
-    );
+  await storage.db.insert(user).values(
+    ["alice", "bob"].map((id) => ({
+      id,
+      name: id,
+      email: `${id}@example.test`,
+      updatedAt: new Date(),
+    })),
+  );
   await storage.db
     .insert(MomentsTable)
     .values([1, 2, 3, 4].map((id) => ({ id, images: [], content: null })));
@@ -87,6 +96,55 @@ describe("uncached authenticated Moment like state", () => {
       await getMomentLikeState(context("alice"), { momentIds: [] }),
     ).toEqual({ likedIds: [], likeCounts: {} });
     expect(cache.size).toBe(0);
+  });
+
+  it("excludes tokens from every shared public page and reads uncached owner-checked management baselines", async () => {
+    await storage.db
+      .update(MomentsTable)
+      .set({ authorUserId: "alice", saveToken: "private-token-one" })
+      .where(eq(MomentsTable.id, 1));
+    const alice = context("alice");
+    alice.session.user.role = "admin";
+    const page = await getPublicMomentsPage(alice, { offset: 0, limit: 4 });
+    expect(page.items.every((item) => !("saveToken" in item))).toBe(true);
+    expect(JSON.stringify([...cache.values()])).not.toContain(
+      "private-token-one",
+    );
+    expect(await getMomentForEdit(alice, { id: 1 })).toMatchObject({
+      error: null,
+      data: { id: 1, saveToken: "private-token-one" },
+    });
+    expect(
+      (await getMomentForEdit(context("bob"), { id: 1 })).error?.reason,
+    ).toBe("PERMISSION_DENIED");
+    const snapshot = structuredClone(page);
+    await storage.db
+      .update(MomentsTable)
+      .set({ authorUserId: "bob", saveToken: "private-token-two" })
+      .where(eq(MomentsTable.id, 1));
+    expect((await getMomentForEdit(alice, { id: 1 })).error?.reason).toBe(
+      "PERMISSION_DENIED",
+    );
+    expect(await getMomentForEdit(context("bob"), { id: 1 })).toMatchObject({
+      error: null,
+      data: { id: 1, authorUserId: "bob", saveToken: "private-token-two" },
+    });
+    const superAdmin = context("super");
+    superAdmin.env.ADMIN_EMAIL = "super@example.test";
+    superAdmin.session.user.email = "super@example.test";
+    expect(await getMomentForEdit(superAdmin, { id: 1 })).toMatchObject({
+      error: null,
+      data: { id: 1, saveToken: "private-token-two" },
+    });
+    expect((await getMomentForEdit(alice, { id: 999 })).error?.reason).toBe(
+      "NOT_FOUND",
+    );
+    expect(await getPublicMomentsPage(alice, { offset: 0, limit: 4 })).toEqual(
+      snapshot,
+    );
+    expect(JSON.stringify([...cache.values()])).not.toContain(
+      "private-token-two",
+    );
   });
 
   it("bounds input to at most one allowed page and rejects invalid IDs", () => {

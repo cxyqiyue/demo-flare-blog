@@ -19,6 +19,7 @@ import {
   webhookEndpointSchema,
 } from "@/features/webhook/webhook.schema";
 import type { Messages } from "@/lib/i18n";
+import { ConfigSecretActionSchema } from "./config-secrets.schema";
 
 export const AI_BLOG_SKILL_TYPES = ["blog", "docs", "newsletter"] as const;
 
@@ -324,6 +325,19 @@ export const CONFIG_SECTIONS = [
   "friendLinks",
 ] as const;
 export type ConfigSection = (typeof CONFIG_SECTIONS)[number];
+export type ConfigSectionRevisions = Record<ConfigSection, number>;
+export const ConfigSectionRevisionsSchema = z.record(
+  z.enum(CONFIG_SECTIONS),
+  z.number().int().nonnegative(),
+);
+
+// Settings drafts may contain redacted credential slots. Validate the resolved
+// configuration only after applying server-side keep/replace/clear actions.
+export const SettingsNotificationConfigSchema = NotificationConfigSchema.extend(
+  {
+    webhooks: z.array(z.object(webhookEndpointSchema.shape)).optional(),
+  },
+);
 
 export const UpdateSystemConfigSectionInputSchema = z.discriminatedUnion(
   "section",
@@ -368,6 +382,71 @@ export type UpdateSystemConfigSectionInput = z.infer<
   typeof UpdateSystemConfigSectionInputSchema
 >;
 
+const settingsRevisionFields = {
+  expectedRevision: z.number().int().nonnegative(),
+  secrets: z.array(ConfigSecretActionSchema).max(500).default([]),
+};
+// Keep each literal section paired with its own data schema. Mapping/filtering
+// the options array widens the object union and loses that relationship.
+export const UpdateSystemSettingsSectionInputSchema = z
+  .discriminatedUnion("section", [
+    UpdateSystemConfigSectionInputSchema.options[0].extend({
+      ...settingsRevisionFields,
+      expectedNotificationRevision: z.number().int().nonnegative().optional(),
+    }),
+    z.object({
+      section: z.literal("notification"),
+      data: SettingsNotificationConfigSchema,
+      ...settingsRevisionFields,
+    }),
+    UpdateSystemConfigSectionInputSchema.options[2].extend(
+      settingsRevisionFields,
+    ),
+    UpdateSystemConfigSectionInputSchema.options[3].extend(
+      settingsRevisionFields,
+    ),
+    UpdateSystemConfigSectionInputSchema.options[4].extend(
+      settingsRevisionFields,
+    ),
+    UpdateSystemConfigSectionInputSchema.options[5].extend(
+      settingsRevisionFields,
+    ),
+    UpdateSystemConfigSectionInputSchema.options[6].extend(
+      settingsRevisionFields,
+    ),
+    UpdateSystemConfigSectionInputSchema.options[7].extend(
+      settingsRevisionFields,
+    ),
+    UpdateSystemConfigSectionInputSchema.options[8].extend(
+      settingsRevisionFields,
+    ),
+    UpdateSystemConfigSectionInputSchema.options[9].extend(
+      settingsRevisionFields,
+    ),
+    UpdateSystemConfigSectionInputSchema.options[10].extend(
+      settingsRevisionFields,
+    ),
+    UpdateSystemConfigSectionInputSchema.options[11].extend(
+      settingsRevisionFields,
+    ),
+  ])
+  .superRefine((input, ctx) => {
+    if (
+      input.section === "email" &&
+      input.emailNotifications &&
+      input.expectedNotificationRevision === undefined
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["expectedNotificationRevision"],
+        message: "Notification revision is required for coupled email settings",
+      });
+    }
+  });
+export type UpdateSystemSettingsSectionInput = z.infer<
+  typeof UpdateSystemSettingsSectionInputSchema
+>;
+
 export const SystemConfigSchema = z.object({
   email: EmailConfigSchema.optional(),
   notification: NotificationConfigSchema.optional(),
@@ -390,7 +469,9 @@ export const createSystemConfigFormSchema = (messages: Messages) =>
       .object({
         admin: SystemConfigSchema.shape.notification.unwrap().shape.admin,
         user: SystemConfigSchema.shape.notification.unwrap().shape.user,
-        webhooks: z.array(createWebhookEndpointFormSchema(messages)).optional(),
+        webhooks: z
+          .array(z.object(createWebhookEndpointFormSchema(messages).shape))
+          .optional(),
       })
       .optional(),
     subscription: SystemConfigSchema.shape.subscription,

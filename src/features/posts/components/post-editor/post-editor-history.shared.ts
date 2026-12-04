@@ -75,6 +75,7 @@ export function getRevisionReasonColorClass(
 
 export function getRestoreErrorMessage(reason: string) {
   switch (reason) {
+    case "POST_SAVE_CONFLICT":
     case "POST_STATE_CHANGED":
       return m.editor_action_post_state_changed();
     case "POST_NOT_FOUND":
@@ -90,6 +91,8 @@ export function getRestoreErrorMessage(reason: string) {
 
 export function getDeleteErrorMessage(reason: string) {
   switch (reason) {
+    case "POST_SAVE_CONFLICT":
+      return m.editor_action_post_state_changed();
     default:
       return m.editor_action_unknown_error();
   }

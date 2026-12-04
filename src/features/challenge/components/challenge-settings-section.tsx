@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { useFormContext } from "react-hook-form";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/features/config/components/secret-input";
 import type { SystemConfig } from "@/features/config/config.schema";
 import { isFuwari } from "@/lib/theme-mode";
 import { cn } from "@/lib/utils";
@@ -258,7 +259,7 @@ export function ChallengeSettingsSection() {
               {m.settings_turnstile_field_secret_key_label()}
             </label>
             <div className="relative group/input">
-              <Input
+              <SecretInput
                 id="challenge-turnstile-secret-key"
                 type="password"
                 placeholder={m.settings_turnstile_field_secret_key_ph()}
@@ -546,7 +547,7 @@ function FuwariChallengeSettingsSection({
                 {m.settings_turnstile_field_secret_key_label()}
               </span>
               <div className="relative">
-                <Input
+                <SecretInput
                   id="challenge-turnstile-secret-key"
                   type="password"
                   placeholder={m.settings_turnstile_field_secret_key_ph()}

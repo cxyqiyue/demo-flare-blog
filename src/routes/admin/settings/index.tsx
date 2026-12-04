@@ -21,6 +21,7 @@ import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { FormProvider, useForm } from "react-hook-form";
 import { toast } from "sonner";
+import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import ConfirmationModal from "@/components/ui/confirmation-modal";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -41,9 +42,11 @@ import type {
   UpdateSystemConfigSectionInput,
 } from "@/features/config/config.schema";
 import {
+  CONFIG_SECTIONS,
   createSystemConfigFormSchema,
   DEFAULT_CONFIG,
 } from "@/features/config/config.schema";
+import { isConfigSectionConflict } from "@/features/config/config-secrets.schema";
 import { useSystemConfigFormSync } from "@/features/config/hooks/use-system-config-form-sync";
 import { useSystemSetting } from "@/features/config/hooks/use-system-setting";
 import {
@@ -72,7 +75,28 @@ const EMAIL_NOTIFICATION_SAVED_PATHS = [
   "notification.user.emailEnabled",
 ] as const;
 
+const SettingsSearchSchema = z.object({
+  section: z
+    .enum([
+      "site",
+      "email",
+      "ai",
+      "image-hosting",
+      "challenge",
+      "wechat-verify",
+      "webhook",
+      "subscription",
+      "cloudflare",
+      "storage",
+      "maintenance",
+      "integrations",
+    ])
+    .catch("site")
+    .optional(),
+});
+
 export const Route = createFileRoute("/admin/settings/")({
+  validateSearch: SettingsSearchSchema,
   ssr: false,
   beforeLoad: requireSuperAdminRoute,
   component: RouteComponent,
@@ -162,8 +186,25 @@ function RouteComponent() {
       label: m.settings_tab_mcp(),
     },
   ] as const;
-  const [activeTab, setActiveTab] =
+  const { section: linkedSection = "site" } = SettingsSearchSchema.parse(
+    Route.useSearch(),
+  );
+  const navigate = Route.useNavigate();
+  const [localTab, setLocalTab] =
     useState<(typeof tabItems)[number]["value"]>("site");
+  const activeTab = isFlare ? linkedSection : localTab;
+  const setActiveTab = (value: (typeof tabItems)[number]["value"]) => {
+    if (isFlare) {
+      void navigate({
+        search: (previous: z.infer<typeof SettingsSearchSchema>) => ({
+          ...previous,
+          section: value,
+        }),
+      });
+    } else {
+      setLocalTab(value);
+    }
+  };
   const formRef = useRef<HTMLFormElement>(null);
   const tabsScrollRef = useRef<HTMLDivElement>(null);
   const hasMountedRef = useRef(false);
@@ -196,6 +237,16 @@ function RouteComponent() {
     formState: { isSubmitting, isDirty, dirtyFields },
     getValues,
   } = methods;
+
+  const activeSection = TAB_SECTION[activeTab];
+  const currentSectionDirty = activeSection
+    ? Boolean(dirtyFields[activeSection]) ||
+      (activeSection === "email" &&
+        Boolean(
+          dirtyFields.notification?.admin?.channels?.email ||
+            dirtyFields.notification?.user?.emailEnabled,
+        ))
+    : false;
 
   // Block navigation when there are unsaved changes
   const {
@@ -257,7 +308,7 @@ function RouteComponent() {
       if (!section) return;
 
       try {
-        await saveSettingsSection({
+        const receipt = await saveSettingsSection({
           data: {
             section,
             data: data[section],
@@ -280,22 +331,27 @@ function RouteComponent() {
           } as UpdateSystemConfigSectionInput,
         });
         toast.success(m.settings_toast_save_success());
-        // Advance only the saved section's baseline; other sections stay dirty.
         const baseline = methods.formState.defaultValues ?? DEFAULT_CONFIG;
-        const current = getValues();
         const state = sectionSaveState(
           baseline as SystemConfig,
           data,
-          current,
+          getValues(),
           section,
           section === "email" ? EMAIL_NOTIFICATION_SAVED_PATHS : [],
+          receipt.settings.config,
         );
         reset(state.defaults);
-        // Recompute nested dirty fields, not only a dirty section root.
-        reset(current, { keepDefaultValues: true });
+        reset(
+          { ...state.defaults, ...Object.fromEntries(state.edits) },
+          { keepDefaultValues: true },
+        );
         saveSucceededRef.current = true;
-      } catch {
-        toast.error(m.settings_toast_save_error());
+      } catch (error) {
+        toast.error(
+          isConfigSectionConflict(error)
+            ? m.settings_stale_conflict()
+            : m.settings_toast_save_error(),
+        );
       }
     });
 
@@ -304,34 +360,58 @@ function RouteComponent() {
     if (!hasLoadedSettings) return;
     await withSaveProtection(async () => {
       await handleSubmit(async (data) => {
+        let defaults = (methods.formState.defaultValues ??
+          DEFAULT_CONFIG) as SystemConfig;
         try {
-          for (const section of new Set(Object.values(TAB_SECTION))) {
+          for (const section of CONFIG_SECTIONS) {
             if (!section || !dirtyFields[section]) continue;
-            await saveSettingsSection({
+            const receipt = await saveSettingsSection({
               data: {
                 section,
                 data: data[section],
+                ...(section === "email"
+                  ? {
+                      emailNotifications: {
+                        admin: {
+                          channels: {
+                            email:
+                              data.notification?.admin?.channels?.email ?? true,
+                          },
+                        },
+                        user: {
+                          emailEnabled:
+                            data.notification?.user?.emailEnabled ?? true,
+                        },
+                      },
+                    }
+                  : {}),
               } as UpdateSystemConfigSectionInput,
             });
-            // Keep each successful section clean even if a later save fails.
-            const current = getValues();
             const state = sectionSaveState(
-              (methods.formState.defaultValues ??
-                DEFAULT_CONFIG) as SystemConfig,
+              defaults,
               data,
-              current,
+              getValues(),
               section,
+              section === "email" ? EMAIL_NOTIFICATION_SAVED_PATHS : [],
+              receipt.settings.config,
             );
-            reset(state.defaults);
-            reset(current, { keepDefaultValues: true });
+            defaults = state.defaults;
+            reset(defaults);
+            reset(
+              { ...defaults, ...Object.fromEntries(state.edits) },
+              { keepDefaultValues: true },
+            );
           }
-          const current = getValues();
-          const state = formSaveState(data, current);
-          reset(state.defaults);
-          reset(current, { keepDefaultValues: true });
-          saveSucceededRef.current = state.shouldProceed;
-        } catch {
-          toast.error(m.settings_toast_save_error());
+          saveSucceededRef.current = formSaveState(
+            defaults,
+            getValues(),
+          ).shouldProceed;
+        } catch (error) {
+          toast.error(
+            isConfigSectionConflict(error)
+              ? m.settings_stale_conflict()
+              : m.settings_toast_save_error(),
+          );
         }
       })();
     });
@@ -484,9 +564,19 @@ function RouteComponent() {
             <FlareAdminHeader
               title={m.settings_header_title()}
               description={m.settings_header_desc()}
+              status={
+                isSubmitting
+                  ? m.settings_btn_saving()
+                  : currentSectionDirty
+                    ? m.settings_unsaved_title()
+                    : m.settings_section_saved()
+              }
               actions={
                 TAB_SECTION[activeTab] ? (
-                  <Button type="submit" disabled={isSubmitting || !isDirty}>
+                  <Button
+                    type="submit"
+                    disabled={isSubmitting || !currentSectionDirty}
+                  >
                     {isSubmitting ? (
                       <Loader2 size={16} className="animate-spin" />
                     ) : (
@@ -517,6 +607,13 @@ function RouteComponent() {
                     >
                       <Icon size={16} />
                       <span>{label}</span>
+                      {TAB_SECTION[value] &&
+                      dirtyFields[TAB_SECTION[value]!] ? (
+                        <span
+                          className="ml-auto size-1.5 shrink-0 rounded-full bg-primary"
+                          aria-label={m.settings_unsaved_title()}
+                        />
+                      ) : null}
                     </TabsTrigger>
                   ))}
                 </TabsList>
@@ -544,10 +641,19 @@ function RouteComponent() {
                 ))}
               </div>
             </Tabs>
-            {isDirty && TAB_SECTION[activeTab] ? (
-              <div className="sticky bottom-[max(1rem,env(safe-area-inset-bottom))] z-40 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-3 shadow-lg">
-                <span className="text-sm">{m.settings_unsaved_title()}</span>
-                <Button type="submit" disabled={isSubmitting}>
+            {TAB_SECTION[activeTab] ? (
+              <div className="flare-settings-savebar">
+                <span role="status" className="text-sm">
+                  {isSubmitting
+                    ? m.settings_btn_saving()
+                    : currentSectionDirty
+                      ? m.settings_unsaved_title()
+                      : m.settings_section_saved()}
+                </span>
+                <Button
+                  type="submit"
+                  disabled={isSubmitting || !currentSectionDirty}
+                >
                   {isSubmitting
                     ? m.settings_btn_saving()
                     : m.settings_btn_save()}

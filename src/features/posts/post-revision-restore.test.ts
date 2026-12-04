@@ -18,6 +18,7 @@ import * as RevisionService from "./services/post-revisions.service";
 const media = vi.hoisted(() => ({ readable: vi.fn(async () => true) }));
 vi.mock("@/features/media/service/post-media-access.service", () => ({
   assertPostMediaReferencesReadable: media.readable,
+  mediaOwnOrigins: () => ["https://example.com"],
 }));
 vi.mock("@/features/posts/data/post-media.data", () => ({
   syncPostMedia: vi.fn(async () => {}),
@@ -188,7 +189,7 @@ describe("revision restore with real D1 adapter", () => {
       postId: f.post.id,
       revisionId: f.revision.id,
     });
-    expect(result.error?.reason).toBe("POST_STATE_CHANGED");
+    expect(result.error?.reason).toBe("POST_SAVE_CONFLICT");
     expect(await snapshot(f.post.id)).toEqual(before);
   });
 

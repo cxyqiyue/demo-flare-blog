@@ -7,6 +7,7 @@ import {
   PostCategoriesTable,
   PostsTable,
   PostTagsTable,
+  PublicPostTagsTable,
   TagsTable,
   user,
 } from "@/lib/db/schema";
@@ -49,6 +50,10 @@ export async function readArchiveRows(db: DB, input: StartExportInput) {
     .from(PostTagsTable)
     .innerJoin(TagsTable, eq(TagsTable.id, PostTagsTable.tagId))
     .where(inArray(PostTagsTable.postId, selected));
+  const publicTags = await db
+    .select()
+    .from(PublicPostTagsTable)
+    .where(inArray(PublicPostTagsTable.postId, selected));
   const assignments = await db
     .select()
     .from(PostCategoriesTable)
@@ -83,6 +88,19 @@ export async function readArchiveRows(db: DB, input: StartExportInput) {
         authorEmail,
         contentJson: post.contentJson,
         publicContentJson: post.publicContentJson,
+        publicSnapshotJson: post.publicSnapshotJson,
+        publicSlug: post.publicSlug,
+        publicTags: post.publicSnapshotJson
+          ? post.publicSnapshotJson.tags.map((tag) => ({
+              name: tag.name,
+              createdAt: new Date(tag.createdAt * 1000).toISOString(),
+            }))
+          : publicTags
+              .filter((tag) => tag.postId === post.id)
+              .map((tag) => ({
+                name: tag.name,
+                createdAt: tag.createdAt.toISOString(),
+              })),
         publicContentRenderVersion: post.publicContentRenderVersion,
         passwordChannel: post.passwordChannel,
         passwordHint: post.passwordHint,
@@ -98,8 +116,16 @@ export async function readArchiveRows(db: DB, input: StartExportInput) {
             createdAt: tag.createdAt.toISOString(),
           })),
         category: byCategory.get(assignment?.categoryId ?? -1) ?? null,
-        publicCategory:
-          byCategory.get(assignment?.publicCategoryId ?? -1) ?? null,
+        publicCategory: post.publicSnapshotJson
+          ? post.publicSnapshotJson.category
+            ? {
+                name: post.publicSnapshotJson.category.name,
+                createdAt:
+                  byCategory.get(post.publicSnapshotJson.category.id)
+                    ?.createdAt ?? post.createdAt.toISOString(),
+              }
+            : null
+          : (byCategory.get(assignment?.publicCategoryId ?? -1) ?? null),
       };
     }),
     comments: comments.map(({ comment, userEmail }) => ({

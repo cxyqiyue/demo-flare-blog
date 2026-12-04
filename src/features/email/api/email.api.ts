@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { resolveSettingsTestConfig } from "@/features/config/api/settings-test-config";
 import * as ConfigService from "@/features/config/service/config.service";
 import { TestEmailConnectionSchema } from "@/features/email/email.schema";
 import * as EmailService from "@/features/email/service/email.service";
@@ -15,9 +16,19 @@ export const testEmailConnectionFn = createServerFn({
 })
   .middleware([superAdminMiddleware])
   .inputValidator(TestEmailConnectionSchema)
-  .handler(({ context, data }) =>
-    EmailService.testEmailConnection(context, data),
-  );
+  .handler(async ({ context, data }) => {
+    const resolved = await resolveSettingsTestConfig(
+      context,
+      "email",
+      { email: data },
+      data.expectedRevision,
+      data.secrets,
+    );
+    return EmailService.testEmailConnection(context, {
+      ...data,
+      password: resolved.email?.password ?? "",
+    });
+  });
 
 export const unsubscribeByTokenFn = createServerFn({
   method: "POST",

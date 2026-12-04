@@ -7,7 +7,6 @@ import {
   McpPostSetTagsOutputSchema,
 } from "../schema/mcp-tags.schema";
 import {
-  ensureTagIdsByNames,
   serializeMcpTag,
 } from "../service/mcp-tags.service";
 
@@ -37,17 +36,15 @@ export const postsSetTagsTool = defineMcpTool({
       };
     }
 
-    const tagIds = await ensureTagIdsByNames(context, args.tagNames);
-    await TagService.setPostTags(context, {
-      postId: args.postId,
-      tagIds,
-    });
+    const saved = await TagService.setPostTagsByNames(context, { postId: args.postId, saveToken: args.saveToken ?? post.saveToken, tagNames: args.tagNames });
+    if (saved.error) return { content: [{ type: "text" as const, text: saved.error.reason }], isError: true };
 
     const tags = await TagService.getTagsByPostId(context, {
       postId: args.postId,
     });
     const output = {
       postId: args.postId,
+      saveToken: saved.data.saveToken,
       tags: tags.map(serializeMcpTag),
     };
 

@@ -102,20 +102,27 @@ export async function createFolderMarker(env: Env, folderKey: string) {
 /**
  * Copy a single object to a new key, preserving metadata.
  */
-export async function copyObject(
+export async function copyObjectWithVersion(
   env: Env,
   sourceKey: string,
   targetKey: string,
-): Promise<boolean> {
+): Promise<{ success: boolean; version?: string }> {
   const object = await env.R2.get(sourceKey);
-  if (!object) return false;
-  // The condition is evaluated atomically by R2; a HEAD-then-PUT check races.
+  if (!object) return { success: false };
   const copied = await env.R2.put(targetKey, object.body, {
     onlyIf: { etagDoesNotMatch: "*" },
     httpMetadata: object.httpMetadata,
     customMetadata: object.customMetadata,
   });
-  return copied !== null;
+  return { success: copied !== null, version: object.version };
+}
+
+export async function copyObject(
+  env: Env,
+  sourceKey: string,
+  targetKey: string,
+): Promise<boolean> {
+  return (await copyObjectWithVersion(env, sourceKey, targetKey)).success;
 }
 
 /**

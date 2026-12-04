@@ -24,6 +24,7 @@ export const McpPostsListInputSchema = z.object({
 });
 
 export const McpPostSummarySchema = z.object({
+  saveToken: z.string().optional().describe("Opaque edit token. Send it back on the next mutation."),
   createdAt: z.iso.datetime().describe("Post creation time."),
   id: z.number().describe("Numeric post ID."),
   publishedAt: z.iso.datetime().nullable().describe("Publish time, if any."),
@@ -44,6 +45,7 @@ export const McpPostsListOutputSchema = z.object({
 });
 
 export const McpPostByIdInputSchema = z.object({
+  saveToken: z.string().min(1).optional(),
   id: z.number().describe("Numeric post ID."),
 });
 
@@ -69,6 +71,7 @@ export const McpPostDeleteOutputSchema = z.object({
 export const McpPostUpdateInputSchema = z
   .object({
     id: z.number().describe("Numeric post ID to update."),
+    saveToken: z.string().min(1).optional(),
     title: z.string().optional().describe("Post title."),
     summary: z.string().nullable().optional().describe("Post summary."),
     slug: z.string().optional().describe("Post slug."),
@@ -109,6 +112,7 @@ export const McpPostUpdateInputSchema = z
   );
 
 export const McpPostSetVisibilityInputSchema = z.object({
+  saveToken: z.string().min(1).optional(),
   id: z.number().describe("Numeric post ID."),
   visibility: z
     .enum(POST_STATUSES)
@@ -132,6 +136,7 @@ export const McpPostSetVisibilityInputSchema = z.object({
 });
 
 export const McpPostSetVisibilityOutputSchema = z.object({
+  saveToken: z.string().optional(),
   id: z.number().describe("Numeric post ID."),
   operation: z
     .enum(["publish", "unpublish"])

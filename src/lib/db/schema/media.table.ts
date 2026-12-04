@@ -13,6 +13,7 @@ export const MediaTable = sqliteTable(
   {
     id,
     provider: text().notNull().default("r2"),
+    providerIdentity: text("provider_identity"),
     key: text().notNull().unique(),
     url: text().notNull(),
     fileName: text("file_name").notNull(),

@@ -1,4 +1,5 @@
 import { and, eq, sql } from "drizzle-orm";
+import { buildMediaReferenceWrite } from "@/features/media/data/media-references.data";
 import { AboutArticleTable } from "@/lib/db/schema";
 
 export async function findAboutArticle(db: DB) {
@@ -28,15 +29,33 @@ export async function upsertAboutArticle(
   db: DB,
   data: { title: string; markdown: string },
 ) {
-  const [article] = await db
+  const media = await buildMediaReferenceWrite(db, {
+    sourceType: "about",
+    sourceId: "global",
+    documents: [data.title, data.markdown],
+    guard: sql`1`,
+  });
+  const guard = and(...media.guards)!;
+  const write = db
     .insert(AboutArticleTable)
-    .values(data)
+    .select(sql`
+      SELECT NULL, ${data.title}, ${data.markdown}, NULL, NULL, unixepoch(), unixepoch()
+      WHERE ${guard}
+    `)
     .onConflictDoUpdate({
       target: sql`1 = 1`,
       set: { ...data, renderedHtml: null, renderVersion: null },
+      setWhere: guard,
     })
     .returning();
-  return article;
+  const [first, ...rest] = media.statements;
+  if (!first) throw new Error("MEDIA_REFERENCE_WRITE_REQUIRED");
+  const results = await db.batch([first, ...rest, write]);
+  const articles = results[
+    results.length - 1
+  ] as unknown as (typeof AboutArticleTable.$inferSelect)[];
+  if (!articles[0]) throw new Error("MEDIA_DELETE_RESERVED");
+  return articles[0];
 }
 
 export async function updateAboutArticle(

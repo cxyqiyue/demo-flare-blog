@@ -28,11 +28,13 @@ import { updateCategoryFn } from "./api";
 
 function createDb(existing?: { id: number; name: string }) {
   const get = vi.fn().mockResolvedValue(existing);
-  const where = vi.fn().mockResolvedValue(undefined);
+  const returning = vi.fn(() => ({}));
+  const where = vi.fn(() => ({ returning }));
   const set = vi.fn(() => ({ where }));
   const update = vi.fn(() => ({ set }));
   return {
     select: vi.fn(() => ({ from: () => ({ where: () => ({ get }) }) })),
+    batch: vi.fn().mockResolvedValue([[], []]),
     update,
     set,
     where,

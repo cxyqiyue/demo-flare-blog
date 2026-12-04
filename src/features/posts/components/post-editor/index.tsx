@@ -1,9 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { useBlocker } from "@tanstack/react-router";
 import type { JSONContent, Editor as TiptapEditor } from "@tiptap/react";
-import { History, Loader2 } from "lucide-react";
+import { ChevronDown, History, Loader2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import TextareaAutosize from "react-textarea-autosize";
 import { Editor } from "@/components/tiptap-editor";
 import { Button } from "@/components/ui/button";
 import ConfirmationModal from "@/components/ui/confirmation-modal";
@@ -42,6 +43,7 @@ export function PostEditor({
 }: PostEditorProps) {
   // Initialize post state from initialData (always provided)
   const [post, setPost] = useState<PostEditorData>(() => ({
+    saveToken: initialData.saveToken,
     title: initialData.title,
     summary: initialData.summary,
     slug: initialData.slug,
@@ -79,7 +81,8 @@ export function PostEditor({
       const tagIds = localTagsEdited.current
         ? current.tagIds
         : serverTagIdsRef.current;
-      if (!localTagsEdited.current) previousLocalTags.current = [...tagIds].sort().join(",");
+      if (!localTagsEdited.current)
+        previousLocalTags.current = [...tagIds].sort().join(",");
       if (
         tagIds === current.tagIds &&
         current.isSynced === initialData.isSynced
@@ -113,10 +116,17 @@ export function PostEditor({
   const useAutoSaveReturn = useAutoSave({
     post,
     onSave,
+    setPost,
   });
 
-  const { saveStatus, lastSaved, setError, markSaved, flushSave } =
-    useAutoSaveReturn;
+  const {
+    saveStatus,
+    lastSaved,
+    error: saveError,
+    setError,
+    markSaved,
+    flushSave,
+  } = useAutoSaveReturn;
 
   const { proceed, reset, status } = useBlocker({
     shouldBlockFn: () =>
@@ -305,21 +315,14 @@ export function PostEditor({
   const handleRestoreApplied = useCallback(
     ({
       snapshot,
+      saveToken,
     }: {
-      snapshot: {
-        title: string;
-        summary: string | null;
-        slug: string;
-        status: PostEditorData["status"];
-        publishedAt: string | null;
-        readTimeInMinutes: number;
-        contentJson: PostEditorData["contentJson"];
-        tagIds: Array<number>;
-        categoryId?: number | null;
-      };
+      snapshot: PostRevisionSnapshot;
+      saveToken?: string;
     }) => {
       const hasPublicCache = post.hasPublicCache;
       const restoredPost: PostEditorData = {
+        saveToken: saveToken ?? post.saveToken,
         title: snapshot.title,
         summary: snapshot.summary ?? "",
         slug: snapshot.slug,
@@ -350,13 +353,7 @@ export function PostEditor({
       setEditorRenderKey(`editor:${initialData.id}:${Date.now()}`);
       markSaved(restoredPost);
     },
-    [
-      editorMode,
-      initialData.id,
-      markSaved,
-      post.hasPublicCache,
-      resetMarkdownSource,
-    ],
+    [editorMode, initialData.id, markSaved, post, resetMarkdownSource],
   );
 
   const currentSnapshot = useMemo<PostRevisionSnapshot>(
@@ -386,7 +383,7 @@ export function PostEditor({
 
   if (isFlare) {
     return (
-      <div className="flare-post-editor min-w-0 space-y-5 pb-12">
+      <div className="flare-post-editor min-w-0 space-y-4">
         <ConfirmationModal
           isOpen={status === "blocked"}
           onClose={() => reset?.()}
@@ -409,8 +406,34 @@ export function PostEditor({
               );
           }}
           onProcess={handleProcessData}
+          onSave={() => {
+            void (async () => {
+              try {
+                await flushMarkdown();
+                await flushSave();
+              } catch (error) {
+                setError(
+                  error instanceof Error &&
+                    error.message.includes("POST_SAVE_CONFLICT")
+                    ? "POST_SAVE_CONFLICT"
+                    : "AUTO_SAVE_FAILED",
+                );
+              }
+            })();
+          }}
+          isSaveDirty={
+            useAutoSaveReturn.isDirty || isConverting || saveStatus === "ERROR"
+          }
           onOpenAi={() => setIsAiOpen(true)}
         />
+        {saveError === "POST_SAVE_CONFLICT" ? (
+          <p
+            role="alert"
+            className="rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive"
+          >
+            {m.editor_action_post_state_changed()}
+          </p>
+        ) : null}
         <AiArticlePanel
           editor={editorMode === "wysiwyg" ? editorInstance : null}
           open={isAiOpen}
@@ -422,38 +445,71 @@ export function PostEditor({
           postId={initialData.id}
           isOpen={isHistoryOpen}
           onClose={() => setIsHistoryOpen(false)}
+          expectedSaveToken={post.saveToken}
           currentSnapshot={currentSnapshot}
           allTags={allTags}
           onRestoreApplied={handleRestoreApplied}
         />
-        <FlareAdminPanel>
-          <div className="mb-5 max-w-sm">
-            <CategorySelect
-              value={post.categoryId ?? null}
-              onChange={(categoryId) => handlePostChange({ categoryId })}
-              canCreate={canEditAuthor}
+        <details className="flare-editor-metadata rounded-2xl border border-border/60 bg-card">
+          <summary>
+            <div className="min-w-0 flex-1">
+              <span className="block text-sm font-semibold">
+                {m.editor_metadata_title()}
+              </span>
+              <span className="block text-xs text-muted-foreground">
+                {m.editor_metadata_desc()}
+              </span>
+            </div>
+            <span className="shrink-0 rounded-full bg-muted px-2 py-1 text-xs">
+              {post.visibility === "private"
+                ? m.editor_visibility_private()
+                : post.visibility === "password"
+                  ? m.editor_visibility_password()
+                  : m.editor_visibility_public()}
+            </span>
+            <ChevronDown size={16} className="shrink-0 text-muted-foreground" />
+          </summary>
+          <div className="p-4 sm:p-5">
+            <div className="mb-5 max-w-sm">
+              <CategorySelect
+                value={post.categoryId ?? null}
+                onChange={(categoryId) => handlePostChange({ categoryId })}
+                canCreate={canEditAuthor}
+              />
+            </div>
+            <PostEditorMetadata
+              post={post}
+              isGeneratingSlug={isGeneratingSlug}
+              isCalculatingReadTime={isCalculatingReadTime}
+              isGeneratingSummary={isGeneratingSummary}
+              isGeneratingTags={isGeneratingTags}
+              isGeneratingPassword={isGeneratingPassword}
+              canEditAuthor={canEditAuthor}
+              authorCandidates={authorCandidates}
+              onPostChange={handlePostChange}
+              onGenerateSlug={handleGenerateSlug}
+              onCalculateReadTime={handleCalculateReadTime}
+              onGenerateSummary={handleGenerateSummary}
+              onGenerateTags={handleGenerateTags}
+              onGeneratePassword={handleGeneratePassword}
             />
           </div>
-          <PostEditorMetadata
-            post={post}
-            isGeneratingSlug={isGeneratingSlug}
-            isCalculatingReadTime={isCalculatingReadTime}
-            isGeneratingSummary={isGeneratingSummary}
-            isGeneratingTags={isGeneratingTags}
-            isGeneratingPassword={isGeneratingPassword}
-            canEditAuthor={canEditAuthor}
-            authorCandidates={authorCandidates}
-            onPostChange={handlePostChange}
-            onGenerateSlug={handleGenerateSlug}
-            onCalculateReadTime={handleCalculateReadTime}
-            onGenerateSummary={handleGenerateSummary}
-            onGenerateTags={handleGenerateTags}
-            onGeneratePassword={handleGeneratePassword}
-          />
-        </FlareAdminPanel>
+        </details>
         <div className="grid min-w-0 gap-5 min-[1600px]:grid-cols-[minmax(0,1fr)_14rem]">
-          <FlareAdminPanel className="min-w-0">
-            <div className="mb-4 flex flex-wrap items-center gap-2">
+          <FlareAdminPanel className="flare-editor-paper min-w-0">
+            <label className="mb-6 block">
+              <span className="sr-only">{m.editor_title_placeholder()}</span>
+              <TextareaAutosize
+                value={post.title}
+                onChange={(event) =>
+                  handlePostChange({ title: event.target.value })
+                }
+                minRows={1}
+                placeholder={m.editor_title_placeholder()}
+                className="flare-editor-title"
+              />
+            </label>
+            <div className="mb-4 flex flex-wrap items-center gap-2 border-b border-border/50 pb-3">
               {(
                 [
                   { key: "wysiwyg", label: m.editor_mode_wysiwyg() },
@@ -567,6 +623,7 @@ export function PostEditor({
           postId={initialData.id}
           isOpen={isHistoryOpen}
           onClose={() => setIsHistoryOpen(false)}
+          expectedSaveToken={post.saveToken}
           currentSnapshot={currentSnapshot}
           allTags={allTags}
           onRestoreApplied={handleRestoreApplied}
@@ -750,6 +807,7 @@ export function PostEditor({
         postId={initialData.id}
         isOpen={isHistoryOpen}
         onClose={() => setIsHistoryOpen(false)}
+        expectedSaveToken={post.saveToken}
         currentSnapshot={currentSnapshot}
         allTags={allTags}
         onRestoreApplied={handleRestoreApplied}

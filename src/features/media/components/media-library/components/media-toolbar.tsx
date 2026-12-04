@@ -278,7 +278,8 @@ export function MediaToolbar({
             />
             <Input
               type="search"
-              aria-label={m.nav_search()}
+              aria-label={m.media_search_placeholder()}
+              placeholder={m.media_search_placeholder()}
               value={searchQuery}
               onChange={(event) => onSearchChange(event.target.value)}
               className="pl-9"
@@ -291,7 +292,7 @@ export function MediaToolbar({
                 checked={unusedOnly}
                 onChange={(event) => onUnusedOnlyChange(event.target.checked)}
               />
-              未使用
+              {m.media_filter_unused()}
             </label>
             <select
               aria-label={m.media_sort_label()}
@@ -319,27 +320,35 @@ export function MediaToolbar({
               type="button"
               variant="outline"
               onClick={() => onViewChange(view === "grid" ? "table" : "grid")}
-              aria-label={view === "grid" ? "切换列表视图" : "切换网格视图"}
+              aria-label={
+                view === "grid" ? m.media_view_list() : m.media_view_grid()
+              }
             >
               {view === "grid" ? <List size={17} /> : <LayoutGrid size={17} />}
             </Button>
             {onNewFolder ? (
               <Button type="button" variant="outline" onClick={onNewFolder}>
                 <FolderPlus size={16} />
-                新建文件夹
+                {m.media_new_folder_btn()}
               </Button>
             ) : null}
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2 rounded-xl bg-muted/40 p-3">
-          <Button type="button" variant="ghost" size="sm" onClick={onSelectAll}>
+        <div className="flare-admin-batch-bar">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={onSelectAll}
+            aria-label={m.media_select_all()}
+          >
             <CheckSquare size={15} />
             {selectedCount} / {totalCount}
           </Button>
           {selectedCount ? (
             <>
               <select
-                aria-label="复制格式"
+                aria-label={m.media_copy_format_label()}
                 value={copyFormat}
                 onChange={(event) =>
                   onCopyFormatChange(event.target.value as CopyLinkFormat)
@@ -370,7 +379,7 @@ export function MediaToolbar({
                   onClick={onMove}
                 >
                   <FolderInput size={15} />
-                  移动
+                  {m.media_move_btn()}
                 </Button>
               ) : null}
               {canDelete ? (
@@ -382,7 +391,7 @@ export function MediaToolbar({
                   className="text-destructive"
                 >
                   <Trash2 size={15} />
-                  删除
+                  {m.media_preview_btn_delete()}
                 </Button>
               ) : null}
             </>

@@ -7,6 +7,7 @@ import {
 import type { Locale } from "@/lib/i18n";
 import { m } from "@/paraglide/messages";
 import {
+  cleanupIncompleteImports,
   commitImportPost,
   readImportCheckpoint,
   reserveImportPost,
@@ -22,6 +23,7 @@ import {
   validateNativeArchive,
 } from "../native-archive.schema";
 import { isPrivateTaskStorageKey } from "../private-storage";
+import { normalizeArchivePublication } from "./archive-public-snapshot";
 import {
   archiveUrlMapper,
   collectArchiveMediaReferences,
@@ -98,6 +100,7 @@ export async function restoreNativePost(
   locale: Locale,
   initialWarnings: string[] = [],
 ) {
+  source = normalizeArchivePublication(source);
   if (!/^[a-z0-9][a-z0-9-]*$/.test(source.slug))
     throw new ImportValidationError("Invalid Post slug");
   const prior = await readImportCheckpoint(env, taskId, entryId);
@@ -136,6 +139,9 @@ export async function restoreNativePost(
     [
       source.contentJson,
       source.publicContentJson,
+      source.publicSnapshotJson,
+      source.title,
+      source.summary,
       sourceComments.map((comment) => comment.content),
     ],
     aliases,
@@ -164,11 +170,7 @@ export async function restoreNativePost(
     (item) =>
       `/images/${targets.get(mediaIdentityKey(normalizeMediaIdentity(item.provider, item.key)!))!}`,
   );
-  const post = {
-    ...source,
-    contentJson: mapArchiveStrings(source.contentJson, rewrite),
-    publicContentJson: mapArchiveStrings(source.publicContentJson, rewrite),
-  };
+  const post = mapArchiveStrings(source, rewrite);
   // A published Post without an archived snapshot cannot be repaired with the editable body.
   if (post.status === "published" && post.publicContentJson === null) {
     post.status = "draft";
@@ -208,25 +210,41 @@ export async function restoreNativePost(
   );
   if (!checkpoint)
     return { title: post.title, slug: post.slug, skipped: true, warnings };
-  for (const item of media) {
-    const bytes = files[item.path];
-    if (!bytes || bytes.byteLength !== item.sizeInBytes)
-      throw new ImportValidationError("Missing archive media bytes");
-    await env.R2.put(item.targetKey, bytes, {
-      httpMetadata: { contentType: item.mimeType },
-      customMetadata: { importTask: taskId, originalName: item.fileName },
-    });
+  if (checkpoint.phase === "completed")
+    return {
+      title: checkpoint.title,
+      slug: checkpoint.slug,
+      warnings: checkpoint.warnings,
+    };
+  try {
+    for (const item of media) {
+      const bytes = files[item.path];
+      if (!bytes || bytes.byteLength !== item.sizeInBytes)
+        throw new ImportValidationError("Missing archive media bytes");
+      await env.R2.put(item.targetKey, bytes, {
+        httpMetadata: { contentType: item.mimeType },
+        customMetadata: { importTask: taskId, originalName: item.fileName },
+      });
+    }
+    await commitImportPost(
+      env,
+      taskId,
+      entryId,
+      post,
+      authorId,
+      comments,
+      archive.pageViews.filter((view) => view.postId === source.id),
+      media,
+      checkpoint,
+    );
+  } catch (error) {
+    const current = await readImportCheckpoint(env, taskId, entryId);
+    if (
+      current?.phase === "rolled-back" &&
+      current.checkpointToken === checkpoint.checkpointToken
+    )
+      await cleanupIncompleteImports(env, taskId);
+    throw error;
   }
-  await commitImportPost(
-    env,
-    taskId,
-    entryId,
-    post,
-    authorId,
-    comments,
-    archive.pageViews.filter((view) => view.postId === source.id),
-    media,
-    checkpoint,
-  );
   return { title: post.title, slug: post.slug, warnings };
 }

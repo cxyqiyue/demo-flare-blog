@@ -1,15 +1,29 @@
 import { blogConfig } from "@/blog.config";
 import { disableKv, enableKv } from "@/features/cache/kv-write-guard";
-import { toAdminSystemConfigSummary } from "@/features/config/config.dto";
+import {
+  toAdminSystemConfigSummary,
+  toSystemSettingsDto,
+} from "@/features/config/config.dto";
 import type {
   AiProviderInstance,
   ChallengeProvider,
+  ConfigSection,
   EmailNotificationSettings,
   SiteConfig,
   SystemConfig,
   UpdateSystemConfigSectionInput,
+  UpdateSystemSettingsSectionInput,
 } from "@/features/config/config.schema";
-import { DEFAULT_CONFIG } from "@/features/config/config.schema";
+import {
+  CONFIG_SECTIONS,
+  DEFAULT_CONFIG,
+  SystemConfigSchema,
+} from "@/features/config/config.schema";
+import { applyConfigSecretActions } from "@/features/config/config-secrets";
+import {
+  type ConfigSecretAction,
+  ConfigSectionConflictError,
+} from "@/features/config/config-secrets.schema";
 import * as ConfigRepo from "@/features/config/data/config.data";
 import { FullSiteConfigSchema } from "@/features/config/site-config.schema";
 import type { SocialLink } from "@/features/config/utils/social-platforms";
@@ -20,6 +34,13 @@ import type {
 import * as Storage from "@/features/media/data/media.storage";
 import { purgeSiteCDNCache } from "@/lib/invalidate";
 
+function configOwnOrigins(env: Env): string[] {
+  return [
+    env.DOMAIN,
+    env.BETTER_AUTH_URL,
+    (env as Env & { CDN_DOMAIN?: string }).CDN_DOMAIN,
+  ].filter((value): value is string => !!value);
+}
 const DEFAULT_SMTP_PORT = 465;
 const RESEND_SMTP_HOST = "smtp.resend.com";
 const RESEND_SMTP_USERNAME = "resend";
@@ -521,6 +542,15 @@ export async function getSystemConfig(
   return resolveSystemConfig(await ConfigRepo.getSystemConfig(context.db));
 }
 
+/** A dedicated, revisioned browser contract. Internal callers retain raw getSystemConfig. */
+export async function getSystemSettings(context: DbContext) {
+  const state = await ConfigRepo.getSystemConfigState(context.db);
+  return toSystemSettingsDto(
+    resolveSystemConfig(state.config),
+    state.sectionRevisions,
+  );
+}
+
 /** Read the limited, credential-free overview for ordinary administrators. */
 export async function getAdminSystemConfigSummary(
   context: DbContext & { executionCtx: ExecutionContext },
@@ -542,7 +572,10 @@ export async function updateSystemConfig(
   const mutation = await ConfigRepo.mutateSystemConfig(
     context.db,
     (current) => {
-      const next = resolveSystemConfig(data);
+      let next = resolveSystemConfig(data);
+      const previous = resolveSystemConfig(current);
+      for (const section of CONFIG_SECTIONS)
+        next = applyConfigSecretActions(previous, next, section, [], false);
       return {
         config: next,
         purgeCdn:
@@ -550,6 +583,7 @@ export async function updateSystemConfig(
           hasLinkAccessModeChanged(current, next),
       };
     },
+    configOwnOrigins(context.env),
   );
 
   // The pending generation is committed with the config. If purge fails, a
@@ -592,32 +626,62 @@ export function mergeEmailNotificationSettings(
 
 export async function updateSystemConfigSection(
   context: DbContext & { executionCtx: ExecutionContext },
-  input: UpdateSystemConfigSectionInput,
+  input: UpdateSystemConfigSectionInput | UpdateSystemSettingsSectionInput,
 ) {
-  const mutation = await ConfigRepo.mutateSystemConfig(context.db, (stored) => {
-    const currentConfig = resolveSystemConfig(stored);
-    const nextConfig = resolveSystemConfig({
-      ...currentConfig,
-      [input.section]: input.data,
-      ...(input.section === "email" && input.emailNotifications
-        ? {
-            notification: mergeEmailNotificationSettings(
-              currentConfig.notification,
-              input.emailNotifications,
-            ),
-          }
-        : {}),
-    });
+  const strict = "expectedRevision" in input;
+  const mutation = await ConfigRepo.mutateSystemConfig(
+    context.db,
+    (stored, revisions) => {
+      if (strict && input.expectedRevision !== revisions[input.section])
+        throw new ConfigSectionConflictError(input.section);
+      if (
+        strict &&
+        input.section === "email" &&
+        input.emailNotifications &&
+        input.expectedNotificationRevision !== revisions.notification
+      )
+        throw new ConfigSectionConflictError("notification");
+      const currentConfig = resolveSystemConfig(stored);
+      const draft = resolveSystemConfig({
+        ...currentConfig,
+        [input.section]: input.data,
+        ...(input.section === "email" && input.emailNotifications
+          ? {
+              notification: mergeEmailNotificationSettings(
+                currentConfig.notification,
+                input.emailNotifications,
+              ),
+            }
+          : {}),
+      });
 
-    return {
-      config: nextConfig,
-      purgeCdn:
-        (input.section === "site" &&
-          hasSiteConfigChanged(currentConfig, nextConfig)) ||
-        (input.section === "imageHosting" &&
-          hasLinkAccessModeChanged(currentConfig, nextConfig)),
-    };
-  });
+      const nextConfig = applyConfigSecretActions(
+        currentConfig,
+        draft,
+        input.section,
+        strict ? input.secrets : [],
+        strict,
+      );
+      if (strict) SystemConfigSchema.parse(nextConfig);
+      return {
+        config: nextConfig,
+        changedSections: strict
+          ? [
+              input.section,
+              ...(input.section === "email" && input.emailNotifications
+                ? ["notification" as const]
+                : []),
+            ]
+          : undefined,
+        purgeCdn:
+          (input.section === "site" &&
+            hasSiteConfigChanged(currentConfig, nextConfig)) ||
+          (input.section === "imageHosting" &&
+            hasLinkAccessModeChanged(currentConfig, nextConfig)),
+      };
+    },
+    configOwnOrigins(context.env),
+  );
 
   if (mutation.purgePending) {
     await purgeSiteCDNCache(context.env);
@@ -632,7 +696,42 @@ export async function updateSystemConfigSection(
     await syncKvPreference(context);
   }
 
-  return { success: true };
+  return {
+    success: true,
+    settings: toSystemSettingsDto(mutation.config, mutation.sectionRevisions),
+  };
+}
+
+export async function updateSystemSettingsSection(
+  context: DbContext & { executionCtx: ExecutionContext },
+  input: UpdateSystemSettingsSectionInput,
+) {
+  return updateSystemConfigSection(context, input);
+}
+
+/** Resolve saved test credentials only after checking the caller's revision. */
+export async function resolveSettingsTestConfig(
+  context: DbContext,
+  section: ConfigSection,
+  draft: SystemConfig,
+  expectedRevision: number | undefined,
+  secrets: readonly ConfigSecretAction[] | undefined,
+) {
+  if (secrets === undefined && expectedRevision === undefined) return draft; // Explicit legacy test values remain supported.
+  const state = await ConfigRepo.getSystemConfigState(context.db);
+  if (
+    expectedRevision === undefined ||
+    expectedRevision !== state.sectionRevisions[section]
+  )
+    throw new ConfigSectionConflictError(section);
+  const current = resolveSystemConfig(state.config);
+  return applyConfigSecretActions(
+    current,
+    { ...current, ...draft },
+    section,
+    secrets,
+    true,
+  );
 }
 
 export async function uploadSiteAsset(

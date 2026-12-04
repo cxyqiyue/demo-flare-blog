@@ -7,6 +7,7 @@ import {
   getCloudflareUsage,
   refreshCloudflareUsage,
 } from "@/features/cloudflare-usage/service/cloudflare-usage.service";
+import { resolveSettingsTestConfig } from "@/features/config/api/settings-test-config";
 import * as ConfigService from "@/features/config/service/config.service";
 import { sendEmail } from "@/features/email/service/email.service";
 import { NOTIFICATION_EVENT } from "@/features/notification/notification.schema";
@@ -40,13 +41,20 @@ export const testCloudflareConnectionFn = createServerFn({
   method: "POST",
 })
   .inputValidator(TestCloudflareConnectionInputSchema)
-  .middleware([adminMiddleware])
-  .handler(({ data, context }) =>
-    testCloudflareConnection(
+  .middleware([superAdminMiddleware])
+  .handler(async ({ data, context }) => {
+    const resolved = await resolveSettingsTestConfig(
+      context,
+      "cloudflareAnalytics",
+      { cloudflareAnalytics: { apiToken: data.apiToken } },
+      data.expectedRevision,
+      data.secrets,
+    );
+    return testCloudflareConnection(
       context.env.CLOUDFLARE_ACCOUNT_ID ?? "",
-      data.apiToken,
-    ),
-  );
+      resolved.cloudflareAnalytics?.apiToken ?? "",
+    );
+  });
 
 export const testCloudflareAlertEmailFn = createServerFn({
   method: "POST",

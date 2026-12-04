@@ -1,10 +1,11 @@
-import { eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { z } from "zod";
 import * as AiService from "@/features/ai/ai.service";
 import * as CacheService from "@/features/cache/cache.service";
 import * as EdgeCacheService from "@/features/cache/edge-cache.service";
 import {
   assertPostMediaReferencesReadable,
+  mediaOwnOrigins,
   rewritePostMediaUrls,
 } from "@/features/media/service/post-media-access.service";
 import {
@@ -12,8 +13,8 @@ import {
   PUBLIC_LIST_VISIBILITIES,
 } from "@/features/posts/data/helper";
 import { syncPostMedia } from "@/features/posts/data/post-media.data";
-import * as PostRevisionRepo from "@/features/posts/data/post-revisions.data";
 import * as PostRepo from "@/features/posts/data/posts.data";
+import { projectPublicPost } from "@/features/posts/data/public-snapshot";
 import { POST_RENDER_VERSION } from "@/features/posts/render-version";
 import type {
   AdjacentPostsResponse,
@@ -45,7 +46,6 @@ import {
   UNAUTHENTICATED_VIEWER,
   type ViewerAccess,
 } from "@/features/posts/services/post-access.service";
-import { logPostAutoSnapshot } from "@/features/posts/services/post-auto-snapshot.logging";
 import * as PostAutoSnapshotService from "@/features/posts/services/post-auto-snapshot.service";
 import {
   convertToPlainText,
@@ -63,15 +63,29 @@ import { calculatePostHash } from "@/features/posts/utils/sync";
 import { generateTableOfContents } from "@/features/posts/utils/toc";
 import * as SearchService from "@/features/search/service/search.service";
 import { isSuperAdmin } from "@/lib/auth/access";
-import { CategoriesTable, PostCategoriesTable } from "@/lib/db/schema";
+import { CategoriesTable } from "@/lib/db/schema";
 import { err, ok } from "@/lib/errors";
 import { createAuthError } from "@/lib/errors/request-errors";
 import { purgePostCDNCache } from "@/lib/invalidate";
+import {
+  hashSnapshot,
+  prepareAutoRevision,
+  toRevisionSnapshot,
+} from "./post-revisions.service";
 
-function stripPublicContentJson<T extends { publicContentJson?: unknown }>(
-  post: T,
-): Omit<T, "publicContentJson"> {
-  const { publicContentJson: _publicContentJson, ...rest } = post;
+function stripPublicContentJson<
+  T extends {
+    publicContentJson?: unknown;
+    publicSnapshotJson?: unknown;
+    publicSlug?: unknown;
+  },
+>(post: T): Omit<T, "publicContentJson" | "publicSnapshotJson" | "publicSlug"> {
+  const {
+    publicContentJson: _publicContentJson,
+    publicSnapshotJson: _publicSnapshotJson,
+    publicSlug: _publicSlug,
+    ...rest
+  } = post;
   return rest;
 }
 
@@ -215,12 +229,17 @@ export async function findPostBySlug(
           post.id,
           contentJson,
           POST_RENDER_VERSION,
-          { generation: post.publicationGeneration },
+          {
+            generation: post.publicationGeneration,
+            ownOrigins: mediaOwnOrigins(context.env),
+            sourceContent: post.publicContentJson,
+          },
         ).then(() => undefined),
       );
     }
 
     const {
+      saveToken: _saveToken,
       passwordHash: _passwordHash,
       passwordCipher: _passwordCipher,
       ...safePost
@@ -253,6 +272,8 @@ export async function findPostBySlug(
     return post && !post.gate
       ? {
           ...post,
+          authorId: gateMeta.authorId,
+          author: gateMeta.author,
           contentJson: await rewritePostMediaUrls(context, post.contentJson),
         }
       : post;
@@ -423,7 +444,9 @@ export async function generateSummaryByPostId({
   postId: number;
   generation?: number;
 }) {
-  const post = await PostRepo.findPostById(context.db, postId);
+  const post = await (generation === undefined
+    ? PostRepo.findPostById(context.db, postId)
+    : PostRepo.findPublishedSnapshotById(context.db, postId));
 
   if (!post) {
     return err({ reason: "POST_NOT_FOUND" });
@@ -438,7 +461,8 @@ export async function generateSummaryByPostId({
   ) {
     return err({ reason: "POST_STATE_CHANGED" });
   }
-  const sourceContent = post.contentJson;
+  const sourceContent =
+    generation === undefined ? post.contentJson : post.publicContentJson;
   const plainText = convertToPlainText(
     generation !== undefined ? post.publicContentJson : post.contentJson,
   );
@@ -448,20 +472,39 @@ export async function generateSummaryByPostId({
 
   const { summary } = await AiService.summarizeText(context, plainText);
 
-  const updatedPost = await PostRepo.updatePublicationSummary(
-    context.db,
-    post.id,
-    generation ?? post.publicationGeneration,
-    post.summary,
-    summary,
-    sourceContent,
-  );
+  const updatedPost =
+    generation === undefined
+      ? await PostRepo.updatePost(
+          context.db,
+          post.id,
+          { summary },
+          {
+            authorId: post.authorId,
+            generation: post.publicationGeneration,
+            saveToken: post.saveToken,
+          },
+          {},
+          { ownOrigins: mediaOwnOrigins(context.env) },
+        )
+      : await PostRepo.updatePublicationSummary(
+          context.db,
+          post.id,
+          generation,
+          post.summary,
+          summary,
+          sourceContent,
+          { ownOrigins: mediaOwnOrigins(context.env) },
+        );
 
   if (!updatedPost) {
     return err({ reason: "POST_NOT_FOUND" });
   }
 
-  return ok(stripPublicContentJson(updatedPost));
+  return ok(
+    stripPublicContentJson(
+      generation === undefined ? updatedPost : projectPublicPost(updatedPost),
+    ),
+  );
 }
 
 // ============ Admin Service Methods ============
@@ -520,7 +563,7 @@ export async function createEmptyPost(context: OwnerContext) {
 
   // No cache/index operations for drafts
 
-  return { id: post.id };
+  return { id: post.id, saveToken: post.saveToken };
 }
 
 export async function getPosts(context: OwnerContext, data: GetPostsInput) {
@@ -645,6 +688,9 @@ export async function updatePost(
     return err({ reason: "PERMISSION_DENIED" });
   }
 
+  if (data.saveToken !== undefined && data.saveToken !== existingPost.saveToken)
+    return err({ reason: "POST_SAVE_CONFLICT" });
+
   // 密码门禁：编辑器传来明文 password（不含 passwordHash/passwordCipher）。
   // 服务端在此派生安全字段后落库，确保明文/杂凑的生成只在服务端完成。
   const {
@@ -733,24 +779,29 @@ export async function updatePost(
     tagIds.every((tagId) => existingPost.tags.some((tag) => tag.id === tagId))
       ? undefined
       : tagIds;
-  const updatedPost =
-    Object.values(persisted).some((value) => value !== undefined) ||
+  const hasEditorialChange =
+    Object.entries(persisted).some(
+      ([key, value]) =>
+        value !== undefined && !["pinnedAt", "updatedAt"].includes(key),
+    ) ||
     categoryId !== undefined ||
-    effectiveTagIds !== undefined
-      ? await PostRepo.updatePost(
-          context.db,
-          data.id,
-          persisted,
-          {
-            authorId: existingPost.authorId,
-            generation: existingPost.publicationGeneration,
-          },
-          { categoryId, tagIds: effectiveTagIds },
-        )
-      : existingPost;
-  if (!updatedPost) {
-    return err({ reason: "POST_NOT_FOUND" });
-  }
+    effectiveTagIds !== undefined;
+  const revision = hasEditorialChange
+    ? await prepareAutoRevision(context.db, existingPost)
+    : undefined;
+  const updatedPost = await PostRepo.updatePost(
+    context.db,
+    data.id,
+    persisted,
+    {
+      authorId: existingPost.authorId,
+      generation: existingPost.publicationGeneration,
+      saveToken: data.saveToken ?? existingPost.saveToken,
+    },
+    { categoryId, tagIds: effectiveTagIds },
+    { revision, ownOrigins: mediaOwnOrigins(context.env) },
+  );
+  if (!updatedPost) return err({ reason: "POST_SAVE_CONFLICT" });
 
   const accessChanged =
     existingPost.visibility !== updatedPost.visibility ||
@@ -758,8 +809,7 @@ export async function updatePost(
     existingPost.authorId !== updatedPost.authorId;
   const publicationChanged =
     existingPost.status !== updatedPost.status ||
-    existingPost.slug !== updatedPost.slug ||
-    existingPost.publishedAt?.getTime() !== updatedPost.publishedAt?.getTime();
+    existingPost.publicSlug !== updatedPost.publicSlug;
   const pinnedAtChanged =
     existingPost.pinnedAt?.getTime() !== updatedPost.pinnedAt?.getTime();
 
@@ -769,9 +819,13 @@ export async function updatePost(
   ) {
     // Revocation takes effect at D1 reads immediately; refresh derived stores
     // as part of this request as well, rather than waiting for a later Publish.
+    const publicPost = projectPublicPost(updatedPost);
     const tasks: Array<Promise<unknown>> = [
       fastInvalidatePublicCaches(context.env, [
-        ...new Set([existingPost.slug, updatedPost.slug]),
+        ...new Set([
+          existingPost.publicSlug ?? existingPost.slug,
+          updatedPost.publicSlug ?? updatedPost.slug,
+        ]),
       ]),
       CacheService.deleteKey(
         context,
@@ -781,7 +835,7 @@ export async function updatePost(
     if (
       updatedPost.visibility !== "public" ||
       updatedPost.status !== "published" ||
-      !isPublishDateDue(updatedPost.publishedAt)
+      !isPublishDateDue(publicPost.publishedAt)
     ) {
       tasks.push(
         SearchService.deleteIndex(
@@ -796,11 +850,11 @@ export async function updatePost(
           context,
           {
             id: updatedPost.id,
-            slug: updatedPost.slug,
-            title: updatedPost.title,
-            summary: updatedPost.summary,
+            slug: publicPost.slug,
+            title: publicPost.title,
+            summary: publicPost.summary,
             contentJson: updatedPost.publicContentJson ?? null,
-            tags: updatedPost.tags.map((tag) => tag.name),
+            tags: publicPost.tags.map((tag) => tag.name),
           },
           { immediate: true, generation: updatedPost.publicationGeneration },
         ),
@@ -855,7 +909,11 @@ export async function batchUpdatePostsStatus(
   data: BatchUpdatePostsStatusInput,
 ) {
   const actorIsFullAccess = isFullAccessOwner(context);
-  let existing = await PostRepo.findPostsByIds(context.db, data.ids);
+  let existing = (
+    await Promise.all(
+      [...new Set(data.ids)].map((id) => PostRepo.findPostById(context.db, id)),
+    )
+  ).filter((post): post is NonNullable<typeof post> => !!post);
   // 普通管理员批量操作仅作用于自己创建的文章；其他人文章被跳过。
   if (!actorIsFullAccess) {
     existing = existing.filter(
@@ -866,6 +924,14 @@ export async function batchUpdatePostsStatus(
     return ok({ updated: 0, skipped: data.ids.length });
   }
 
+  if (
+    existing.some(
+      (post) =>
+        data.saveTokens?.[String(post.id)] !== undefined &&
+        data.saveTokens[String(post.id)] !== post.saveToken,
+    )
+  )
+    return err({ reason: "POST_SAVE_CONFLICT" });
   let affected = existing.filter((post) => post.status !== data.status);
   if (affected.length > 0) {
     const committed = await PostRepo.batchUpdatePostsStatus(
@@ -873,7 +939,31 @@ export async function batchUpdatePostsStatus(
       affected.map((post) => post.id),
       data.status,
       actorIsFullAccess ? undefined : context.session!.user.id,
+      {
+        expectedPosts: affected,
+        ownOrigins: mediaOwnOrigins(context.env),
+        revisions:
+          data.status === "published"
+            ? await Promise.all(
+                affected.map(async (post) => {
+                  const snapshotJson = toRevisionSnapshot({
+                    ...post,
+                    status: "published",
+                    publishedAt: post.publishedAt ?? new Date(),
+                  });
+                  return {
+                    postId: post.id,
+                    reason: "publish" as const,
+                    snapshotJson,
+                    snapshotHash: await hashSnapshot(snapshotJson),
+                  };
+                }),
+              )
+            : [],
+      },
     );
+    if (committed.length !== affected.length)
+      return err({ reason: "POST_SAVE_CONFLICT" });
     const committedIds = new Set(committed.map((post) => post.id));
     affected = affected.filter((post) => committedIds.has(post.id));
   }
@@ -887,10 +977,6 @@ export async function batchUpdatePostsStatus(
     if (!latest || latest.status !== data.status) continue;
     let publishedAtISO: string | undefined;
     if (isPublished) {
-      await context.db
-        .update(PostCategoriesTable)
-        .set({ publicCategoryId: sql`${PostCategoriesTable.categoryId}` })
-        .where(eq(PostCategoriesTable.postId, post.id));
       publishedAtISO = (latest.publishedAt ?? new Date()).toISOString();
       await syncPostMedia(context.db, post.id, latest.contentJson);
     }
@@ -943,7 +1029,11 @@ export async function batchUpdatePostsStatus(
   // 同步快速失效：批量发布/下架后立即轮换公开缓存，
   // 不等异步 Workflow 完成（重活由 Workflow 继续处理）
   if (affected.length > 0) {
-    const slugs = affected.map((post) => post.slug);
+    const slugs = [
+      ...new Set(
+        affected.flatMap((post) => [post.publicSlug ?? post.slug, post.slug]),
+      ),
+    ];
     context.executionCtx.waitUntil(
       fastInvalidatePublicCaches(context.env, slugs).catch((error) => {
         console.error(
@@ -974,13 +1064,16 @@ export async function deletePost(
     return err({ reason: "PERMISSION_DENIED" });
   }
 
+  if (data.saveToken !== undefined && data.saveToken !== post.saveToken)
+    return err({ reason: "POST_SAVE_CONFLICT" });
   if (
     !(await PostRepo.deletePost(context.db, data.id, {
       authorId: post.authorId,
       generation: post.publicationGeneration,
+      saveToken: data.saveToken ?? post.saveToken,
     }))
   )
-    return err({ reason: "POST_STATE_CHANGED" });
+    return err({ reason: "POST_SAVE_CONFLICT" });
 
   // Only clear cache/index for published posts
   if (post.status === "published") {
@@ -991,7 +1084,7 @@ export async function deletePost(
     tasks.push(
       SearchService.deleteIndex(context, { id: data.id }, { immediate: true }),
     );
-    tasks.push(purgePostCDNCache(context.env, post.slug));
+    tasks.push(purgePostCDNCache(context.env, post.publicSlug ?? post.slug));
     tasks.push(
       CacheService.deleteKey(context, POSTS_CACHE_KEYS.syncHash(data.id)),
     );
@@ -1032,11 +1125,34 @@ export async function startPostProcessWorkflow(
   if (!isPostOwner(context, post.authorId)) {
     return err({ reason: "PERMISSION_DENIED" });
   }
+  if (data.saveToken !== undefined && data.saveToken !== post.saveToken)
+    return err({ reason: "POST_SAVE_CONFLICT" });
   // Reject an action that arrived after a different status transition. The
   // publication CAS below also guards changes between this read and commit.
   if (post.status !== data.status) return err({ reason: "POST_STATE_CHANGED" });
-  const committed = await PostRepo.beginPublication(context.db, post);
-  if (!committed) return err({ reason: "POST_STATE_CHANGED" });
+  const publicationPost = {
+    ...post,
+    publishedAt:
+      post.status === "published"
+        ? (post.publishedAt ?? new Date())
+        : post.publishedAt,
+  };
+  const snapshotJson = toRevisionSnapshot(publicationPost);
+  const revision =
+    post.status === "published"
+      ? {
+          postId: post.id,
+          reason: "publish" as const,
+          snapshotJson,
+          snapshotHash: await hashSnapshot(snapshotJson),
+        }
+      : undefined;
+  const committed = await PostRepo.beginPublication(
+    context.db,
+    publicationPost,
+    { revision, ownOrigins: mediaOwnOrigins(context.env) },
+  );
+  if (!committed) return err({ reason: "POST_SAVE_CONFLICT" });
   const generation = committed.publicationGeneration;
   const publishedAtISO = committed.publishedAt?.toISOString();
   const isFuture =
@@ -1044,38 +1160,6 @@ export async function startPostProcessWorkflow(
     !isPublishDateDue(committed.publishedAt);
 
   if (committed.status === "published") {
-    await context.db
-      .update(PostCategoriesTable)
-      .set({ publicCategoryId: sql`${PostCategoriesTable.categoryId}` })
-      .where(eq(PostCategoriesTable.postId, data.id));
-    const snapshotHash = await calculatePostHash({
-      ...post,
-      publishedAt: committed.publishedAt,
-      tagIds: post.tags.map((tag) => tag.id),
-    });
-    await PostRevisionRepo.insertPostRevision(context.db, {
-      postId: post.id,
-      reason: "publish",
-      snapshotHash,
-      snapshotJson: {
-        title: post.title,
-        summary: post.summary,
-        slug: post.slug,
-        status: post.status,
-        publishedAt: publishedAtISO ?? null,
-        readTimeInMinutes: post.readTimeInMinutes,
-        contentJson: post.contentJson,
-        ...(post.categoryId != null ? { categoryId: post.categoryId } : {}),
-        tagIds: [...new Set(post.tags.map((tag) => tag.id))].sort(
-          (a, b) => a - b,
-        ),
-      },
-    });
-    logPostAutoSnapshot(context.env, "publish_revision_created", {
-      postId: post.id,
-      reason: "publish",
-      snapshotHash,
-    });
     await syncPostMedia(context.db, post.id, post.contentJson);
   }
 
@@ -1084,7 +1168,9 @@ export async function startPostProcessWorkflow(
   // for the detail cache's full TTL after highlighting/summary completes.
   if (!isFuture) {
     try {
-      await fastInvalidatePublicCaches(context.env, [post.slug]);
+      await fastInvalidatePublicCaches(context.env, [
+        ...new Set([post.publicSlug ?? post.slug, post.slug]),
+      ]);
     } catch (error) {
       console.error("Public cache invalidation failed", post.id, error);
     }
@@ -1118,5 +1204,10 @@ export async function startPostProcessWorkflow(
       },
     ]);
   }
-  return ok({ id: data.id, generation, publishedAt: publishedAtISO ?? null });
+  return ok({
+    id: data.id,
+    saveToken: committed.saveToken,
+    generation,
+    publishedAt: publishedAtISO ?? null,
+  });
 }

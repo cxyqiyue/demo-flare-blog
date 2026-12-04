@@ -1,7 +1,9 @@
-import { and, asc, count, desc, eq, gt, ne, sql } from "drizzle-orm";
-import type { BatchItem } from "drizzle-orm/batch";
+import { and, asc, count, desc, eq, exists, gt, inArray, ne, sql } from "drizzle-orm";
 import { buildPostWhereClause } from "@/features/posts/data/helper";
 import { PostsTable, PostTagsTable, TagsTable } from "@/lib/db/schema";
+import { PublicPostTagsTable } from "@/lib/db/schema/posts.table";
+import { updatePost } from "@/features/posts/data/posts.data";
+import { publicPostSlug } from "@/features/posts/data/public-snapshot";
 
 /**
  * Get all tags, optionally sorted
@@ -34,6 +36,14 @@ export async function getAllTagsWithCount(
   } = {},
 ) {
   const { sortBy = "name", sortDir = "asc", publicOnly = false } = options;
+  if (publicOnly) {
+    const orderFn = sortDir === "asc" ? asc : desc;
+    return await db.select({ id: PublicPostTagsTable.tagId, name: PublicPostTagsTable.name, createdAt: PublicPostTagsTable.createdAt, postCount: count(PublicPostTagsTable.postId).as("postCount") })
+      .from(PublicPostTagsTable).innerJoin(PostsTable, eq(PublicPostTagsTable.postId, PostsTable.id))
+      .where(buildPostWhereClause({ publicOnly: true, allowedVisibilities: ["public"] }))
+      .groupBy(PublicPostTagsTable.tagId, PublicPostTagsTable.name)
+      .orderBy(orderFn(sortBy === "postCount" ? sql`postCount` : sortBy === "createdAt" ? PublicPostTagsTable.createdAt : PublicPostTagsTable.name));
+  }
 
   const query = db
     .select({
@@ -108,19 +118,22 @@ export async function updateTag(
   id: number,
   data: Partial<Omit<typeof TagsTable.$inferInsert, "id" | "createdAt">>,
 ) {
-  const [tag] = await db
-    .update(TagsTable)
-    .set(data)
-    .where(eq(TagsTable.id, id))
-    .returning();
-  return tag;
+  const update = db.update(TagsTable).set(data).where(eq(TagsTable.id, id)).returning();
+  const results = await db.batch([
+    db.update(PostsTable).set({ saveToken: sql`lower(hex(randomblob(16)))`, updatedAt: sql`${PostsTable.updatedAt}` }).where(and(inArray(PostsTable.id, db.select({ id: PostTagsTable.postId }).from(PostTagsTable).where(eq(PostTagsTable.tagId, id))), exists(db.select({ id: TagsTable.id }).from(TagsTable).where(and(eq(TagsTable.id, id), data.name === undefined ? sql`0` : ne(TagsTable.name, data.name)))))),
+    update,
+  ]);
+  return results[1][0];
 }
 
 /**
  * Delete a tag
  */
 export async function deleteTag(db: DB, id: number) {
-  await db.delete(TagsTable).where(eq(TagsTable.id, id));
+  await db.batch([
+    db.update(PostsTable).set({ saveToken: sql`lower(hex(randomblob(16)))`, updatedAt: sql`${PostsTable.updatedAt}` }).where(inArray(PostsTable.id, db.select({ id: PostTagsTable.postId }).from(PostTagsTable).where(eq(PostTagsTable.tagId, id)))),
+    db.delete(TagsTable).where(eq(TagsTable.id, id)),
+  ]);
 }
 
 /**
@@ -162,27 +175,9 @@ export async function setPostTags(
   postId: number,
   tagIds: Array<number>,
 ) {
-  const batchQueries: Array<BatchItem<"sqlite">> = [];
-
-  // 1. 删除所有现有关联
-  const deleteQuery = db
-    .delete(PostTagsTable)
-    .where(eq(PostTagsTable.postId, postId));
-
-  // 2. 插入新关联
-  if (tagIds.length > 0) {
-    batchQueries.push(
-      db.insert(PostTagsTable).values(
-        tagIds.map((tagId) => ({
-          postId,
-          tagId,
-        })),
-      ),
-    );
-  }
-
-  // 3. 批量执行 - 单次 roundtrip
-  await db.batch([deleteQuery, ...batchQueries]);
+  const post = await db.query.PostsTable.findFirst({ where: eq(PostsTable.id, postId) });
+  if (!post) return null;
+  return updatePost(db, postId, {}, { authorId: post.authorId, generation: post.publicationGeneration, saveToken: post.saveToken }, { tagIds });
 }
 
 /**
@@ -220,13 +215,13 @@ export async function getPublishedPostsByTagId(db: DB, tagId: number) {
   const results = await db
     .select({
       id: PostsTable.id,
-      slug: PostsTable.slug,
+      slug: publicPostSlug,
     })
-    .from(PostTagsTable)
-    .innerJoin(PostsTable, eq(PostTagsTable.postId, PostsTable.id))
+    .from(PublicPostTagsTable)
+    .innerJoin(PostsTable, eq(PublicPostTagsTable.postId, PostsTable.id))
     .where(
       and(
-        eq(PostTagsTable.tagId, tagId),
+        eq(PublicPostTagsTable.tagId, tagId),
         buildPostWhereClause({ publicOnly: true, excludeRestricted: false }),
       ),
     );

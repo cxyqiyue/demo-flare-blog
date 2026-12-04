@@ -1,5 +1,4 @@
 import type { JSONContent } from "@tiptap/react";
-import { eq } from "drizzle-orm";
 import { blogConfig } from "@/blog.config";
 import type { SubscriptionConfig } from "@/features/config/config.schema";
 import * as ConfigRepo from "@/features/config/data/config.data";
@@ -10,9 +9,9 @@ import {
   captureContentDeliveryAccess,
   deliveryHash,
 } from "@/features/notification/service/content-delivery-access";
+import * as PostRepo from "@/features/posts/data/posts.data";
 import { convertToPlainText } from "@/features/posts/utils/content";
 import { calculatePostHash } from "@/features/posts/utils/sync";
-import { PostsTable } from "@/lib/db/schema";
 import { serverEnv } from "@/lib/env/server.env";
 import { err, ok } from "@/lib/errors";
 import { m } from "@/paraglide/messages";
@@ -76,10 +75,7 @@ export async function notifySubscribersOfNewPost(
     !(await canDeliverContent(context, deliveryAccess, { publicOnly: true }))
   )
     return ok({ recipients: 0, skipped: true });
-  const current = await context.db.query.PostsTable.findFirst({
-    where: eq(PostsTable.id, post.id),
-    with: { postTags: { columns: { tagId: true } } },
-  });
+  const current = await PostRepo.findPublishedSnapshotById(context.db, post.id);
   if (
     !current ||
     current.publicContentJson == null ||
@@ -93,7 +89,8 @@ export async function notifySubscribersOfNewPost(
   const contentHash = await calculatePostHash({
     ...current,
     contentJson: current.publicContentJson,
-    tagIds: current.postTags.map((tag) => tag.tagId),
+    tagIds: current.tags.map((tag) => tag.id),
+    categoryId: current.categoryId,
   });
   if (post.contentHash != null && post.contentHash !== contentHash)
     return ok({ recipients: 0, skipped: true });

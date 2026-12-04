@@ -1,4 +1,24 @@
-import type { SystemConfig } from "@/features/config/config.schema";
+import type {
+  ConfigSectionRevisions,
+  SystemConfig,
+} from "@/features/config/config.schema";
+import { redactConfigSecrets } from "./config-secrets";
+import type { ConfiguredSecret } from "./config-secrets.schema";
+
+export interface SystemSettingsDto {
+  config: SystemConfig;
+  sectionRevisions: ConfigSectionRevisions;
+  configuredSecrets: ConfiguredSecret[];
+}
+export function toSystemSettingsDto(
+  config: SystemConfig,
+  sectionRevisions: ConfigSectionRevisions,
+): SystemSettingsDto {
+  return {
+    ...redactConfigSecrets(config),
+    sectionRevisions: { ...sectionRevisions },
+  };
+}
 
 /**
  * A credential-free configuration overview for ordinary administrators.

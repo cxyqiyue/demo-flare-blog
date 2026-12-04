@@ -1,4 +1,4 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   CheckCircle2,
   ExternalLink,
@@ -12,7 +12,6 @@ import { useState } from "react";
 import { useFormContext } from "react-hook-form";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
   testCloudflareAlertEmailFn,
   testCloudflareAlertWebhookFn,
@@ -24,7 +23,10 @@ import {
   getCloudflareServiceLabel,
   getCloudflareWebhookTestError,
 } from "@/features/cloudflare-usage/cloudflare-usage.ui";
+import { SecretInput } from "@/features/config/components/secret-input";
 import type { SystemConfig } from "@/features/config/config.schema";
+import { prepareSettingsTestInput } from "@/features/config/config-draft-state";
+import { useSettingsSecrets } from "@/features/config/hooks/use-settings-secrets";
 import { isFuwari } from "@/lib/theme-mode";
 import { cn } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
@@ -71,6 +73,8 @@ const THRESHOLD_FIELDS: Array<{
 
 export function CloudflareAnalyticsSettingsSection() {
   const { register, watch } = useFormContext<SystemConfig>();
+  const client = useQueryClient();
+  const secretAvailable = useSettingsSecrets();
   const [connectionStatus, setConnectionStatus] =
     useState<ConnectionStatus>("idle");
   const [connectionError, setConnectionError] = useState<string | null>(null);
@@ -86,7 +90,7 @@ export function CloudflareAnalyticsSettingsSection() {
     emailHost.trim() &&
     emailPort &&
     emailUsername.trim() &&
-    emailPassword.trim() &&
+    secretAvailable(emailPassword, { path: "email.password" }) &&
     emailSender.trim()
   );
 
@@ -95,13 +99,23 @@ export function CloudflareAnalyticsSettingsSection() {
     (w: { enabled?: boolean }) => w.enabled,
   );
 
-  const isConfigured = apiToken.length > 0;
+  const isConfigured = secretAvailable(apiToken, {
+    path: "cloudflareAnalytics.apiToken",
+  });
 
   const testMutation = useMutation({
-    mutationFn: () =>
-      testCloudflareConnectionFn({
-        data: { apiToken },
-      }),
+    mutationFn: () => {
+      const prepared = prepareSettingsTestInput(client, "cloudflareAnalytics", {
+        cloudflareAnalytics: { apiToken },
+      });
+      return testCloudflareConnectionFn({
+        data: {
+          apiToken: prepared.config.cloudflareAnalytics?.apiToken ?? "",
+          expectedRevision: prepared.expectedRevision,
+          secrets: prepared.secrets,
+        },
+      });
+    },
     onMutate: () => {
       setConnectionStatus("testing");
       setConnectionError(null);
@@ -241,7 +255,7 @@ export function CloudflareAnalyticsSettingsSection() {
             {m.settings_cloudflare_api_token_label()}
           </label>
           <div className="relative group/input">
-            <Input
+            <SecretInput
               id="cf-analytics-api-token"
               type="password"
               placeholder={m.settings_cloudflare_api_token_ph()}
@@ -545,7 +559,7 @@ function FuwariCloudflareAnalyticsSettingsSection({
             {m.settings_cloudflare_api_token_label()}
           </span>
           <div className="relative">
-            <Input
+            <SecretInput
               id="cf-analytics-api-token"
               type="password"
               placeholder={m.settings_cloudflare_api_token_ph()}

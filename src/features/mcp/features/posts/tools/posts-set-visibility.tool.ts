@@ -21,6 +21,7 @@ export const postsSetVisibilityTool = defineMcpTool({
   async handler(args, context) {
     const updateResult = await PostService.updatePost(context, {
       id: args.id,
+      saveToken: args.saveToken,
       data: {
         status: args.visibility,
         ...(args.publishedAt !== undefined
@@ -36,7 +37,7 @@ export const postsSetVisibilityTool = defineMcpTool({
         content: [
           {
             type: "text",
-            text: `Post ${args.id} not found`,
+            text: updateResult.error.reason,
           },
         ],
         isError: true,
@@ -46,12 +47,13 @@ export const postsSetVisibilityTool = defineMcpTool({
     const processResult = await PostService.startPostProcessWorkflow(context, {
       id: args.id,
       status: args.visibility,
+      saveToken: updateResult.data.saveToken,
       clientToday: args.clientToday ?? toLocalDateString(new Date()),
     });
     if (processResult.error) {
       return {
         content: [
-          { type: "text", text: `Post ${args.id} workflow was not queued` },
+          { type: "text", text: processResult.error.reason },
         ],
         isError: true,
       };
@@ -74,6 +76,7 @@ export const postsSetVisibilityTool = defineMcpTool({
 
     const result = {
       id: post.id,
+      saveToken: processResult.data.saveToken,
       operation,
       publishedAt: post.publishedAt ? post.publishedAt.toISOString() : null,
       status: post.status,

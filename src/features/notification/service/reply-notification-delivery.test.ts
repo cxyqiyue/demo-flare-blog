@@ -157,6 +157,36 @@ afterEach(() => {
 });
 
 describe("comment notification revocation with current D1 state", () => {
+  it("keeps frozen public metadata in queued replies while the draft changes", async () => {
+    await storage.db.update(PostsTable).set({
+      title: "Secret draft title", slug: "secret-draft-url", summary: "Secret draft summary",
+      publicSlug: "target",
+      publicSnapshotJson: {
+        version: 1, title: "Reply target", summary: null, slug: "target",
+        readTimeInMinutes: 1, publishedAt: 1577836800, updatedAt: 1577836800,
+        contentJson: document("Public body"), category: null, tags: [],
+        provenance: { metadata: "publication", body: "publication" },
+      },
+    }).where(eq(PostsTable.id, 7));
+    await publishNotificationEvent(context, replyEvent());
+    expect(queue).toHaveBeenCalledTimes(2);
+    expect(queuedEmail().html).toContain("Reply target");
+    expect(queuedEmail().html).not.toContain("Secret draft");
+    await storage.db.update(PostsTable).set({
+      title: "A later private draft title", slug: "another-draft-url",
+      publishedAt: new Date("2099-01-01"),
+    }).where(eq(PostsTable.id, 7));
+    await deliverBoth();
+    expect(mail.send).toHaveBeenCalledOnce();
+    expect(fetcher).toHaveBeenCalledOnce();
+    await storage.db.update(PostsTable).set({ visibility: "private" }).where(eq(PostsTable.id, 7));
+    mail.send.mockClear(); fetcher.mockClear();
+    await handleEmailMessage(context, queuedEmail());
+    await handleWebhookMessage(context, queuedWebhook(), "revoked");
+    expect(mail.send).not.toHaveBeenCalled();
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
   it.each([
     "comment.reply_to_admin_published",
     "comment.reply_to_user_published",

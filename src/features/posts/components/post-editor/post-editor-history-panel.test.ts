@@ -16,6 +16,8 @@ const fixtures = vi.hoisted(() => ({
   list: vi.fn(),
   detail: vi.fn(),
   restore: vi.fn(),
+  delete: vi.fn(),
+  error: vi.fn(),
   close: vi.fn(),
   applied: vi.fn(),
 }));
@@ -27,14 +29,14 @@ vi.mock("@/features/posts/api/post-revisions.admin.api", () => ({
   listPostRevisionsFn: fixtures.list,
   getPostRevisionFn: fixtures.detail,
   restorePostRevisionFn: fixtures.restore,
-  deletePostRevisionsFn: vi.fn(),
+  deletePostRevisionsFn: fixtures.delete,
 }));
 vi.mock("@/components/ui/button", () => ({
   Button: ({
     children,
     ...props
   }: {
-    children?: React.ReactNode;
+    children?: ReactNode;
     [key: string]: unknown;
   }) => createElement("button", props, children),
 }));
@@ -42,9 +44,11 @@ vi.mock("@/components/ui/confirmation-modal", () => ({
   default: ({
     isOpen,
     onConfirm,
+    isDanger,
   }: {
     isOpen: boolean;
     onConfirm: () => void;
+    isDanger?: boolean;
   }) =>
     isOpen
       ? createElement(
@@ -52,7 +56,7 @@ vi.mock("@/components/ui/confirmation-modal", () => ({
           {
             type: "button",
             onClick: onConfirm,
-            "data-testid": "confirm-restore",
+            "data-testid": isDanger ? "confirm-delete" : "confirm-restore",
           },
           "confirm",
         )
@@ -70,7 +74,9 @@ vi.mock("@/lib/utils", () => ({
 vi.mock("@/paraglide/messages", () => ({
   m: new Proxy({}, { get: (_, key) => () => String(key) }),
 }));
-vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
+vi.mock("sonner", () => ({
+  toast: { error: fixtures.error, success: vi.fn() },
+}));
 vi.mock("./use-flare-panel", () => ({ useFlarePanel: () => null }));
 vi.mock("./post-editor-history-list", () => ({
   PostEditorHistoryList: ({
@@ -82,7 +88,10 @@ vi.mock("./post-editor-history-list", () => ({
   }) =>
     createElement(
       "button",
-      { type: "button", onClick: () => onSelect(revisions[0]?.id ?? 0) },
+      {
+        type: "button",
+        onClick: () => onSelect(revisions[0]?.id ?? 0),
+      },
       "select revision",
     ),
 }));
@@ -90,9 +99,11 @@ vi.mock("./post-editor-history-preview", () => ({
   PostEditorHistoryPreview: ({
     revision,
     onRestore,
+    onDelete,
   }: {
-    revision: { snapshotJson: { title: string } } | null;
+    revision: { id: number; snapshotJson: { title: string } } | null;
     onRestore: () => void;
+    onDelete: () => void;
   }) =>
     createElement(
       "div",
@@ -106,6 +117,11 @@ vi.mock("./post-editor-history-preview", () => ({
         "button",
         { type: "button", onClick: onRestore },
         "restore",
+      ),
+      createElement(
+        "button",
+        { type: "button", onClick: onDelete },
+        "delete revision",
       ),
     ),
 }));
@@ -147,6 +163,7 @@ const revision = {
 };
 const restoredPost = {
   id: 5,
+  saveToken: "restored-token",
   title: restoredSnapshot.title,
   summary: restoredSnapshot.summary,
   slug: restoredSnapshot.slug,
@@ -171,6 +188,7 @@ function app() {
       isOpen: true,
       onClose: fixtures.close,
       currentSnapshot: revisionSnapshot,
+      expectedSaveToken: "editor-token",
       allTags: [
         { id: 1, name: "old" },
         { id: 8, name: "new-a" },
@@ -178,6 +196,20 @@ function app() {
       ],
       onRestoreApplied: fixtures.applied,
     }),
+  );
+}
+async function openAction(action: "restore" | "delete revision") {
+  render(app());
+  await waitFor(() =>
+    expect(screen.getByTestId("revision-title").textContent).toBe(
+      revisionSnapshot.title,
+    ),
+  );
+  fireEvent.click(screen.getByRole("button", { name: action }));
+  fireEvent.click(
+    screen.getByTestId(
+      action === "restore" ? "confirm-restore" : "confirm-delete",
+    ),
   );
 }
 
@@ -192,41 +224,84 @@ beforeEach(() => {
     error: null,
     data: { restored: false, post: restoredPost },
   });
+  fixtures.delete.mockResolvedValue({
+    error: null,
+    data: { deletedIds: [11], deletedCount: 1 },
+  });
 });
 afterEach(() => {
   cleanup();
   client.clear();
 });
 
-describe("post editor history restore response", () => {
-  it("applies the server-returned post snapshot instead of the selected history snapshot", async () => {
-    render(app());
-    await waitFor(() =>
-      expect(screen.getByTestId("revision-title").textContent).toBe(
-        revisionSnapshot.title,
-      ),
-    );
-    fireEvent.click(screen.getByRole("button", { name: "restore" }));
-    fireEvent.click(screen.getByTestId("confirm-restore"));
-
+describe("post editor history version guards", () => {
+  it.each([
+    true,
+    false,
+  ])("applies the returned snapshot and token when restored=%s", async (restored) => {
+    fixtures.restore.mockResolvedValue({
+      error: null,
+      data: { restored, post: restoredPost },
+    });
+    await openAction("restore");
     await waitFor(() =>
       expect(fixtures.applied).toHaveBeenCalledWith({
-        snapshot: {
-          title: restoredSnapshot.title,
-          summary: restoredSnapshot.summary,
-          slug: restoredSnapshot.slug,
-          status: restoredSnapshot.status,
-          publishedAt: restoredSnapshot.publishedAt,
-          readTimeInMinutes: restoredSnapshot.readTimeInMinutes,
-          contentJson: restoredSnapshot.contentJson,
-          tagIds: restoredSnapshot.tagIds,
-          categoryId: restoredSnapshot.categoryId,
-        },
+        saveToken: "restored-token",
+        snapshot: restoredSnapshot,
       }),
     );
-    expect(fixtures.restore).toHaveBeenCalledWith({
-      data: { postId: 5, revisionId: 11 },
+    expect(fixtures.restore).toHaveBeenCalledExactlyOnceWith({
+      data: { postId: 5, revisionId: 11, saveToken: "editor-token" },
     });
     expect(fixtures.close).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the editor intact when restore reports a stale token", async () => {
+    fixtures.restore.mockResolvedValue({
+      data: null,
+      error: { reason: "POST_SAVE_CONFLICT" },
+    });
+    await openAction("restore");
+    await waitFor(() =>
+      expect(fixtures.error).toHaveBeenCalledWith(
+        "editor_history_toast_restore_failed",
+        { description: "editor_action_post_state_changed" },
+      ),
+    );
+    expect(fixtures.applied).not.toHaveBeenCalled();
+    expect(fixtures.close).not.toHaveBeenCalled();
+  });
+
+  it("binds history deletion to the editor token without replacing its snapshot", async () => {
+    await openAction("delete revision");
+    await waitFor(() =>
+      expect(fixtures.delete).toHaveBeenCalledExactlyOnceWith({
+        data: { postId: 5, revisionIds: [11], saveToken: "editor-token" },
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByTestId("confirm-delete")).toBeNull(),
+    );
+    expect(fixtures.applied).not.toHaveBeenCalled();
+    expect(fixtures.close).not.toHaveBeenCalled();
+  });
+
+  it("keeps history and editor intact when deletion reports a stale token", async () => {
+    fixtures.delete.mockResolvedValue({
+      data: null,
+      error: { reason: "POST_SAVE_CONFLICT" },
+    });
+    await openAction("delete revision");
+    await waitFor(() =>
+      expect(fixtures.error).toHaveBeenCalledWith(
+        "editor_history_toast_delete_failed",
+        { description: "editor_action_post_state_changed" },
+      ),
+    );
+    expect(screen.getByTestId("revision-title").textContent).toBe(
+      revisionSnapshot.title,
+    );
+    expect(fixtures.applied).not.toHaveBeenCalled();
+    expect(fixtures.close).not.toHaveBeenCalled();
   });
 });

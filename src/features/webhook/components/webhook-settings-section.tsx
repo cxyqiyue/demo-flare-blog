@@ -74,9 +74,12 @@ export function WebhookSettingsSection() {
 
   const handleFindTelegramChats = async (endpointIndex: number) => {
     const token = getValues(`notification.webhooks.${endpointIndex}.botToken`);
-    if (!token?.trim()) return;
+    const endpoint = getValues(`notification.webhooks.${endpointIndex}`);
+    if (!endpoint) return;
     try {
-      const chats = await listTelegramChats({ data: { token } });
+      const chats = await listTelegramChats({
+        data: { token: token ?? "", endpoint },
+      });
       const endpointId = webhookFields[endpointIndex]?.id;
       if (!endpointId) return;
       setTelegramChats((current) => ({ ...current, [endpointId]: chats }));

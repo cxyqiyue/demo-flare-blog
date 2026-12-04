@@ -83,6 +83,7 @@ function EditPost() {
 
   const initialData = {
     id: post.id,
+    saveToken: post.saveToken,
     title: post.title,
     summary: post.summary ?? "",
     slug: post.slug,
@@ -116,10 +117,11 @@ function EditPost() {
       currentTagIds.length !== nextTagIds.length ||
       currentTagIds.some((tagId, index) => tagId !== nextTagIds[index]);
 
-    const { tagIds, ...postData } = data;
+    const { tagIds, saveToken, ...postData } = data;
     const updateResult = await adminUpdatePostFn({
       data: {
         id: post.id,
+        saveToken,
         data: {
           ...postData,
           ...(tagIdsChanged ? { tagIds } : {}),
@@ -128,7 +130,7 @@ function EditPost() {
       },
     });
     if (updateResult.error) {
-      throw new Error(m.admin_post_edit_error_not_found());
+      throw new Error(updateResult.error.reason);
     }
     // Invalidate cache to ensure fresh data on next visit
     queryClient.invalidateQueries({ queryKey: POSTS_KEYS.detail(postId) });
@@ -143,6 +145,7 @@ function EditPost() {
     queryClient.invalidateQueries({
       queryKey: MEDIA_KEYS.linked,
     });
+    return { saveToken: updateResult.data.saveToken };
   };
 
   return (

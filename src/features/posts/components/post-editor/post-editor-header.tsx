@@ -1,4 +1,4 @@
-import { Sparkles } from "lucide-react";
+import { Loader2, Save, Sparkles } from "lucide-react";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { Button } from "@/components/ui/button";
 import { FlareAdminHeader } from "@/features/theme/themes/flare/components/admin/page";
@@ -14,6 +14,8 @@ interface PostEditorHeaderProps {
   onPreview: () => void;
   onProcess: () => void;
   onOpenAi: () => void;
+  onSave?: () => void;
+  isSaveDirty?: boolean;
 }
 
 export function PostEditorHeader({
@@ -24,6 +26,8 @@ export function PostEditorHeader({
   onPreview,
   onProcess,
   onOpenAi,
+  onSave,
+  isSaveDirty = false,
 }: PostEditorHeaderProps) {
   const getProcessButtonColor = () => {
     if (processState === "SUCCESS") return "text-emerald-500";
@@ -44,6 +48,17 @@ export function PostEditorHeader({
     return (
       <FlareAdminHeader
         title={post.title || m.admin_post_edit_not_found_title()}
+        status={
+          <span className={saveStatus === "ERROR" ? "text-destructive" : ""}>
+            {saveStatus === "SAVING"
+              ? m.editor_status_saving()
+              : saveStatus === "ERROR"
+                ? m.editor_status_save_error()
+                : saveStatus === "PENDING"
+                  ? m.editor_status_unsaved()
+                  : m.editor_status_synced()}
+          </span>
+        }
         actions={
           <>
             <Button
@@ -62,6 +77,23 @@ export function PostEditorHeader({
             <Button type="button" variant="outline" onClick={onOpenAi}>
               <Sparkles size={16} />
               {m.editor_header_ai_btn()}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={onSave}
+              disabled={
+                !isSaveDirty ||
+                saveStatus === "SAVING" ||
+                processState !== "IDLE"
+              }
+            >
+              {saveStatus === "SAVING" ? (
+                <Loader2 size={16} className="animate-spin" />
+              ) : (
+                <Save size={16} />
+              )}
+              {m.editor_save_now()}
             </Button>
             <Button
               type="button"

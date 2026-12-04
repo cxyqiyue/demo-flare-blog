@@ -1,7 +1,14 @@
+import { sql } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SystemConfigTable } from "@/lib/db/schema";
 import { createNodeD1 } from "../../../tests/node-d1";
-import { DEFAULT_CONFIG } from "./config.schema";
+import {
+  type ConfigSection,
+  DEFAULT_CONFIG,
+  type SystemConfig,
+  type UpdateSystemSettingsSectionInput,
+} from "./config.schema";
+import { buildConfigSecretActions } from "./config-secrets";
 import * as ConfigRepo from "./data/config.data";
 import * as ConfigService from "./service/config.service";
 
@@ -28,6 +35,15 @@ afterEach(() => {
 });
 function setup() {
   storage = createNodeD1();
+  // D1 serializes batches. The local adapter awaits each statement, so guard
+  // its transaction boundary while allowing competing readers/CAS snapshots.
+  const runBatch = storage.binding.batch.bind(storage.binding);
+  let pending: Promise<unknown> = Promise.resolve();
+  storage.binding.batch = ((statements: D1PreparedStatement[]) => {
+    const operation = pending.then(() => runBatch(statements));
+    pending = operation.catch(() => undefined);
+    return operation;
+  }) as D1Database["batch"];
   return {
     db: storage.db,
     env: {} as Env,
@@ -35,7 +51,206 @@ function setup() {
   };
 }
 
+function strictInput(
+  section: ConfigSection,
+  config: SystemConfig,
+  expectedRevision = 0,
+): UpdateSystemSettingsSectionInput {
+  const prepared = buildConfigSecretActions(config, section);
+  return {
+    section,
+    data: prepared.config[section],
+    secrets: prepared.secrets,
+    expectedRevision,
+  } as UpdateSystemSettingsSectionInput;
+}
+
 describe("config durable concurrency", () => {
+  it("returns one conflict for simultaneous same-section snapshots without overwriting the winner", async () => {
+    const context = setup();
+    const results = await Promise.allSettled([
+      ConfigService.updateSystemSettingsSection(
+        context,
+        strictInput("site", { site: { title: "Writer A" } }),
+      ),
+      ConfigService.updateSystemSettingsSection(
+        context,
+        strictInput("site", { site: { title: "Writer B" } }),
+      ),
+    ]);
+    expect(
+      results.filter((result) => result.status === "fulfilled"),
+    ).toHaveLength(1);
+    const failed = results.find(
+      (result) => result.status === "rejected",
+    ) as PromiseRejectedResult;
+    expect(failed.reason).toMatchObject({
+      status: 409,
+      code: "CONFIG_SECTION_CONFLICT",
+      section: "site",
+    });
+    const snapshot = await ConfigService.getSystemSettings(context);
+    expect(snapshot.sectionRevisions.site).toBe(1);
+    expect(snapshot.sectionRevisions.email).toBe(0);
+    expect(["Writer A", "Writer B"]).toContain(snapshot.config.site?.title);
+  });
+
+  it("merges different-section snapshots through singleton CAS and advances only each saved section", async () => {
+    const context = setup();
+    await Promise.all([
+      ConfigService.updateSystemSettingsSection(
+        context,
+        strictInput("site", { site: { title: "Saved site" } }),
+      ),
+      ConfigService.updateSystemSettingsSection(
+        context,
+        strictInput("storage", { storage: { kvEnabled: false } }),
+      ),
+    ]);
+    const snapshot = await ConfigService.getSystemSettings(context);
+    expect(snapshot.config.site?.title).toBe("Saved site");
+    expect(snapshot.config.storage?.kvEnabled).toBe(false);
+    expect(snapshot.sectionRevisions).toMatchObject({
+      site: 1,
+      storage: 1,
+      email: 0,
+      notification: 0,
+    });
+    expect(await context.db.select().from(SystemConfigTable)).toHaveLength(1);
+  });
+
+  it("checks and advances notification revision atomically for coupled email flags", async () => {
+    const context = setup();
+    const notifications = {
+      admin: { channels: { email: false } },
+      user: { emailEnabled: false },
+    };
+    const email = {
+      ...strictInput("email", { email: { host: "smtp.test" } }),
+      section: "email" as const,
+      data: { host: "smtp.test" },
+      emailNotifications: notifications,
+      expectedNotificationRevision: 0,
+    };
+    await ConfigService.updateSystemSettingsSection(context, email);
+    let snapshot = await ConfigService.getSystemSettings(context);
+    expect(snapshot.sectionRevisions).toMatchObject({
+      email: 1,
+      notification: 1,
+    });
+    expect(snapshot.config.notification?.admin?.channels).toEqual({
+      email: false,
+      webhook: true,
+    });
+    await ConfigService.updateSystemSettingsSection(
+      context,
+      strictInput(
+        "notification",
+        {
+          notification: {
+            ...snapshot.config.notification,
+            user: { emailEnabled: true },
+          },
+        },
+        1,
+      ),
+    );
+    await expect(
+      ConfigService.updateSystemSettingsSection(context, {
+        ...email,
+        expectedRevision: 1,
+        expectedNotificationRevision: 1,
+      }),
+    ).rejects.toMatchObject({ status: 409, section: "notification" });
+    snapshot = await ConfigService.getSystemSettings(context);
+    expect(snapshot.sectionRevisions.email).toBe(1);
+    expect(snapshot.config.notification?.user?.emailEnabled).toBe(true);
+  });
+
+  it("resolves saved connection credentials only at the acknowledged revision and identity", async () => {
+    const context = setup();
+    await ConfigService.updateSystemSettingsSection(
+      context,
+      strictInput("email", {
+        email: {
+          host: "smtp.test",
+          port: 465,
+          username: "sender",
+          password: "stored-password",
+        },
+      }),
+    );
+    const snapshot = await ConfigService.getSystemSettings(context);
+    expect(JSON.stringify(snapshot)).not.toContain("stored-password");
+    const prepared = buildConfigSecretActions(
+      { email: snapshot.config.email },
+      "email",
+    );
+    const resolved = await ConfigService.resolveSettingsTestConfig(
+      context,
+      "email",
+      prepared.config,
+      1,
+      prepared.secrets,
+    );
+    expect(resolved.email?.password).toBe("stored-password");
+    await expect(
+      ConfigService.resolveSettingsTestConfig(
+        context,
+        "email",
+        prepared.config,
+        0,
+        prepared.secrets,
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      ConfigService.resolveSettingsTestConfig(
+        context,
+        "email",
+        { email: { ...prepared.config.email, host: "different.test" } },
+        1,
+        prepared.secrets,
+      ),
+    ).rejects.toThrow("CONFIG_SECRET_PROVIDER_CHANGED");
+  });
+
+  it("commits config references in the same source batch and leaves pins unchanged on stale writes", async () => {
+    const context = setup();
+    await ConfigService.updateSystemSettingsSection(
+      context,
+      strictInput("site", {
+        site: {
+          title: "Reference",
+          theme: { flare: { avatar: "/images/config-pinned.png" } },
+        },
+      }),
+    );
+    const before = await context.db.all(
+      sql`SELECT source_type, source_id, provider, key FROM media_references WHERE source_type = 'config'`,
+    );
+    expect(before).toContainEqual(
+      expect.objectContaining({
+        source_id: "global",
+        key: "config-pinned.png",
+      }),
+    );
+    await expect(
+      ConfigService.updateSystemSettingsSection(
+        context,
+        strictInput("site", {
+          site: {
+            title: "stale",
+            theme: { flare: { avatar: "/images/stale.png" } },
+          },
+        }),
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(
+      await context.db.all(
+        sql`SELECT source_type, source_id, provider, key FROM media_references WHERE source_type = 'config'`,
+      ),
+    ).toEqual(before);
+  });
   it("reads the D1 authority after warm reads when optional KV is disabled or unavailable", async () => {
     const context = setup();
     const otherColo = { ...context, env: {} as Env };

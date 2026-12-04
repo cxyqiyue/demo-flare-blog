@@ -6,6 +6,7 @@ import { serializeMcpDate } from "../../../service/mcp-serialize";
 
 function serializeTag(tag: {
   createdAt: Date | string;
+  saveToken?: string;
   id: number;
   name: string;
 }) {
@@ -18,6 +19,7 @@ function serializeTag(tag: {
 
 export function serializeMcpPostListItem(post: {
   createdAt: Date | string;
+  saveToken?: string;
   id: number;
   publishedAt: Date | string | null;
   readTimeInMinutes: number;
@@ -35,6 +37,7 @@ export function serializeMcpPostListItem(post: {
   return {
     createdAt: serializeMcpDate(post.createdAt),
     id: post.id,
+    ...(post.saveToken ? { saveToken: post.saveToken } : {}),
     publishedAt: serializeMcpDate(post.publishedAt),
     readTimeInMinutes: post.readTimeInMinutes,
     slug: post.slug,
@@ -50,6 +53,7 @@ export function serializeMcpPostDetail(post: {
   contentJson: unknown;
   createdAt: Date | string;
   hasPublicCache: boolean;
+  saveToken?: string;
   id: number;
   isSynced: boolean;
   publishedAt: Date | string | null;
@@ -77,6 +81,7 @@ export function serializeMcpPostDetail(post: {
 
 type McpPostUpdateInput = {
   id: number;
+  saveToken?: string;
   title?: string;
   summary?: string | null;
   slug?: string;
@@ -145,6 +150,7 @@ export async function toPostUpdateInput(
 
   return {
     id: input.id,
+    ...(input.saveToken !== undefined ? { saveToken: input.saveToken } : {}),
     data,
   };
 }

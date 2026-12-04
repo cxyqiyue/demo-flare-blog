@@ -12,6 +12,52 @@ const named = z
   .object({ name: z.string().min(1).max(200), createdAt: date })
   .strict();
 const content = NullableJsonContentSchema;
+const archiveSlug = z
+  .string()
+  .regex(/^[a-z0-9][a-z0-9-]*$/)
+  .max(200);
+// Snapshot IDs are archive-local hints only; restore resolves taxonomy names in its transaction.
+export const ArchivePublicSnapshotSchema = z
+  .object({
+    version: z.literal(1),
+    title: z.string().max(1000),
+    summary: z.string().nullable(),
+    slug: archiveSlug,
+    readTimeInMinutes: z.number().int().nonnegative(),
+    publishedAt: z.number().int().nullable(),
+    updatedAt: z.number().int(),
+    contentJson: content,
+    category: z
+      .object({
+        id: z.number().int().positive(),
+        name: z.string().min(1).max(200),
+      })
+      .strict()
+      .nullable(),
+    tags: z
+      .array(
+        z
+          .object({
+            id: z.number().int().positive(),
+            name: z.string().min(1).max(200),
+            createdAt: z.number().int(),
+          })
+          .strict(),
+      )
+      .max(200),
+    provenance: z
+      .object({
+        metadata: z.enum(["publication", "legacy-current-public-behavior"]),
+        body: z.enum([
+          "publication",
+          "legacy-public-content",
+          "proven-publish-revision",
+          "unavailable",
+        ]),
+      })
+      .strict(),
+  })
+  .strict();
 export const ArchiveMediaSchema = z
   .object({
     id: z.string().regex(/^[a-zA-Z0-9_-]+$/),
@@ -35,6 +81,10 @@ export const ArchivePostSchema = z
     authorEmail: z.string().email().nullable(),
     contentJson: content,
     publicContentJson: content,
+    // Optional additions keep existing v2 archives readable without inventing publication metadata.
+    publicSnapshotJson: ArchivePublicSnapshotSchema.nullable().optional(),
+    publicSlug: archiveSlug.nullable().optional(),
+    publicTags: z.array(named).max(200).optional(),
     publicContentRenderVersion: z.string().nullable(),
     passwordChannel: z.string().nullable(),
     passwordHint: z.string().nullable(),
@@ -118,6 +168,38 @@ export function validateNativeArchive(value: unknown): NativeArchive {
       archive.media.length
   )
     throw new ImportValidationError("Duplicate archive entity identity");
+  const slugs = new Map<string, number>();
+  for (const post of archive.posts) {
+    if (
+      post.publicSnapshotJson &&
+      post.publicSlug != null &&
+      post.publicSlug !== post.publicSnapshotJson.slug
+    )
+      throw new ImportValidationError("Public snapshot slug mismatch");
+    if (
+      post.publicSnapshotJson &&
+      JSON.stringify(post.publicContentJson) !==
+        JSON.stringify(post.publicSnapshotJson.contentJson)
+    )
+      throw new ImportValidationError("Public snapshot body mismatch");
+    for (const slug of [
+      post.slug,
+      post.publicSlug,
+      post.publicSnapshotJson?.slug,
+    ]) {
+      if (slug == null) continue;
+      if (slugs.has(slug) && slugs.get(slug) !== post.id)
+        throw new ImportValidationError("Duplicate archive slug reservation");
+      slugs.set(slug, post.id);
+    }
+    for (const tags of [
+      post.tags,
+      post.publicTags ?? [],
+      post.publicSnapshotJson?.tags ?? [],
+    ])
+      if (new Set(tags.map((tag) => tag.name)).size !== tags.length)
+        throw new ImportValidationError("Duplicate archive taxonomy name");
+  }
   const checkedReplies = new Set<number>();
   for (const comment of archive.comments) {
     if (!posts.has(comment.postId))

@@ -90,7 +90,11 @@ export function PostsToolbar({
             onClick={() =>
               onSortUpdate({ dir: sortDir === "DESC" ? "ASC" : "DESC" })
             }
-            aria-label={sortDir === "DESC" ? "降序排列" : "升序排列"}
+            aria-label={
+              sortDir === "DESC"
+                ? m.admin_sort_descending()
+                : m.admin_sort_ascending()
+            }
           >
             <ArrowUpDown size={16} />
             {sortDir === "DESC" ? "↓" : "↑"}

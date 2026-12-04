@@ -2,6 +2,7 @@ import type { JSONContent } from "@tiptap/react";
 import type { PostStatus, PostVisibility } from "@/lib/db/schema";
 
 export interface PostEditorData {
+  saveToken?: string;
   title: string;
   summary: string;
   slug: string;
@@ -33,7 +34,7 @@ export interface PostEditorProps {
   canEditAuthor?: boolean;
   /** 可选：可被选为作者的账号列表（由服务端提供，供超级管理员选择） */
   authorCandidates?: Array<{ id: string; name: string; email: string }>;
-  onSave: (data: PostEditorData) => Promise<void>;
+  onSave: (data: PostEditorData) => Promise<{ saveToken?: string } | undefined>;
 }
 
 export type SaveStatus = "SYNCED" | "SAVING" | "PENDING" | "ERROR";

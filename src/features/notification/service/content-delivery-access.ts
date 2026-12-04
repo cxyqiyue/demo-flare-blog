@@ -4,6 +4,7 @@ import type {
   ContentDeliveryAccess,
   NotificationEvent,
 } from "@/features/notification/notification.schema";
+import { projectPublicPost } from "@/features/posts/data/public-snapshot";
 import {
   canReadPost,
   createViewerAccess,
@@ -48,9 +49,10 @@ async function readContent(db: DB, target: Target) {
   )
     return null;
   if (target.postId != null) {
-    const post = await db.query.PostsTable.findFirst({
+    const raw = await db.query.PostsTable.findFirst({
       where: eq(PostsTable.id, target.postId),
     });
+    const post = raw ? projectPublicPost(raw) : null;
     if (
       !post ||
       post.status !== "published" ||

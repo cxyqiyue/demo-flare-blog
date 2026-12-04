@@ -1,5 +1,6 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import { Feed } from "feed";
+import { publicPostTitle, publicPostSummary, publicPostSlug, publicPostPublishedAt, publicPostUpdatedAt } from "@/features/posts/data/public-snapshot";
 import type { SiteConfig } from "@/features/config/config.schema";
 import * as ConfigService from "@/features/config/service/config.service";
 import { convertToPlainText } from "@/features/posts/utils/content";
@@ -40,22 +41,22 @@ export async function buildFeed(env: Env, executionCtx: ExecutionContext) {
   const posts = await db
     .select({
       id: PostsTable.id,
-      title: PostsTable.title,
-      summary: PostsTable.summary,
+      title: publicPostTitle,
+      summary: publicPostSummary,
       contentJson: PostsTable.publicContentJson,
-      slug: PostsTable.slug,
-      publishedAt: PostsTable.publishedAt,
-      updatedAt: PostsTable.updatedAt,
+      slug: publicPostSlug,
+      publishedAt: publicPostPublishedAt,
+      updatedAt: publicPostUpdatedAt,
     })
     .from(PostsTable)
     .where(
       and(
         eq(PostsTable.status, "published"),
         eq(PostsTable.visibility, "public"),
-        sql`date(${PostsTable.publishedAt}, 'unixepoch') <= date('now')`,
+        sql`date(${publicPostPublishedAt}, 'unixepoch') <= date('now')`,
       ),
     )
-    .orderBy(desc(PostsTable.publishedAt))
+    .orderBy(desc(publicPostPublishedAt))
     .limit(100);
   const { DOMAIN } = serverEnv(env);
   const year = new Date().getFullYear();

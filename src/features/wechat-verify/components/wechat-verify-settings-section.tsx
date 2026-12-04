@@ -1,7 +1,9 @@
 import { BadgeCheck, FileCheck, ShieldCheck } from "lucide-react";
 import { useFormContext } from "react-hook-form";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/features/config/components/secret-input";
 import type { SystemConfig } from "@/features/config/config.schema";
+import { SECRET_CLEAR_SENTINEL } from "@/features/config/config-secrets.schema";
 import { isFuwari } from "@/lib/theme-mode";
 import { m } from "@/paraglide/messages";
 
@@ -83,7 +85,7 @@ export function WechatVerifySettingsSection() {
             <span className="block text-sm font-bold fuwari-text-75">
               {m.settings_wechat_verify_file_content_label()}
             </span>
-            <Input
+            <SecretInput
               id="wechat-verify-file-content"
               placeholder={m.settings_wechat_verify_file_content_ph()}
               {...register("wechatVerify.fileContent")}
@@ -103,7 +105,7 @@ export function WechatVerifySettingsSection() {
             <p className="mt-2 break-all text-sm font-bold fuwari-text-90">
               {previewUrl}
             </p>
-            {fileContent && (
+            {fileContent && fileContent !== SECRET_CLEAR_SENTINEL && (
               <p className="mt-3 break-all text-xs fuwari-text-50">
                 {fileContent}
               </p>
@@ -193,7 +195,7 @@ export function WechatVerifySettingsSection() {
           >
             {m.settings_wechat_verify_file_content_label()}
           </label>
-          <Input
+          <SecretInput
             id="wechat-verify-file-content"
             placeholder={m.settings_wechat_verify_file_content_ph()}
             {...register("wechatVerify.fileContent")}
@@ -214,7 +216,7 @@ export function WechatVerifySettingsSection() {
           <p className="mt-2 break-all font-serif text-sm text-foreground/80">
             {previewUrl}
           </p>
-          {fileContent && (
+          {fileContent && fileContent !== SECRET_CLEAR_SENTINEL && (
             <p className="mt-3 break-all font-mono text-xs text-muted-foreground">
               {fileContent}
             </p>

@@ -31,7 +31,7 @@ export const postsDeleteTool = defineMcpTool({
       };
     }
 
-    const deleteResult = await PostService.deletePost(context, { id: args.id });
+    const deleteResult = await PostService.deletePost(context, { id: args.id, saveToken: args.saveToken ?? post.saveToken });
     if (deleteResult.error) {
       return {
         content: [

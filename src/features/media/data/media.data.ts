@@ -1,7 +1,8 @@
 import type { SQL } from "drizzle-orm";
 import { and, desc, eq, inArray, lt, sql, sum } from "drizzle-orm";
 import { escapeLikeString } from "@/features/media/data/helper";
-import { MediaTable, PostMediaTable } from "@/lib/db/schema";
+import { MediaTable } from "@/lib/db/schema";
+import { getMediaReferenceKeys } from "./media-references.data";
 
 export type Media = typeof MediaTable.$inferSelect;
 
@@ -71,6 +72,10 @@ export async function updateMediaPathIfUnchanged(
         eq(MediaTable.provider, source.provider),
         eq(MediaTable.url, source.url),
         eq(MediaTable.fileName, source.fileName),
+        sql`${MediaTable.providerIdentity} IS ${source.providerIdentity}`,
+        sql`NOT EXISTS (SELECT 1 FROM media_deletion_ledger WHERE object_key = ${source.key}
+          AND provider = ${source.provider === "r2-native" ? "r2" : source.provider}
+          AND (operation != 'move' OR media_id IS NOT ${source.id} OR target_key IS NOT ${target.key} OR target_url IS NOT ${target.url}))`,
       ),
     )
     .returning({ id: MediaTable.id });
@@ -98,6 +103,12 @@ export async function updateMediaPathsIfUnchanged(
           OR current.provider IS NOT json_extract(change.value, '$.source.provider')
           OR current.url IS NOT json_extract(change.value, '$.source.url')
           OR current.file_name IS NOT json_extract(change.value, '$.source.fileName')
+          OR current.provider_identity IS NOT json_extract(change.value, '$.source.providerIdentity')
+          OR EXISTS (SELECT 1 FROM media_deletion_ledger AS tombstone WHERE tombstone.object_key = current.key
+            AND tombstone.provider = CASE WHEN current.provider = 'r2-native' THEN 'r2' ELSE current.provider END
+            AND (tombstone.operation != 'move' OR tombstone.media_id IS NOT current.id
+              OR tombstone.target_key IS NOT json_extract(change.value, '$.target.key')
+              OR tombstone.target_url IS NOT json_extract(change.value, '$.target.url')))
       ) AS unchanged
     )
     UPDATE ${MediaTable}
@@ -159,6 +170,7 @@ export async function getMediaList(
     limit?: number;
     search?: string;
     unusedOnly?: boolean;
+    ownOrigins?: readonly string[];
   },
 ): Promise<{ items: Array<Media>; nextCursor: number | null }> {
   const {
@@ -181,35 +193,29 @@ export async function getMediaList(
   // 基础查询
   const baseQuery = db.select().from(MediaTable).$dynamic();
 
-  // 如果只需要未引用的媒体
   if (unusedOnly) {
-    // 使用 LEFT JOIN 排除存在于 PostMediaTable 中的记录
-    const unusedQuery = db
-      .select({
-        media: MediaTable,
-        postMediaId: PostMediaTable.postId,
-      })
-      .from(MediaTable)
-      .leftJoin(PostMediaTable, eq(MediaTable.id, PostMediaTable.mediaId))
-      .$dynamic();
-
-    conditions.push(sql`${PostMediaTable.postId} IS NULL`);
-
-    const items = await unusedQuery
-      .where(conditions.length > 0 ? and(...conditions) : undefined)
-      .orderBy(desc(MediaTable.id))
-      .limit(limit + 1)
-      .then((rows) => rows.map((row) => row.media));
-
-    // 判断是否有下一页
-    const hasMore = items.length > limit;
-    if (hasMore) {
-      items.pop(); // 移除多取的一条
+    const candidates = await baseQuery
+      .where(conditions.length ? and(...conditions) : undefined)
+      .orderBy(desc(MediaTable.id));
+    const used = new Set<number>();
+    for (const provider of new Set(candidates.map((item) => item.provider))) {
+      const records = candidates.filter((item) => item.provider === provider);
+      const keys = new Set(
+        await getMediaReferenceKeys(
+          db,
+          records.map((item) => item.key),
+          provider,
+          options?.ownOrigins,
+        ),
+      );
+      for (const item of records) if (keys.has(item.key)) used.add(item.id);
     }
-
-    const nextCursor = hasMore ? (items[items.length - 1]?.id ?? null) : null;
-
-    return { items, nextCursor };
+    const items = candidates
+      .filter((item) => !used.has(item.id))
+      .slice(0, limit + 1);
+    const hasMore = items.length > limit;
+    if (hasMore) items.pop();
+    return { items, nextCursor: hasMore ? (items.at(-1)?.id ?? null) : null };
   }
 
   // 常规查询

@@ -5,7 +5,7 @@ import { getDb } from "@/lib/db";
 import { purgePostCDNCache } from "@/lib/invalidate";
 
 export async function fetchPost(env: Env, postId: number) {
-  return await PostRepo.findPostById(getDb(env), postId);
+  return await PostRepo.findPublishedSnapshotById(getDb(env), postId);
 }
 
 export function isCurrentPublication(

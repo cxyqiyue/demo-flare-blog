@@ -22,6 +22,7 @@ import {
   getMatchedTerms,
 } from "@/features/search/utils/search.utils";
 import { PostsTable } from "@/lib/db/schema";
+import { projectPublicPost, publicPostTitle, publicPostSummary, publicPostSlug, publicPostPublishedAt } from "@/features/posts/data/public-snapshot";
 
 export async function search(context: DbContext, data: SearchQueryInput) {
   const db = await getOramaDb(context.env);
@@ -43,9 +44,10 @@ export async function search(context: DbContext, data: SearchQueryInput) {
       id: PostsTable.id,
       generation: PostsTable.publicationGeneration,
       contentJson: PostsTable.publicContentJson,
-      title: PostsTable.title,
-      summary: PostsTable.summary,
-      slug: PostsTable.slug,
+      publicSnapshotJson: PostsTable.publicSnapshotJson,
+      title: publicPostTitle,
+      summary: publicPostSummary,
+      slug: publicPostSlug,
     })
     .from(PostsTable)
     .where(
@@ -53,7 +55,7 @@ export async function search(context: DbContext, data: SearchQueryInput) {
         inArray(PostsTable.id, postIds),
         eq(PostsTable.status, "published"),
         eq(PostsTable.visibility, "public"),
-        sql`date(${PostsTable.publishedAt}, 'unixepoch') <= date('now')`,
+        sql`date(${publicPostPublishedAt}, 'unixepoch') <= date('now')`,
       ),
     );
   const publicPostRows = new Map(
@@ -75,6 +77,7 @@ export async function search(context: DbContext, data: SearchQueryInput) {
         summary: row.summary ?? "",
         slug: row.slug,
         content: convertToPlainText(row.contentJson),
+        tags: row.publicSnapshotJson?.tags.map((tag) => tag.name) ?? [],
       };
       const { score } = hit;
       const titleHighlight = buildSnippet({
@@ -191,7 +194,7 @@ export async function rebuildIndex(context: DbContext) {
     where: and(
       eq(PostsTable.status, "published"),
       eq(PostsTable.visibility, "public"),
-      sql`date(${PostsTable.publishedAt}, 'unixepoch') <= date('now')`,
+      sql`date(${publicPostPublishedAt}, 'unixepoch') <= date('now')`,
     ),
     with: {
       postTags: {
@@ -202,7 +205,8 @@ export async function rebuildIndex(context: DbContext) {
     },
   });
 
-  for (const post of posts) {
+  for (const rawPost of posts) {
+    const post = projectPublicPost(rawPost);
     if (!post.title || !post.slug) continue;
     const plain = convertToPlainText(post.publicContentJson);
     const content =
@@ -212,7 +216,7 @@ export async function rebuildIndex(context: DbContext) {
         ? post.summary
         : content.slice(0, SNIPPET_SLICE);
 
-    const tags = post.postTags.map((pt) => pt.tag.name);
+    const tags = post.publicSnapshotJson?.tags.map((tag) => tag.name) ?? post.postTags.map((pt) => pt.tag.name);
 
     await insert(searchDb, {
       id: post.id.toString(),

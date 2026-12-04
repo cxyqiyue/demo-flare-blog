@@ -17,6 +17,7 @@ export const MomentsTable = sqliteTable(
   "moments",
   {
     id,
+    saveToken: text("save_token").notNull().default("").$defaultFn(() => crypto.randomUUID()),
     content: text({ mode: "json" }).$type<JSONContent | null>(),
     images: text({ mode: "json" }).$type<string[]>().notNull().default([]),
     videoUrl: text("video_url"),

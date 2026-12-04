@@ -13,14 +13,6 @@ export function FlareEditorMetadata(
   const { post, onPostChange } = props;
   return (
     <div className="min-w-0 space-y-5">
-      <label className="block space-y-2 text-sm font-medium">
-        <span>{m.editor_title_placeholder()}</span>
-        <Input
-          value={post.title}
-          onChange={(event) => onPostChange({ title: event.target.value })}
-          className="text-xl font-semibold"
-        />
-      </label>
       <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
         <label className="space-y-2 text-sm font-medium">
           <span>{m.editor_meta_status()}</span>

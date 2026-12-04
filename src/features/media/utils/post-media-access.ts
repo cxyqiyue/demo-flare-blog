@@ -291,19 +291,19 @@ export function collectManagedMediaReferences(
   media: readonly ManagedMediaReference[],
   ownOrigins: readonly string[] = [],
 ): Map<string, MediaIdentity> {
-  const byUrl = new Map<string, MediaIdentity>();
+  const byUrl = new Map<string, MediaIdentity[]>();
   for (const item of media) {
     const identity = normalizeMediaIdentity(item.provider, item.key);
     const key = directMediaUrlKey(item.url);
-    if (identity && key) byUrl.set(key, identity);
+    if (identity && key) byUrl.set(key, [...(byUrl.get(key) ?? []), identity]);
   }
   const result = new Map<string, MediaIdentity>();
   someContentString(content, (value) => {
     replaceMediaUrlReferences(value, (url) => {
-      const identity =
-        parseManagedMediaUrl(url, ownOrigins) ??
-        byUrl.get(directMediaUrlKey(url) ?? "");
-      if (identity) result.set(mediaIdentityKey(identity), identity);
+      const managed = parseManagedMediaUrl(url, ownOrigins);
+      if (managed) result.set(mediaIdentityKey(managed), managed);
+      for (const identity of byUrl.get(directMediaUrlKey(url) ?? "") ?? [])
+        result.set(mediaIdentityKey(identity), identity);
       return url;
     });
     return false;

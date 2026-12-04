@@ -1,8 +1,7 @@
-import { z } from "zod";
 import * as CacheService from "@/features/cache/cache.service";
-import * as EdgeCacheService from "@/features/cache/edge-cache.service";
 import * as PostRepo from "@/features/posts/data/posts.data";
-import * as PostAutoSnapshotService from "@/features/posts/services/post-auto-snapshot.service";
+import { prepareAutoRevision } from "@/features/posts/services/post-revisions.service";
+import { mediaOwnOrigins } from "@/features/media/service/post-media-access.service";
 import * as TagRepo from "@/features/tags/data/tags.data";
 import type {
   CreateTagInput,
@@ -13,10 +12,6 @@ import type {
   Tag,
   TagWithCount,
   UpdateTagInput,
-} from "@/features/tags/tags.schema";
-import {
-  TAGS_CACHE_KEYS,
-  TagWithCountSchema,
 } from "@/features/tags/tags.schema";
 import { isSuperAdmin } from "@/lib/auth/access";
 import { err, ok } from "@/lib/errors";
@@ -58,22 +53,8 @@ export async function getPublicTags(
     executionCtx: ExecutionContext;
   },
 ) {
-  // 标签云是全站高频读取，改存 Cache API（零 KV 配额），
-  // 失效语义由 bumpVersion("tags:list") 轮换 generation 保留
-  return await EdgeCacheService.getVersionedJson(
-    context,
-    "tags:list",
-    (version) => [version, ...TAGS_CACHE_KEYS.publicList],
-    z.array(TagWithCountSchema),
-    async () => {
-      return await TagRepo.getAllTagsWithCount(context.db, {
-        publicOnly: true,
-        sortBy: "postCount",
-        sortDir: "desc",
-      });
-    },
-    { ttl: "7d" },
-  );
+  // A fresh visibility/date gate is required even if cache invalidation fails.
+  return await TagRepo.getAllTagsWithCount(context.db, { publicOnly: true, sortBy: "postCount", sortDir: "desc" });
 }
 
 /**
@@ -237,11 +218,20 @@ export async function deleteTag(
  * 编辑页面改标签只影响 DB，不触发 KV 变化。
  * KV 只在"发布"时刷新。
  */
-export async function setPostTags(context: DbContext, data: SetPostTagsInput) {
-  await TagRepo.setPostTags(context.db, data.postId, data.tagIds);
-  await PostRepo.touchPostUpdatedAt(context.db, data.postId);
-  await PostAutoSnapshotService.enqueuePostAutoSnapshot(context, {
-    postId: data.postId,
-    source: "tag_update",
-  });
+type TagWriteContext = DbContext & { session?: Session | null; principal?: unknown };
+async function savePostTags(context: TagWriteContext, data: { postId: number; saveToken?: string }, relations: { tagIds?: number[]; tagNames?: string[] }) {
+  const post = await PostRepo.findPostById(context.db, data.postId);
+  if (!post) return err({ reason: "POST_NOT_FOUND" });
+  if ((context.principal && !context.session) || (context.session && !isSuperAdmin(context.session.user, context.env))) return err({ reason: "PERMISSION_DENIED" });
+  if (data.saveToken !== undefined && data.saveToken !== post.saveToken) return err({ reason: "POST_SAVE_CONFLICT" });
+  const revision = await prepareAutoRevision(context.db, post);
+  const saved = await PostRepo.updatePost(context.db, post.id, {}, { authorId: post.authorId, generation: post.publicationGeneration, saveToken: data.saveToken ?? post.saveToken }, relations, { revision, ownOrigins: mediaOwnOrigins(context.env) });
+  if (!saved) return err({ reason: "POST_SAVE_CONFLICT" });
+  return ok({ postId: post.id, saveToken: saved.saveToken, tags: saved.tags });
+}
+export async function setPostTags(context: TagWriteContext, data: SetPostTagsInput) {
+  return savePostTags(context, data, { tagIds: data.tagIds });
+}
+export async function setPostTagsByNames(context: TagWriteContext, data: { postId: number; saveToken?: string; tagNames: string[] }) {
+  return savePostTags(context, data, { tagNames: data.tagNames });
 }

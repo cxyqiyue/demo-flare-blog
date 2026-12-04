@@ -152,6 +152,11 @@ export const DeleteExternalFilesInputSchema = z.object({
   keys: z.array(z.string().min(1)).min(1).max(100),
 });
 
+export const RetryMediaCleanupInputSchema = z.object({
+  providerId: z.string().min(1),
+  key: z.string().min(1),
+});
+
 export const MoveMediaFileInputSchema = z.object({
   key: z.string().min(1),
   targetFolder: z.string(),
