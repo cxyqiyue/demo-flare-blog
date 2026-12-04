@@ -139,11 +139,21 @@ describe("media path copy / D1 CAS / cleanup", () => {
     deleteFailure = false;
     revision = 0;
     vi.spyOn(ConfigService, "getSystemConfig").mockResolvedValue(config);
-    vi.spyOn(Storage, "copyObject").mockImplementation(
-      async (_env, from, to) => !(await copy("r2", from, to)).error,
+    vi.spyOn(Storage, "copyObjectWithVersion").mockImplementation(
+      async (_env, from, to) => {
+        const version = objects.r2.get(from);
+        const result = await copy("r2", from, to);
+        return { success: !result.error, version };
+      },
     );
-    vi.spyOn(Storage, "deleteFromR2").mockImplementation(async (_env, key) => {
-      if (!remove("r2", key)) throw new Error("delete failed");
+    vi.spyOn(ctx.env.R2, "head").mockImplementation(async (key) =>
+      objects.r2.has(key)
+        ? ({ version: objects.r2.get(key)! } as R2Object)
+        : null,
+    );
+    vi.spyOn(ctx.env.R2, "delete").mockImplementation(async (keys) => {
+      for (const key of typeof keys === "string" ? [keys] : keys)
+        if (!remove("r2", key)) throw new Error("delete failed");
     });
     vi.spyOn(Storage, "listAllKeys").mockImplementation(
       async (_env, prefix = "") =>
@@ -260,6 +270,22 @@ describe("media path copy / D1 CAS / cleanup", () => {
       );
       expect(unwrap(await move(provider))).toEqual({ success: true });
       expect(events).toEqual(["copy:old/a.png", "commit", "delete:old/a.png"]);
+      if (provider === "r2") {
+        expect(ctx.env.R2.head).toHaveBeenCalledWith("old/a.png");
+        expect(ctx.env.R2.delete).toHaveBeenCalledWith("old/a.png");
+      }
+      if (provider === "s3")
+        expect(S3.deleteS3Object).toHaveBeenCalledWith(
+          expect.anything(),
+          "old/a.png",
+          '"source-etag"',
+        );
+      if (provider === "webdav")
+        expect(DAV.deleteWebDavPaths).toHaveBeenCalledWith(
+          expect.anything(),
+          ["old/a.png"],
+          '"source-etag"',
+        );
       expect(objects[provider].get("new/a.png")).toBe("source:old/a.png");
       expect(objects[provider].has("old/a.png")).toBe(false);
       expect(await Repo.getMediaByKey(ctx.db, "old/a.png")).toBeUndefined();
@@ -345,23 +371,26 @@ describe("media path copy / D1 CAS / cleanup", () => {
       expect(events).toEqual(["copy:old/a.png"]);
     });
 
-    it("keeps the original URL alias during the cleanup reference check", async () => {
+    it("rejects a late raw reference after the original URL is reserved for cleanup", async () => {
       const source = await seed(provider);
       const original = Repo.updateMediaPathIfUnchanged;
       vi.spyOn(Repo, "updateMediaPathIfUnchanged").mockImplementation(
         async (...args) => {
           const committed = await original(...args);
-          await reference(source, "editable");
+          await expect(reference(source, "editable")).rejects.toMatchObject({
+            cause: expect.objectContaining({
+              message: expect.stringContaining(
+                "MEDIA_REFERENCE_WRITE_REQUIRED",
+              ),
+            }),
+          });
           return committed;
         },
       );
-      expect(unwrap(await move(provider))).toEqual({
-        success: true,
-        cleanupError: "MEDIA_SOURCE_DELETE_FAILED",
-      });
-      expect(objects[provider].has("old/a.png")).toBe(true);
+      expect(unwrap(await move(provider))).toEqual({ success: true });
+      expect(objects[provider].has("old/a.png")).toBe(false);
       expect(await Repo.getMediaByKey(ctx.db, "new/a.png")).toBeDefined();
-      expect(events).toEqual(["copy:old/a.png"]);
+      expect(events).toEqual(["copy:old/a.png", "delete:old/a.png"]);
     });
 
     it("reports cleanup failure as committed movement (including DAV failed[])", async () => {
@@ -379,7 +408,7 @@ describe("media path copy / D1 CAS / cleanup", () => {
         movedKeys: ["old/a.png"],
         failedKeys: [],
         skippedKeys: [],
-        error: "MEDIA_SOURCE_DELETE_FAILED",
+        error: "MEDIA_REMOTE_DELETE_FAILED",
       });
       expect(objects[provider].has("old/a.png")).toBe(true);
       expect(await Repo.getMediaByKey(ctx.db, "new/a.png")).toBeDefined();

@@ -159,6 +159,64 @@ describe("media references against the full migrated SQLite schema", () => {
       [`[cover](${url})`],
     ],
   ];
+  it("reads every reference source in one batch without D1 compound SELECTs", async () => {
+    await post();
+    for (const [, query, values] of sourceCases) await run(query, ...values);
+    await run(
+      "INSERT INTO task_progress(task_id,type,progress_json) VALUES('receipt','import-checkpoint',?)",
+      JSON.stringify({
+        phase: "committing",
+        postId: 1,
+        saveToken: "initial",
+        authorId: null,
+        mediaKeys: ["receipt-only.png"],
+      }),
+    );
+    await Refs.prepareAvatarReferenceWrite(
+      storage.db,
+      "pending-user",
+      "/images/proposal.png",
+      origins,
+    );
+    const prepareSpy = vi.spyOn(storage.binding, "prepare");
+    const batchSpy = vi.spyOn(storage.binding, "batch");
+
+    const sources = await Refs.readMediaReferenceSources(storage.db);
+
+    expect(batchSpy).toHaveBeenCalledTimes(1);
+    expect(batchSpy.mock.calls[0][0]).toHaveLength(8);
+    for (const [query] of prepareSpy.mock.calls)
+      expect(query).not.toMatch(/\bUNION\b/i);
+    expect(new Set(sources.map((source) => source.sourceType))).toEqual(
+      new Set([
+        "post",
+        "revision",
+        "moment",
+        "config",
+        "avatar",
+        "about",
+        "avatar-proposal",
+      ]),
+    );
+    expect(sources).toEqual(
+      expect.arrayContaining([
+        {
+          sourceType: "post",
+          sourceId: "1",
+          documents: ["/images/receipt-only.png"],
+        },
+        {
+          sourceType: "avatar-proposal",
+          sourceId: "pending-user",
+          documents: ["/images/proposal.png"],
+        },
+      ]),
+    );
+    expect(
+      sources.filter((source) => source.sourceType === "post"),
+    ).toHaveLength(2);
+  });
+
   it.each(
     sourceCases,
   )("protects %s even with no legacy post_media relation", async (_name, query, values) => {

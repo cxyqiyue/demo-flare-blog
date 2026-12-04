@@ -199,31 +199,55 @@ export type ReferenceSource = {
 export async function readMediaReferenceSources(
   db: DB,
 ): Promise<ReferenceSource[]> {
-  const sources = await db.all<{
-    sourceType: ReferenceSource["sourceType"];
-    sourceId: string;
-    documents: string;
-  }>(sql`
-    SELECT 'post' AS sourceType, CAST(id AS text) AS sourceId,
-      json_array(content_json, public_content_json, public_snapshot_json, title, summary) AS documents FROM posts
-    UNION ALL SELECT 'revision', CAST(post_id AS text) || ':' || snapshot_hash || ':' || reason,
-      json_array(snapshot_json) FROM post_revisions
-    UNION ALL SELECT 'moment', CAST(id AS text), json_array(content, images, video_url) FROM moments
-    UNION ALL SELECT 'config', 'global', json_array(config_json) FROM system_config
-    UNION ALL SELECT 'avatar', id, json_array(image) FROM user WHERE image IS NOT NULL
-    UNION ALL SELECT 'about', 'global', json_array(title, markdown) FROM about_article
-    UNION ALL SELECT 'post', CAST(posts.id AS text), json_array('/images/' || media_key.value)
-      FROM task_progress AS receipt
-      JOIN posts ON posts.id = json_extract(receipt.progress_json, '$.postId')
-        AND posts.save_token = json_extract(receipt.progress_json, '$.saveToken')
-        AND posts.author_id IS json_extract(receipt.progress_json, '$.authorId')
-      JOIN json_each(receipt.progress_json, '$.mediaKeys') AS media_key
-      WHERE receipt.type = 'import-checkpoint' AND json_valid(receipt.progress_json)
-        AND json_extract(receipt.progress_json, '$.phase') IN ('reserved', 'committing')
-        AND media_key.type = 'text'
-    UNION ALL SELECT 'avatar-proposal', source_id, strings_json FROM media_reference_sources WHERE source_type = 'avatar-proposal'
-  `);
-  return sources.map((source) => ({
+  const sourceQuery = (query: SQL) =>
+    db
+      .select({
+        sourceType: sql<ReferenceSource["sourceType"]>`sourceType`,
+        sourceId: sql<string>`sourceId`,
+        documents: sql<string>`documents`,
+      })
+      .from(sql`(${query})`);
+  // D1 rejects the eight-source compound SELECT. Separate statements in one
+  // read batch keep every source in the same snapshot without UNION limits.
+  const sources = await db.batch([
+    sourceQuery(sql`
+      SELECT 'post' AS sourceType, CAST(id AS text) AS sourceId,
+        json_array(content_json, public_content_json, public_snapshot_json, title, summary) AS documents FROM posts
+    `),
+    sourceQuery(sql`
+      SELECT 'revision' AS sourceType, CAST(post_id AS text) || ':' || snapshot_hash || ':' || reason AS sourceId,
+        json_array(snapshot_json) AS documents FROM post_revisions
+    `),
+    sourceQuery(sql`
+      SELECT 'moment' AS sourceType, CAST(id AS text) AS sourceId,
+        json_array(content, images, video_url) AS documents FROM moments
+    `),
+    sourceQuery(sql`
+      SELECT 'config' AS sourceType, 'global' AS sourceId, json_array(config_json) AS documents FROM system_config
+    `),
+    sourceQuery(sql`
+      SELECT 'avatar' AS sourceType, id AS sourceId, json_array(image) AS documents FROM user WHERE image IS NOT NULL
+    `),
+    sourceQuery(sql`
+      SELECT 'about' AS sourceType, 'global' AS sourceId, json_array(title, markdown) AS documents FROM about_article
+    `),
+    sourceQuery(sql`
+      SELECT 'post' AS sourceType, CAST(posts.id AS text) AS sourceId, json_array('/images/' || media_key.value) AS documents
+        FROM task_progress AS receipt
+        JOIN posts ON posts.id = json_extract(receipt.progress_json, '$.postId')
+          AND posts.save_token = json_extract(receipt.progress_json, '$.saveToken')
+          AND posts.author_id IS json_extract(receipt.progress_json, '$.authorId')
+        JOIN json_each(receipt.progress_json, '$.mediaKeys') AS media_key
+        WHERE receipt.type = 'import-checkpoint' AND json_valid(receipt.progress_json)
+          AND json_extract(receipt.progress_json, '$.phase') IN ('reserved', 'committing')
+          AND media_key.type = 'text'
+    `),
+    sourceQuery(sql`
+      SELECT 'avatar-proposal' AS sourceType, source_id AS sourceId, strings_json AS documents
+        FROM media_reference_sources WHERE source_type = 'avatar-proposal'
+    `),
+  ]);
+  return sources.flat().map((source) => ({
     ...source,
     documents: normalizeReferenceDocuments(
       JSON.parse(source.documents) as unknown[],

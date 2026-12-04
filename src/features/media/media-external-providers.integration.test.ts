@@ -1,5 +1,5 @@
 import { createAdminTestContext, seedUser } from "tests/test-utils";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_CONFIG } from "@/features/config/config.schema";
 import * as ConfigRepo from "@/features/config/data/config.data";
 import * as DiscordChannelApi from "@/features/image-hosting/channels/discord";
@@ -42,6 +42,24 @@ describe("MediaService external channels", () => {
     adminContext = createAdminTestContext();
     await seedUser(adminContext.db, adminContext.session.user);
 
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const target = String(input);
+        if (target.endsWith("/revision/main"))
+          return Response.json({ sha: "a".repeat(40) });
+        if (
+          init?.method === "HEAD" &&
+          (target.startsWith("https://dav.example.com/") ||
+            target.startsWith("https://huggingface.co/datasets/"))
+        )
+          return new Response(null, {
+            status: 200,
+            headers: { etag: '"source-etag"' },
+          });
+        throw new Error(`Unexpected media fixture request: ${target}`);
+      }),
+    );
     vi.spyOn(TelegramChannelApi, "uploadToTelegramChannel").mockResolvedValue(
       err({ reason: "TELEGRAM_UPLOAD_FAILED", message: "not mocked" }),
     );
@@ -101,6 +119,8 @@ describe("MediaService external channels", () => {
       ok({ success: true }),
     );
   });
+
+  afterEach(() => vi.unstubAllGlobals());
 
   async function seedImageHosting(
     imageHosting: Partial<typeof DEFAULT_CONFIG.imageHosting>,
@@ -233,8 +253,18 @@ describe("MediaService external channels", () => {
         providerId: "telegram",
         keys: ["telegram/1700000000-abc.png"],
       });
-      expect(result).toMatchObject({ deleted: 1, skipped: 0 });
+      expect(result).toMatchObject({
+        deleted: 0,
+        skipped: 1,
+        failedKeys: ["telegram/1700000000-abc.png"],
+      });
       expect(TelegramChannelApi.deleteTelegramMessage).not.toHaveBeenCalled();
+      expect(
+        await MediaRepo.getMediaByKey(
+          adminContext.db,
+          "telegram/1700000000-abc.png",
+        ),
+      ).toBeDefined();
     });
 
     it("should refuse rename/move (messages have no paths)", async () => {
@@ -702,6 +732,7 @@ describe("MediaService external channels", () => {
       expect(WebDavChannelApi.deleteWebDavPaths).toHaveBeenCalledWith(
         expect.anything(),
         ["tmp/doomed.png"],
+        '"source-etag"',
       );
       expect(
         await MediaRepo.getMediaByKey(adminContext.db, "tmp/doomed.png"),
