@@ -88,7 +88,14 @@ export function parseManagedMediaUrl(
   ownOrigins: readonly string[] = [],
 ): MediaIdentity | null {
   const url = parseUrl(value);
-  if (!url || !ownHosts(ownOrigins).has(url.host.toLowerCase())) return null;
+  return url ? managedMediaIdentity(url, ownHosts(ownOrigins)) : null;
+}
+
+function managedMediaIdentity(
+  url: URL,
+  hosts: ReadonlySet<string>,
+): MediaIdentity | null {
+  if (!hosts.has(url.host.toLowerCase())) return null;
   const image = /^\/images\/(.+)$/.exec(url.pathname);
   if (image) {
     const key = decodePath(image[1]);
@@ -106,7 +113,10 @@ export function parseManagedMediaUrl(
 /** Preserve significant query values on third-party URLs; hashes never reach upstream. */
 export function directMediaUrlKey(value: string): string | null {
   const url = parseUrl(value);
-  if (!url) return null;
+  return url ? directUrlKey(url) : null;
+}
+
+function directUrlKey(url: URL): string {
   const path = decodePath(url.pathname);
   return JSON.stringify([url.origin, path ?? url.pathname, url.search]);
 }
@@ -231,6 +241,35 @@ function someContentString(
   return false;
 }
 
+/** Same candidates as the non-mutating replacement pass, with an early exit. */
+function someMediaUrlReference(
+  value: string,
+  matches: (url: string) => boolean,
+): boolean {
+  const check = (url: string) => matches(decodeUrlEntities(url));
+  if (check(value)) return true;
+  for (const match of value.matchAll(/(["'])([^"'<>]+)\1/g)) {
+    if (check(match[2])) return true;
+  }
+  for (const match of value.matchAll(
+    /\b(src|href|poster|data-src)(\s*=\s*)([^\s"'<>]+)/gi,
+  )) {
+    if (check(match[3])) return true;
+  }
+  for (const match of value.matchAll(/\]\(([^\s)]+)\)/g)) {
+    if (check(match[1])) return true;
+  }
+  for (const match of value.matchAll(
+    /(?:https?:)?\/\/[^\s<>"']+|(?:\.{0,2}\/)?(?:images\/|media\/file\/)[^\s<>"']+/g,
+  )) {
+    const token = match[0];
+    if (check(token)) return true;
+    const trimmed = token.replace(/[),.;\]]+$/, "");
+    if (trimmed !== token && check(trimmed)) return true;
+  }
+  return false;
+}
+
 export function contentReferencesMedia(
   content: unknown,
   target: MediaIdentity,
@@ -238,24 +277,23 @@ export function contentReferencesMedia(
   ownOrigins: readonly string[] = [],
 ): boolean {
   const targetKey = mediaIdentityKey(target);
+  const hosts = ownHosts(ownOrigins);
   const directAliases = new Set(
     aliases
       .map((media) => directMediaUrlKey(media.url))
       .filter((key): key is string => key !== null),
   );
-  return someContentString(content, (value) => {
-    let found = false;
-    replaceMediaUrlReferences(value, (url) => {
-      const identity = parseManagedMediaUrl(url, ownOrigins);
-      if (
-        (identity && mediaIdentityKey(identity) === targetKey) ||
-        directAliases.has(directMediaUrlKey(url) ?? "")
-      )
-        found = true;
-      return url;
-    });
-    return found;
-  });
+  return someContentString(content, (value) =>
+    someMediaUrlReference(value, (candidate) => {
+      const url = parseUrl(candidate);
+      if (!url) return false;
+      const identity = managedMediaIdentity(url, hosts);
+      return (
+        (identity !== null && mediaIdentityKey(identity) === targetKey) ||
+        (directAliases.size > 0 && directAliases.has(directUrlKey(url)))
+      );
+    }),
+  );
 }
 
 /** Pure, non-mutating rewrite. Only registered media and our native R2 paths change. */
