@@ -15,6 +15,7 @@ export function ReadingProgress({ bodyRef, enabled }: ReadingProgressProps) {
   // A portal keeps fixed positioning independent of theme entry animations.
   return createPortal(
     <div
+      data-reading-progress
       role="progressbar"
       aria-label={m.post_reading_progress()}
       aria-valuemin={0}

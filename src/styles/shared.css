@@ -13,6 +13,13 @@
 }
 
 @layer base {
+  body:has([aria-modal="true"]) [data-reading-progress],
+  body:has(dialog[open]) [data-reading-progress] {
+    visibility: hidden;
+  }
+}
+
+@layer base {
   /* Global Shiki Dark Mode Override */
   html.dark .shiki,
   html.dark .shiki span {

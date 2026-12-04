@@ -38,7 +38,16 @@ export function useReadingProgress(
       frame = null;
       if (disposed) return;
       const { top, height } = body.getBoundingClientRect();
-      setProgress(calculateReadingProgress(top, height, window.innerHeight));
+      const viewportHeight = window.innerHeight;
+      setProgress(
+        height > 0 &&
+          viewportHeight > 0 &&
+          Number.isFinite(top) &&
+          Number.isFinite(height) &&
+          Number.isFinite(viewportHeight)
+          ? calculateReadingProgress(top, height, viewportHeight)
+          : null,
+      );
     };
     const scheduleMeasure = () => {
       if (!disposed && frame === null) {
