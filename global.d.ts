@@ -80,6 +80,8 @@ declare global {
   type AdminContext = AuthContext;
 
   const __APP_VERSION__: string;
+  const __BUILD_REPOSITORY__: string | null;
+  const __BUILD_SHA__: string | null;
   const __THEME_NAME__: ThemeName;
   const __THEME_CONFIG__: ThemeRouterConfig;
 }
