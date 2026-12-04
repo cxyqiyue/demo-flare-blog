@@ -47,7 +47,9 @@ export function configSecretSlots(config: SystemConfig): SecretSlot[] {
     email?.port ?? 465,
     email?.username?.trim(),
   );
-  slot(email, "apiKey", "email.apiKey", emailIdentity);
+  if (email && Object.hasOwn(email, "apiKey")) {
+    slot(email, "apiKey", "email.apiKey", emailIdentity);
+  }
   slot(email, "password", "email.password", emailIdentity);
   config.ai?.providers?.forEach((provider, index) =>
     slot(

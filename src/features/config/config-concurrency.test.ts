@@ -66,6 +66,54 @@ function strictInput(
 }
 
 describe("config durable concurrency", () => {
+  it.each([
+    "full",
+    "section",
+  ] as const)("persists normalized SMTP credentials after %s secret actions without recreating legacy apiKey", async (method) => {
+    const context = setup();
+    const email = {
+      host: "smtp.resend.com",
+      port: 465,
+      username: "resend",
+      password: "test-smtp-password",
+      senderName: "Test Sender",
+      senderAddress: "sender@example.test",
+    };
+    if (method === "full") {
+      await ConfigService.updateSystemConfig(context, {
+        ...DEFAULT_CONFIG,
+        email: {
+          apiKey: email.password,
+          senderName: email.senderName,
+          senderAddress: email.senderAddress,
+        },
+      });
+    } else {
+      await ConfigService.updateSystemSettingsSection(
+        context,
+        strictInput("email", { email }),
+      );
+    }
+    expect((await ConfigRepo.getSystemConfig(context.db))?.email).toEqual(
+      email,
+    );
+    expect(
+      (await ConfigRepo.getSystemConfig(context.db))?.email,
+    ).not.toHaveProperty("apiKey");
+
+    const snapshot = await ConfigService.getSystemSettings(context);
+    await ConfigService.updateSystemSettingsSection(context, {
+      section: "email",
+      data: snapshot.config.email!,
+      expectedRevision: snapshot.sectionRevisions.email,
+      secrets: [{ path: "email.password", action: "clear" }],
+    });
+    expect((await ConfigRepo.getSystemConfig(context.db))?.email).toEqual({
+      ...email,
+      password: "",
+    });
+  });
+
   it("returns one conflict for simultaneous same-section snapshots without overwriting the winner", async () => {
     const context = setup();
     const results = await Promise.allSettled([

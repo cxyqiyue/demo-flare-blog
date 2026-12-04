@@ -84,7 +84,69 @@ function fixture(): SystemConfig {
   };
 }
 
+function modernSmtpConfig(): SystemConfig {
+  return {
+    email: {
+      host: "smtp.example.test",
+      port: 465,
+      username: "sender",
+      password: secret,
+      senderName: "Sender",
+      senderAddress: "sender@example.test",
+    },
+  };
+}
+
 describe("settings secret contract", () => {
+  it("keeps a modern SMTP password in legacy mode without creating apiKey", () => {
+    const current = modernSmtpConfig();
+    const draft = structuredClone(current);
+    draft.email!.password = "";
+
+    const next = applyConfigSecretActions(current, draft, "email", [], false);
+
+    expect(next.email).toEqual(current.email);
+    expect(next.email).not.toHaveProperty("apiKey");
+    expect(current.email).not.toHaveProperty("apiKey");
+    expect(draft.email).not.toHaveProperty("apiKey");
+  });
+
+  it("prepares and applies strict SMTP keep without creating apiKey", () => {
+    const current = modernSmtpConfig();
+    const draft = structuredClone(current);
+    draft.email!.password = "";
+
+    const prepared = buildConfigSecretActions(draft, "email");
+
+    expect(prepared.config.email).not.toHaveProperty("apiKey");
+    expect(prepared.secrets).toEqual([
+      expect.objectContaining({ path: "email.password", action: "keep" }),
+    ]);
+    const next = applyConfigSecretActions(
+      current,
+      prepared.config,
+      "email",
+      prepared.secrets,
+      true,
+    );
+    expect(next.email).toEqual(current.email);
+    expect(next.email).not.toHaveProperty("apiKey");
+  });
+
+  it("redacts modern SMTP without creating an absent legacy apiKey", () => {
+    const current = modernSmtpConfig();
+
+    const dto = redactConfigSecrets(current);
+
+    expect(dto.config.email).toEqual({ ...current.email, password: "" });
+    expect(dto.config.email).not.toHaveProperty("apiKey");
+    expect(dto.configuredSecrets).toEqual([
+      expect.objectContaining({ path: "email.password", configured: true }),
+    ]);
+    expect(current.email?.password).toBe(secret);
+    expect(current.email).not.toHaveProperty("apiKey");
+  });
+
   it("redacts every credential slot and legacy containers without mutating authority", () => {
     const current = fixture();
     const dto = redactConfigSecrets(current);
@@ -97,6 +159,11 @@ describe("settings secret contract", () => {
       configSecretSlots(dto.config).every((slot) => slot.value === ""),
     ).toBe(true);
     expect(current.email?.password).toBe(secret);
+    expect(current.email?.apiKey).toBe(secret);
+    expect(dto.config.email?.apiKey).toBe("");
+    expect(dto.configuredSecrets).toContainEqual(
+      expect.objectContaining({ path: "email.apiKey", configured: true }),
+    );
     expect(current.notification?.webhooks?.[0].url).toContain(secret);
     expect(dto.config.ai?.openaiCompatible).toBeUndefined();
     expect(dto.config.imageHosting?.imgbb).toBeUndefined();
