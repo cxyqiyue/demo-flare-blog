@@ -2,6 +2,7 @@ import handler from "@tanstack/react-start/server-entry";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { proxy } from "hono/proxy";
+import { agentApiRoute } from "@/features/agent-api/route";
 import {
   getChallengeServerConfig,
   isFullSiteChallengeEnabled,
@@ -51,6 +52,8 @@ import {
 } from "./middlewares";
 
 export const app = new Hono<{ Bindings: Env }>();
+
+app.route("/api/v1", agentApiRoute);
 
 app.get("*", cacheMiddleware);
 

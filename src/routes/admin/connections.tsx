@@ -1,0 +1,581 @@
+import { createFileRoute } from "@tanstack/react-router";
+import {
+  Check,
+  Copy,
+  KeyRound,
+  Link2,
+  RefreshCw,
+  Shield,
+  Trash2,
+} from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import {
+  AGENT_SCOPES,
+  type AgentScope,
+  DEFAULT_AGENT_SCOPES,
+} from "@/features/agent-api/contracts";
+import type { keyDto, pairDto } from "@/features/agent-api/store";
+import { m } from "@/paraglide/messages";
+
+export const Route = createFileRoute("/admin/connections")({
+  ssr: "data-only",
+  component: ConnectionsPage,
+  loader: () => ({ title: m.connections_title() }),
+  head: ({ loaderData }) => ({ meta: [{ title: loaderData?.title }] }),
+});
+type Key = ReturnType<typeof keyDto>;
+type Pairing = ReturnType<typeof pairDto>;
+type Envelope<T> =
+  | { ok: true; data: T }
+  | { ok: false; error: { code: string; message: string } };
+class ConnectionError extends Error {
+  constructor(public readonly code: string) {
+    super(code);
+  }
+}
+async function request<T>(
+  path: string,
+  method = "GET",
+  data?: unknown,
+): Promise<T> {
+  const response = await fetch(`/api/v1${path}`, {
+    method,
+    credentials: "same-origin",
+    cache: "no-store",
+    headers:
+      data === undefined ? undefined : { "Content-Type": "application/json" },
+    body: data === undefined ? undefined : JSON.stringify(data),
+  });
+  const result = (await response.json()) as Envelope<T>;
+  if (!response.ok || !result.ok)
+    throw new ConnectionError(result.ok ? "REQUEST_FAILED" : result.error.code);
+  return result.data;
+}
+const receiptStorageKey = "agent-connection-pending-receipt";
+const panel =
+  "rounded-2xl border border-border/60 bg-card p-5 sm:p-6 shadow-sm";
+const button =
+  "inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-border/70 px-4 py-2 text-sm font-medium transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50";
+const primaryButton = `${button} bg-primary text-primary-foreground hover:bg-primary/90`;
+const inputClass =
+  "min-h-11 w-full rounded-xl border border-border/70 bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring";
+const stamp = (value: number | null) =>
+  value === null ? m.connections_never() : new Date(value).toLocaleString();
+function stateLabel(state: Pairing["state"]) {
+  return {
+    pending: m.connections_state_pending,
+    claiming: m.connections_state_claiming,
+    issued: m.connections_state_issued,
+    cancelled: m.connections_state_cancelled,
+    failed: m.connections_state_failed,
+    expired: m.connections_expired,
+  }[state]();
+}
+export function ConnectionsPage() {
+  const session = Route.useRouteContext().session;
+  const canCreate = session.user.role === "admin" || session.user.isSuperAdmin;
+  const [keys, setKeys] = useState<Key[]>([]);
+  const [name, setName] = useState("");
+  const [scopes, setScopes] = useState<AgentScope[]>([...DEFAULT_AGENT_SCOPES]);
+  const [lifetimeDays, setLifetimeDays] = useState(30);
+  const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [secret, setSecret] = useState<string | null>(null);
+  const [pairing, setPairing] = useState<Pairing | null>(null);
+  const [pairCode, setPairCode] = useState<string | null>(null);
+  const [receiptId, setReceiptId] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [origin, setOrigin] = useState("");
+  const loadKeys = useCallback(async () => {
+    setKeys(await request<Key[]>("/connections/keys"));
+  }, []);
+  useEffect(() => {
+    setOrigin(window.location.origin);
+    setReceiptId(sessionStorage.getItem(receiptStorageKey));
+    void loadKeys()
+      .catch(() => setError(m.connections_error()))
+      .finally(() => setLoading(false));
+    return () => {
+      /* Secrets live only in component state; never in browser storage. */
+    };
+  }, [loadKeys]);
+  const trackReceipt = (id: string | null) => {
+    setReceiptId(id);
+    if (id) sessionStorage.setItem(receiptStorageKey, id);
+    else sessionStorage.removeItem(receiptStorageKey);
+  };
+  const create = async (kind: "keys" | "pairings") => {
+    if (busy || receiptId || secret) return;
+    const requestId = crypto.randomUUID();
+    trackReceipt(requestId);
+    setBusy(true);
+    setError("");
+    setCopied(false);
+    try {
+      const data = { name, scopes, lifetimeDays, requestId };
+      if (kind === "keys") {
+        const result = await request<{ key: Key; token: string }>(
+          "/connections/keys",
+          "POST",
+          data,
+        );
+        setSecret(result.token);
+      } else {
+        const result = await request<{ pairing: Pairing; code: string }>(
+          "/connections/pairings",
+          "POST",
+          data,
+        );
+        setPairing(result.pairing);
+        setPairCode(result.code);
+        trackReceipt(null);
+      }
+      await loadKeys();
+    } catch (cause) {
+      if (
+        cause instanceof ConnectionError &&
+        [
+          "VALIDATION_ERROR",
+          "FORBIDDEN",
+          "BROWSER_SESSION_REQUIRED",
+          "ORIGIN_REQUIRED",
+          "ISSUANCE_NOT_ALLOWED",
+          "RATE_LIMITED",
+        ].includes(cause.code)
+      ) {
+        trackReceipt(null);
+        setError(m.connections_create_failed());
+      } else setError(m.connections_request_unknown());
+    } finally {
+      setBusy(false);
+    }
+  };
+  const checkReceipt = async () => {
+    if (!receiptId || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const result = await request<{ state: string; pairing?: Pairing }>(
+        `/connections/receipts/${receiptId}`,
+      );
+      if (result.pairing) {
+        setPairing(result.pairing);
+        setPairCode(null);
+      }
+      if (result.state === "not_found") setError(m.connections_not_found());
+      else {
+        await loadKeys();
+        trackReceipt(null);
+      }
+    } catch {
+      setError(m.connections_request_unknown());
+    } finally {
+      setBusy(false);
+    }
+  };
+  const cancelReceipt = async () => {
+    if (
+      !receiptId ||
+      busy ||
+      !window.confirm(m.connections_confirm_cancel_receipt())
+    )
+      return;
+    setBusy(true);
+    setError("");
+    try {
+      await request(`/connections/receipts/${receiptId}/cancel`, "POST");
+      setSecret(null);
+      setPairCode(null);
+      setPairing(null);
+      trackReceipt(null);
+      await loadKeys();
+    } catch {
+      setError(m.connections_request_unknown());
+    } finally {
+      setBusy(false);
+    }
+  };
+  const refreshPairing = useCallback(async () => {
+    if (!pairing?.id) return;
+    const result = await request<Pairing>(
+      `/connections/pairings/${pairing.id}`,
+    );
+    setPairing(result);
+    if (result.state !== "pending" && result.state !== "claiming") {
+      setPairCode(null);
+      await loadKeys();
+    }
+  }, [pairing?.id, loadKeys]);
+  useEffect(() => {
+    if (!pairing || !["pending", "claiming"].includes(pairing.state)) return;
+    const timer = window.setInterval(() => {
+      void refreshPairing().catch(() => {});
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [pairing, refreshPairing]);
+  const copy = async (value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+    } catch {
+      setError(m.connections_error());
+    }
+  };
+  const revoke = async (id: string) => {
+    if (!window.confirm(m.connections_confirm_revoke())) return;
+    setBusy(true);
+    setError("");
+    try {
+      await request(`/connections/keys/${id}`, "DELETE");
+      await loadKeys();
+    } catch {
+      setError(m.connections_error());
+    } finally {
+      setBusy(false);
+    }
+  };
+  const toggle = (scope: AgentScope) =>
+    setScopes((current) =>
+      current.includes(scope)
+        ? current.filter((item) => item !== scope)
+        : [...current, scope],
+    );
+  return (
+    <div className="mx-auto w-full max-w-5xl space-y-5 pb-8">
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <div className="mb-2 flex items-center gap-2 text-primary">
+            <Shield size={20} />
+            <span className="text-sm font-medium">HTTP Agent API</span>
+          </div>
+          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+            {m.connections_title()}
+          </h1>
+          <p className="mt-2 text-sm text-muted-foreground">
+            {m.connections_description()}
+          </p>
+        </div>
+        <a
+          className={button}
+          href="/api/v1/spec"
+          target="_blank"
+          rel="noreferrer"
+        >
+          {m.connections_docs()}
+        </a>
+      </header>
+      {error ? (
+        <div
+          role="alert"
+          className="rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive"
+        >
+          {error}
+        </div>
+      ) : null}
+      <section className={panel}>
+        <label
+          className="mb-2 block text-xs font-medium text-muted-foreground"
+          htmlFor="agent-api-base"
+        >
+          {m.connections_api_url()}
+        </label>
+        <input
+          id="agent-api-base"
+          className={`${inputClass} font-mono`}
+          value={origin ? `${origin}/api/v1` : "/api/v1"}
+          readOnly
+          onFocus={(event) => event.target.select()}
+        />
+      </section>
+      {receiptId && !secret ? (
+        <section className={`${panel} border-amber-500/40`}>
+          <p className="text-sm">{m.connections_request_unknown()}</p>
+          <button
+            type="button"
+            className={`${button} mt-3`}
+            disabled={busy}
+            onClick={() => void checkReceipt()}
+          >
+            <RefreshCw size={15} />
+            {m.connections_check_receipt()}
+          </button>
+          <button
+            type="button"
+            className={`${button} mt-3 ml-2`}
+            disabled={busy}
+            onClick={() => void cancelReceipt()}
+          >
+            {m.connections_cancel_receipt()}
+          </button>
+        </section>
+      ) : null}
+      {secret ? (
+        <section className={`${panel} border-primary/40`}>
+          <p className="mb-3 text-sm font-medium">
+            {m.connections_secret_once()}
+          </p>
+          <div className="flex flex-col gap-3 sm:flex-row">
+            <input
+              aria-label={m.connections_create_key()}
+              className={`${inputClass} min-w-0 flex-1 font-mono`}
+              value={secret}
+              readOnly
+              onFocus={(event) => event.target.select()}
+            />
+            <button
+              type="button"
+              className={button}
+              onClick={() => void copy(secret)}
+            >
+              {copied ? <Check size={16} /> : <Copy size={16} />}
+              {copied ? m.connections_copied() : m.connections_copy()}
+            </button>
+          </div>
+          <button
+            type="button"
+            className={`${button} mt-3`}
+            onClick={() => {
+              setSecret(null);
+              trackReceipt(null);
+            }}
+          >
+            {m.connections_hide_secret()}
+          </button>
+        </section>
+      ) : null}
+      <section className={panel}>
+        {!canCreate ? (
+          <p className="text-sm text-muted-foreground">
+            {m.connections_browser_only()}
+          </p>
+        ) : (
+          <>
+            <div className="grid gap-4 sm:grid-cols-[1fr_160px]">
+              <label className="space-y-2 text-sm font-medium">
+                {m.connections_name()}
+                <input
+                  className={inputClass}
+                  maxLength={80}
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  autoComplete="off"
+                />
+              </label>
+              <label className="space-y-2 text-sm font-medium">
+                {m.connections_lifetime()}
+                <input
+                  type="number"
+                  className={inputClass}
+                  min={1}
+                  max={90}
+                  value={lifetimeDays}
+                  onChange={(event) =>
+                    setLifetimeDays(event.target.valueAsNumber)
+                  }
+                />
+              </label>
+            </div>
+            <fieldset className="mt-5">
+              <legend className="mb-3 text-sm font-medium">
+                {m.connections_scopes()}
+              </legend>
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {AGENT_SCOPES.map((scope) => (
+                  <label
+                    key={scope}
+                    className="flex min-h-10 items-center gap-3 rounded-xl border border-border/60 px-3 py-2 text-sm"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={scopes.includes(scope)}
+                      onChange={() => toggle(scope)}
+                      className="h-4 w-4 accent-primary"
+                    />
+                    <code>{scope}</code>
+                  </label>
+                ))}
+              </div>
+              <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
+                {m.connections_readonly()}
+              </p>
+            </fieldset>
+            <div className="mt-5 flex flex-wrap gap-3">
+              <button
+                type="button"
+                className={primaryButton}
+                disabled={
+                  busy ||
+                  !!receiptId ||
+                  !!secret ||
+                  !name.trim() ||
+                  !scopes.length ||
+                  !Number.isInteger(lifetimeDays) ||
+                  lifetimeDays < 1 ||
+                  lifetimeDays > 90
+                }
+                onClick={() => void create("keys")}
+              >
+                <KeyRound size={16} />
+                {m.connections_create_key()}
+              </button>
+              <button
+                type="button"
+                className={button}
+                disabled={
+                  busy ||
+                  !!receiptId ||
+                  !!secret ||
+                  !name.trim() ||
+                  !scopes.length ||
+                  !Number.isInteger(lifetimeDays) ||
+                  lifetimeDays < 1 ||
+                  lifetimeDays > 90
+                }
+                onClick={() => void create("pairings")}
+              >
+                <Link2 size={16} />
+                {m.connections_create_pairing()}
+              </button>
+            </div>
+          </>
+        )}
+      </section>
+      {pairing ? (
+        <section className={panel}>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="font-semibold">{m.connections_pairing()}</h2>
+            <span
+              role="status"
+              className="rounded-full bg-muted px-3 py-1 text-xs"
+            >
+              {stateLabel(pairing.state)}
+            </span>
+          </div>
+          <p className="mt-2 text-sm text-muted-foreground">
+            {m.connections_pairing_help()}
+          </p>
+          {pairCode && pairing.state === "pending" ? (
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              <code className="break-all rounded-xl bg-muted p-3 text-sm tracking-wider">
+                {pairCode}
+              </code>
+              <button
+                type="button"
+                className={button}
+                onClick={() => void copy(pairCode)}
+              >
+                <Copy size={16} />
+                {copied ? m.connections_copied() : m.connections_copy()}
+              </button>
+            </div>
+          ) : null}
+          <p className="mt-3 text-xs text-muted-foreground">
+            {m.connections_expires()}: {stamp(pairing.expiresAt)}
+          </p>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <button
+              type="button"
+              className={button}
+              onClick={() =>
+                void refreshPairing().catch(() =>
+                  setError(m.connections_error()),
+                )
+              }
+            >
+              <RefreshCw size={15} />
+              {m.connections_refresh()}
+            </button>
+            {pairing.state === "pending" ? (
+              <button
+                type="button"
+                className={button}
+                onClick={() => {
+                  void request<Pairing>(
+                    `/connections/pairings/${pairing.id}`,
+                    "DELETE",
+                  )
+                    .then((result) => {
+                      setPairing(result);
+                      setPairCode(null);
+                    })
+                    .catch(() => setError(m.connections_error()));
+                }}
+              >
+                {m.connections_cancel_pairing()}
+              </button>
+            ) : null}
+          </div>
+        </section>
+      ) : null}
+      <section className={panel} aria-busy={loading}>
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <h2 className="font-semibold">{m.connections_title()}</h2>
+          <button
+            type="button"
+            className={button}
+            disabled={busy}
+            onClick={() =>
+              void loadKeys().catch(() => setError(m.connections_error()))
+            }
+          >
+            <RefreshCw size={15} />
+            {m.connections_refresh()}
+          </button>
+        </div>
+        {loading ? (
+          <p className="text-sm text-muted-foreground">
+            {m.connections_loading()}
+          </p>
+        ) : keys.length === 0 ? (
+          <p className="py-6 text-sm text-muted-foreground">
+            {m.connections_no_keys()}
+          </p>
+        ) : (
+          <ul className="divide-y divide-border/50">
+            {keys.map((key) => (
+              <li
+                key={key.id}
+                className="flex flex-col justify-between gap-4 py-4 sm:flex-row"
+              >
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <strong className="text-sm">{key.name}</strong>
+                    <span className="rounded-full bg-muted px-2 py-0.5 text-xs">
+                      {key.revokedAt
+                        ? m.connections_revoked()
+                        : key.expiresAt <= Date.now()
+                          ? m.connections_expired()
+                          : m.connections_active()}
+                    </span>
+                  </div>
+                  <p className="mt-1 font-mono text-xs text-muted-foreground">
+                    {key.prefix}…
+                  </p>
+                  <p className="mt-2 break-words text-xs text-muted-foreground">
+                    {key.scopes.join(" · ")}
+                  </p>
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    {m.connections_expires()}: {stamp(key.expiresAt)} ·{" "}
+                    {m.connections_last_used()}: {stamp(key.lastUsedAt)}
+                  </p>
+                </div>
+                {!key.revokedAt ? (
+                  <button
+                    type="button"
+                    className={`${button} self-start text-destructive`}
+                    disabled={busy}
+                    onClick={() => void revoke(key.id)}
+                  >
+                    <Trash2 size={15} />
+                    {m.connections_revoke()}
+                  </button>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+}

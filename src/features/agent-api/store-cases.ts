@@ -1,0 +1,369 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { KeyInputSchema } from "./contracts";
+import {
+  AgentConnectionStore,
+  digestSecret,
+  generatePairingCode,
+  type KeyRow,
+  normalizePairingCode,
+  PAIR_LIFETIME_MS,
+} from "./store";
+
+/** Runs unchanged against Node SQLite and the Linux Worker D1 binding. */
+export function connectionStoreCases(
+  factory: () =>
+    | { binding: D1Database; close?: () => void }
+    | Promise<{ binding: D1Database; close?: () => void }>,
+) {
+  let fixture: Awaited<ReturnType<typeof factory>>;
+  let store: AgentConnectionStore;
+  let now: number;
+  const owner = "api-store-owner";
+  const other = "api-store-other";
+  const input = (requestId = crypto.randomUUID()) =>
+    KeyInputSchema.parse({ name: "Research assistant", requestId });
+  beforeEach(async () => {
+    fixture = await factory();
+    now = Date.now();
+    await fixture.binding
+      .prepare(
+        "INSERT INTO user (id,name,email,email_verified,role,created_at,updated_at) VALUES (?,?,?,1,'admin',?,?), (?,?,?,1,'admin',?,?)",
+      )
+      .bind(
+        owner,
+        owner,
+        `${owner}@example.com`,
+        now,
+        now,
+        other,
+        other,
+        `${other}@example.com`,
+        now,
+        now,
+      )
+      .run();
+    store = new AgentConnectionStore(
+      fixture.binding,
+      "root@example.com",
+      () => now,
+    );
+  });
+  afterEach(() => fixture?.close?.());
+  const scalar = async (sql: string, ...args: unknown[]) =>
+    Number(
+      await fixture.binding
+        .prepare(sql)
+        .bind(...args)
+        .first("n"),
+    );
+  describe("credential storage and durable recovery", () => {
+    it("stores hashes only and defaults to thirty days, with one-time metadata-only receipts", async () => {
+      const intent = input();
+      const result = await store.mint(owner, intent);
+      expect(result.token).toMatch(/^afk_[a-f0-9]{24}\.[a-f0-9]{64}$/);
+      expect(result.key.expiresAt - result.key.createdAt).toBe(30 * 86400000);
+      const row = await store.findKey(result.key.id);
+      expect(row?.secret_hash).toBe(await digestSecret(result.token));
+      expect(JSON.stringify(row)).not.toContain(result.token);
+      expect(
+        JSON.stringify(await store.receipt(owner, intent.requestId)),
+      ).not.toContain("secret_hash");
+      expect(
+        JSON.stringify(await store.receipt(owner, intent.requestId)),
+      ).not.toContain(result.token);
+      await expect(store.mint(owner, intent)).rejects.toMatchObject({
+        code: "RECEIPT_EXISTS",
+      });
+      expect(await store.receipt(other, intent.requestId)).toEqual({
+        state: "not_found",
+      });
+    });
+    it("limits ten active keys atomically when creates race", async () => {
+      const outcomes = await Promise.allSettled(
+        Array.from({ length: 14 }, () => store.mint(owner, input())),
+      );
+      expect(
+        outcomes.filter((result) => result.status === "fulfilled"),
+      ).toHaveLength(10);
+      expect(
+        await scalar(
+          "SELECT count(*) n FROM agent_api_keys WHERE owner_id=? AND revoked_at IS NULL",
+          owner,
+        ),
+      ).toBe(10);
+      const keys = await store.listKeys(owner);
+      await store.revoke(owner, keys[0].id);
+      await expect(store.mint(owner, input())).resolves.toHaveProperty("token");
+    });
+    it("does not permit cancelling or revoking another owner's resources", async () => {
+      const minted = await store.mint(owner, input());
+      await expect(store.revoke(other, minted.key.id)).rejects.toMatchObject({
+        code: "KEY_NOT_FOUND",
+      });
+      expect((await store.findKey(minted.key.id))?.revoked_at).toBeNull();
+    });
+    it("uses thirty-two uniformly selected symbols (160 bits), ten-minute expiry and a single pending pairing", async () => {
+      const symbols = generatePairingCode()
+        .replace(/^PAIR-/, "")
+        .replaceAll("-", "");
+      expect(symbols).toMatch(/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{32}$/);
+      const first = await store.createPairing(owner, input());
+      expect(first.pairing.expiresAt - now).toBe(PAIR_LIFETIME_MS);
+      const second = await store.createPairing(owner, input());
+      expect((await store.getPairing(owner, first.pairing.id))?.state).toBe(
+        "cancelled",
+      );
+      expect((await store.getPairing(owner, second.pairing.id))?.state).toBe(
+        "pending",
+      );
+      const row = await fixture.binding
+        .prepare("SELECT code_hash FROM agent_pairings WHERE id=?")
+        .bind(second.pairing.id)
+        .first<{ code_hash: string }>();
+      expect(row?.code_hash).toBe(
+        await digestSecret(normalizePairingCode(second.code)),
+      );
+      expect(
+        JSON.stringify(await store.receipt(owner, input().requestId)),
+      ).not.toContain(second.code);
+    });
+    it("concurrent claims issue one key and return only one token", async () => {
+      const pair = await store.createPairing(owner, input());
+      const outcomes = await Promise.allSettled(
+        Array.from({ length: 8 }, () =>
+          store.exchange(pair.code, crypto.randomUUID()),
+        ),
+      );
+      expect(
+        outcomes.filter((result) => result.status === "fulfilled"),
+      ).toHaveLength(1);
+      expect(
+        await scalar(
+          "SELECT count(*) n FROM agent_api_keys WHERE owner_id=?",
+          owner,
+        ),
+      ).toBe(1);
+      expect(
+        (await store.exchangeStatus(pair.code, crypto.randomUUID())).state,
+      ).toBe("issued");
+      await expect(
+        store.exchange(pair.code, crypto.randomUUID()),
+      ).rejects.toMatchObject({ code: "PAIRING_UNAVAILABLE" });
+    });
+    it("rejects expired, cancelled and live-demoted or banned claims", async () => {
+      const expired = await store.createPairing(owner, input());
+      now += PAIR_LIFETIME_MS;
+      expect(
+        (await store.exchangeStatus(expired.code, crypto.randomUUID())).state,
+      ).toBe("expired");
+      await expect(
+        store.exchange(expired.code, crypto.randomUUID()),
+      ).rejects.toMatchObject({ code: "PAIRING_UNAVAILABLE" });
+      const cancelled = await store.createPairing(owner, input());
+      await store.cancelPairing(owner, cancelled.pairing.id);
+      await expect(
+        store.exchange(cancelled.code, crypto.randomUUID()),
+      ).rejects.toMatchObject({ code: "PAIRING_UNAVAILABLE" });
+      const pending = await store.createPairing(owner, input());
+      await fixture.binding
+        .prepare("UPDATE user SET role=NULL WHERE id=?")
+        .bind(owner)
+        .run();
+      await expect(
+        store.exchange(pending.code, crypto.randomUUID()),
+      ).rejects.toMatchObject({ code: "PAIRING_UNAVAILABLE" });
+      await fixture.binding
+        .prepare(
+          "UPDATE user SET role='admin',banned=1,ban_expires=NULL WHERE id=?",
+        )
+        .bind(owner)
+        .run();
+      await expect(
+        store.exchange(pending.code, crypto.randomUUID()),
+      ).rejects.toMatchObject({ code: "PAIRING_UNAVAILABLE" });
+      expect(
+        await scalar(
+          "SELECT count(*) n FROM agent_api_keys WHERE owner_id=?",
+          owner,
+        ),
+      ).toBe(0);
+    });
+    it("a cancellation tombstone prevents delayed key and pairing creation after not_found", async () => {
+      const intent = input();
+      expect(await store.receipt(owner, intent.requestId)).toEqual({
+        state: "not_found",
+      });
+      await store.cancelReceipt(owner, intent.requestId);
+      await expect(store.mint(owner, intent)).rejects.toMatchObject({
+        code: "RECEIPT_EXISTS",
+      });
+      await expect(store.createPairing(owner, intent)).rejects.toMatchObject({
+        code: "RECEIPT_EXISTS",
+      });
+      expect(await store.receipt(owner, intent.requestId)).toEqual({
+        state: "cancelled",
+      });
+      expect(
+        await scalar(
+          "SELECT count(*) n FROM agent_api_keys WHERE owner_id=?",
+          owner,
+        ),
+      ).toBe(0);
+    });
+    it("cancelling an unknown intent revokes a completed exchange and is idempotent", async () => {
+      const intent = input();
+      const pair = await store.createPairing(owner, intent);
+      const exchanged = await store.exchange(pair.code, crypto.randomUUID());
+      await store.cancelReceipt(owner, intent.requestId);
+      await store.cancelReceipt(owner, intent.requestId);
+      expect((await store.findKey(exchanged.key.id))?.revoked_at).toBe(now);
+      expect((await store.getPairing(owner, pair.pairing.id))?.state).toBe(
+        "cancelled",
+      );
+      expect(await store.receipt(owner, intent.requestId)).toEqual({
+        state: "cancelled",
+      });
+    });
+    it("cancelling a direct issuance revokes the existing key", async () => {
+      const intent = input();
+      const result = await store.mint(owner, intent);
+      await store.cancelReceipt(owner, intent.requestId);
+      expect((await store.findKey(result.key.id))?.revoked_at).toBe(now);
+    });
+    it("a lost batch response exposes receipt metadata without issuing another key", async () => {
+      const pair = await store.createPairing(owner, input());
+      const claim = crypto.randomUUID();
+      let failed = false;
+      const unreliable = {
+        prepare: fixture.binding.prepare.bind(fixture.binding),
+        batch: async (statements: D1PreparedStatement[]) => {
+          const result = await fixture.binding.batch(statements);
+          if (!failed) {
+            failed = true;
+            throw new Error("simulated response lost after commit");
+          }
+          return result;
+        },
+      } as unknown as D1Database;
+      const uncertain = new AgentConnectionStore(
+        unreliable,
+        "root@example.com",
+        () => now,
+      );
+      await expect(uncertain.exchange(pair.code, claim)).rejects.toMatchObject({
+        code: "RECEIPT_UNKNOWN",
+        status: 503,
+      });
+      const status = await store.exchangeStatus(pair.code, claim);
+      expect(status).toMatchObject({ state: "issued", requestMatches: true });
+      expect(status).not.toHaveProperty("token");
+      await expect(store.exchange(pair.code, claim)).rejects.toMatchObject({
+        code: "PAIRING_UNAVAILABLE",
+      });
+      expect(
+        await scalar(
+          "SELECT count(*) n FROM agent_api_keys WHERE owner_id=?",
+          owner,
+        ),
+      ).toBe(1);
+    });
+    it("unknown pairing creation can be found then explicitly cancelled, not regenerated blindly", async () => {
+      const intent = input();
+      const unreliable = {
+        prepare: fixture.binding.prepare.bind(fixture.binding),
+        batch: async (statements: D1PreparedStatement[]) => {
+          await fixture.binding.batch(statements);
+          throw new Error("simulated response loss");
+        },
+      } as unknown as D1Database;
+      await expect(
+        new AgentConnectionStore(
+          unreliable,
+          "root@example.com",
+          () => now,
+        ).createPairing(owner, intent),
+      ).rejects.toMatchObject({ code: "RECEIPT_UNKNOWN" });
+      expect(await store.receipt(owner, intent.requestId)).toMatchObject({
+        state: "pending",
+      });
+      await store.cancelReceipt(owner, intent.requestId);
+      expect(await store.receipt(owner, intent.requestId)).toEqual({
+        state: "cancelled",
+      });
+    });
+    it("a direct mint lost after commit returns unknown and can be safely revoked through its receipt", async () => {
+      const intent = input();
+      let failed = false;
+      const wrap = (
+        statement: D1PreparedStatement,
+        target: boolean,
+      ): D1PreparedStatement =>
+        new Proxy(statement, {
+          get(value, name) {
+            if (name === "bind")
+              return (...args: unknown[]) => wrap(value.bind(...args), target);
+            if (name === "first" && target)
+              return async () => {
+                const row = await value.first();
+                if (!failed) {
+                  failed = true;
+                  throw new Error("simulated response loss");
+                }
+                return row;
+              };
+            const property = Reflect.get(value, name);
+            return typeof property === "function"
+              ? property.bind(value)
+              : property;
+          },
+        });
+      const unreliable = {
+        prepare: (sql: string) =>
+          wrap(
+            fixture.binding.prepare(sql),
+            sql.startsWith("INSERT INTO agent_api_keys"),
+          ),
+        batch: fixture.binding.batch.bind(fixture.binding),
+      } as unknown as D1Database;
+      await expect(
+        new AgentConnectionStore(
+          unreliable,
+          "root@example.com",
+          () => now,
+        ).mint(owner, intent),
+      ).rejects.toMatchObject({ code: "RECEIPT_UNKNOWN" });
+      const receipt = await store.receipt(owner, intent.requestId);
+      expect(receipt.state).toBe("issued");
+      expect(receipt).not.toHaveProperty("token");
+      await store.cancelReceipt(owner, intent.requestId);
+      const row = await fixture.binding
+        .prepare("SELECT * FROM agent_api_keys WHERE owner_id=?")
+        .bind(owner)
+        .first<KeyRow>();
+      expect(row?.revoked_at).toBe(now);
+    });
+    it("demotion and permanent ban prevent new keys at the atomic SQL guard", async () => {
+      await fixture.binding
+        .prepare("UPDATE user SET role=NULL WHERE id=?")
+        .bind(owner)
+        .run();
+      await expect(store.mint(owner, input())).rejects.toMatchObject({
+        code: "ISSUANCE_NOT_ALLOWED",
+      });
+      await fixture.binding
+        .prepare(
+          "UPDATE user SET role='admin',banned=1,ban_expires=NULL WHERE id=?",
+        )
+        .bind(owner)
+        .run();
+      await expect(store.createPairing(owner, input())).rejects.toMatchObject({
+        code: "ISSUANCE_NOT_ALLOWED",
+      });
+      await fixture.binding
+        .prepare("UPDATE user SET ban_expires=? WHERE id=?")
+        .bind(now - 1, owner)
+        .run();
+      await expect(store.mint(owner, input())).resolves.toHaveProperty("token");
+    });
+  });
+}
