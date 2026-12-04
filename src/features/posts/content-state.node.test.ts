@@ -483,7 +483,10 @@ describe("content snapshots and CAS on real Node SQLite / D1 adapter", () => {
       },
       expected(f.post),
     );
-    const published = (await PostRepo.beginPublication(storage.db, saved!))!;
+    const published = (await PostRepo.beginPublication(
+      storage.db,
+      await load(saved!.id),
+    ))!;
     const draft = (await PostRepo.updatePost(
       storage.db,
       f.post.id,
