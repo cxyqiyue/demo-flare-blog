@@ -21,7 +21,7 @@ describe("category publication", () => {
         data: {
           title: "分类发布",
           slug: "category-publish",
-          status: "published",
+          status: "draft",
           publishedAt: new Date(),
           categoryId: category.id,
         },

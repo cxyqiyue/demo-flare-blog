@@ -444,6 +444,13 @@ describe("Posts visibility integration", () => {
         postId: post.id,
         tagIds: [tag.id],
       });
+      unwrap(
+        await PostService.startPostProcessWorkflow(owner, {
+          id: post.id,
+          status: "published",
+          clientToday: new Date().toISOString().slice(0, 10),
+        }),
+      );
     }
     const assertNavigationAllowed = async (
       context: Parameters<typeof PostService.getRelatedPosts>[0],
@@ -502,7 +509,7 @@ describe("Posts visibility integration", () => {
     }
   });
 
-  it("restricted metadata is read fresh after an editor saves a new title and hint", async () => {
+  it("keeps restricted titles published while reading the current password hint", async () => {
     const post = await seedPost(owner, {
       slug: "fresh-password-shell",
       visibility: "password",
@@ -520,7 +527,7 @@ describe("Posts visibility integration", () => {
     );
     const { body } = await requestDetail(post.slug);
     expect(body).toMatchObject({
-      title: "Updated gated title",
+      title: before?.title,
       passwordHint: "Updated hint",
       summary: "",
       gate: "password",

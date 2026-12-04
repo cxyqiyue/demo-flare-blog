@@ -75,7 +75,10 @@ describe("publication generations and provider integrity", () => {
       },
     });
   });
-  async function published(content: JSONContent | null = body("PublicMarker")) {
+  async function published(
+    content: JSONContent | null = body("PublicMarker"),
+    summary = "summary",
+  ) {
     const [post] = await ctx.db
       .insert(PostsTable)
       .values({
@@ -83,7 +86,7 @@ describe("publication generations and provider integrity", () => {
         slug: `post-${crypto.randomUUID()}`,
         status: "published",
         authorId: ctx.session.user.id,
-        summary: "summary",
+        summary,
         contentJson: content,
         publishedAt: new Date(),
       })
@@ -219,8 +222,7 @@ describe("publication generations and provider integrity", () => {
   });
 
   it("does not overwrite a manual summary after an AI completion is delayed", async () => {
-    const post = await published(body("word ".repeat(50)));
-    await PostRepo.updatePost(ctx.db, post.id, { summary: "" });
+    const post = await published(body("word ".repeat(50)), "");
     let complete!: (value: { summary: string }) => void;
     let started!: () => void;
     const began = new Promise<void>((resolve) => {
@@ -239,11 +241,21 @@ describe("publication generations and provider integrity", () => {
     });
     await began;
     await PostRepo.updatePost(ctx.db, post.id, { summary: "Manual summary" });
+    unwrap(
+      await PostService.startPostProcessWorkflow(ctx, {
+        id: post.id,
+        status: "published",
+        clientToday: "2000-01-01",
+      }),
+    );
     complete({ summary: "Late AI summary" });
     await pending;
     expect((await PostRepo.findPostById(ctx.db, post.id))?.summary).toBe(
       "Manual summary",
     );
+    expect(
+      (await PostRepo.findPublishedSnapshotById(ctx.db, post.id))?.summary,
+    ).toBe("Manual summary");
   });
 
   it("treats UTC-noon as due on the selected day and ignores stale schedule dates", async () => {

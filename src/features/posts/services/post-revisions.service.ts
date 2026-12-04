@@ -58,7 +58,7 @@ function stripStoredSecrets<
   return safePost;
 }
 
-const AUTO_SNAPSHOT_MIN_INTERVAL = "2m";
+export const AUTO_SNAPSHOT_MIN_INTERVAL = "2m";
 
 export function toRevisionSnapshot(
   post: Awaited<ReturnType<typeof PostRepo.findPostById>>,

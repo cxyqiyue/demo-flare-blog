@@ -27,63 +27,82 @@ export class PostAutoSnapshotWorkflow extends WorkflowEntrypoint<Env, Params> {
       workflowInstanceId: event.instanceId,
     });
 
-    await this.waitForQuietWindow(
-      step,
-      event.payload.postId,
-      quietWindowSeconds,
-    );
-
-    await step.do("create auto snapshot revision", async () => {
-      const db = getDb(this.env);
-      const result = await PostRevisionService.createPostRevision(
-        { db, env: this.env },
-        {
-          postId: event.payload.postId,
-          reason: "auto",
-        },
+    // Pre-edit backups share the two-minute throttle. Defer a trailing snapshot
+    // rather than dropping the latest editor state when that backup is recent.
+    for (let attempt = 0; ; attempt += 1) {
+      await this.waitForQuietWindow(
+        step,
+        event.payload.postId,
+        quietWindowSeconds,
+        attempt,
       );
 
-      if (result.error) {
-        logPostAutoSnapshot(this.env, "workflow_create_revision_failed", {
-          postId: event.payload.postId,
-          workflowInstanceId: event.instanceId,
-          reason: result.error.reason,
-        });
-        return { created: false };
-      }
+      const result = await step.do(
+        `create auto snapshot revision ${attempt}`,
+        async () => {
+          const db = getDb(this.env);
+          const result = await PostRevisionService.createPostRevision(
+            { db, env: this.env },
+            { postId: event.payload.postId, reason: "auto" },
+          );
 
-      logPostAutoSnapshot(this.env, "workflow_create_revision_completed", {
-        postId: event.payload.postId,
-        workflowInstanceId: event.instanceId,
-        created: result.data.created,
-        skipReason: result.data.skipReason ?? null,
-        revisionId: result.data.revision?.id ?? null,
-      });
+          if (result.error) {
+            logPostAutoSnapshot(this.env, "workflow_create_revision_failed", {
+              postId: event.payload.postId,
+              workflowInstanceId: event.instanceId,
+              reason: result.error.reason,
+            });
+            return { created: false, retryAfterMs: 0 };
+          }
 
-      return result.data;
-    });
+          logPostAutoSnapshot(this.env, "workflow_create_revision_completed", {
+            postId: event.payload.postId,
+            workflowInstanceId: event.instanceId,
+            created: result.data.created,
+            skipReason: result.data.skipReason ?? null,
+            revisionId: result.data.revision?.id ?? null,
+          });
+
+          const retryAfterMs =
+            result.data.skipReason === "RATE_LIMITED" && result.data.revision
+              ? Math.max(
+                  1,
+                  ms(PostRevisionService.AUTO_SNAPSHOT_MIN_INTERVAL) -
+                    (Date.now() - result.data.revision.createdAt.getTime()),
+                )
+              : 0;
+          return { created: result.data.created, retryAfterMs };
+        },
+      );
+      if (!result.retryAfterMs) return;
+      await step.sleep(
+        `wait for auto snapshot throttle ${attempt}`,
+        result.retryAfterMs,
+      );
+    }
   }
 
   private async waitForQuietWindow(
     step: WorkflowStep,
     postId: number,
     quietWindowSeconds: number,
+    attempt: number,
   ) {
     const quietWindowMs = ms(`${quietWindowSeconds}s`);
 
-    while (true) {
+    for (let window = 0; ; window += 1) {
       logPostAutoSnapshot(this.env, "workflow_waiting_for_quiet_window", {
         postId,
         quietWindowSeconds,
       });
 
       await step.sleep(
-        "wait for editor quiet window",
+        `wait for editor quiet window ${attempt}-${window}`,
         `${quietWindowSeconds} seconds`,
       );
 
       const updatedAt = await step.do(
-        "read latest post update time",
+        `read latest post update time ${attempt}-${window}`,
         async () => {
           const db = getDb(this.env);
           const post = await db.query.PostsTable.findFirst({
@@ -130,7 +149,10 @@ export class PostAutoSnapshotWorkflow extends WorkflowEntrypoint<Env, Params> {
         msSinceLastUpdate,
         remainingMs,
       });
-      await step.sleep("wait for additional quiet time", remainingMs);
+      await step.sleep(
+        `wait for additional quiet time ${attempt}-${window}`,
+        remainingMs,
+      );
     }
   }
 }

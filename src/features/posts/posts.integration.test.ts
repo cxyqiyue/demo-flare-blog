@@ -13,6 +13,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as CacheService from "@/features/cache/cache.service";
 import postsListRoute from "@/features/posts/api/hono/posts.list.route";
+import * as PostRepo from "@/features/posts/data/posts.data";
 import {
   GetPostsCursorInputSchema,
   POSTS_CACHE_KEYS,
@@ -39,6 +40,15 @@ describe("Posts Integration", () => {
   const updatePost = async (
     input: Parameters<typeof PostService.updatePost>[1],
   ) => unwrap(await PostService.updatePost(adminContext, input));
+
+  const publishPost = async (id: number) =>
+    unwrap(
+      await PostService.startPostProcessWorkflow(adminContext, {
+        id,
+        status: "published",
+        clientToday: new Date().toISOString().slice(0, 10),
+      }),
+    );
 
   const createPublishedPost = async (title: string, slug: string) => {
     const { id } = await PostService.createEmptyPost(adminContext);
@@ -180,6 +190,11 @@ describe("Posts Integration", () => {
           },
         },
       });
+      // Explicit legacy fixture: ordinary publishing now captures this body.
+      await adminContext.db
+        .update(PostsTable)
+        .set({ publicContentJson: null })
+        .where(eq(PostsTable.id, id));
       const beforeRead = await adminContext.db.query.PostsTable.findFirst({
         where: eq(PostsTable.id, id),
       });
@@ -351,6 +366,7 @@ describe("Posts Integration", () => {
         postId: taggedPostId,
         tagIds: [allTag.id],
       });
+      await publishPost(taggedPostId);
       await createPublishedPost("Untagged Post", "untagged-post");
     };
 
@@ -505,6 +521,7 @@ describe("Posts Integration", () => {
         postId: post1Id,
         tagIds: [tag.id],
       });
+      await publishPost(post1Id);
 
       const { id: post2Id } = await PostService.createEmptyPost(adminContext);
       await updatePost({
@@ -603,6 +620,7 @@ describe("Posts Integration", () => {
         postId: id,
         tagIds: [tag1.id, tag2.id],
       });
+      await publishPost(id);
 
       const result = await PostService.getPostsCursor(publicContext, {});
 
@@ -1046,6 +1064,7 @@ describe("Posts Integration", () => {
         postId: mainId,
         tagIds: [tag1.id, tag2.id],
       });
+      await publishPost(mainId);
 
       // 3. Create High Relevance Post (Tags: T1, T2) -> 2 matches
       const { id: highId } = await PostService.createEmptyPost(adminContext);
@@ -1062,6 +1081,7 @@ describe("Posts Integration", () => {
         postId: highId,
         tagIds: [tag1.id, tag2.id],
       });
+      await publishPost(highId);
 
       // 4. Create Low Relevance Post (Tags: T1) -> 1 match
       const { id: lowId } = await PostService.createEmptyPost(adminContext);
@@ -1078,6 +1098,7 @@ describe("Posts Integration", () => {
         postId: lowId,
         tagIds: [tag1.id],
       });
+      await publishPost(lowId);
 
       // 5. Create Unrelated Post (Tags: T3) -> 0 matches
       const { id: unrelatedId } =
@@ -1095,6 +1116,7 @@ describe("Posts Integration", () => {
         postId: unrelatedId,
         tagIds: [tag3.id],
       });
+      await publishPost(unrelatedId);
 
       // 6. Create Draft Post (Tags: T1, T2) -> High match but draft
       const { id: draftId } = await PostService.createEmptyPost(adminContext);
@@ -1137,13 +1159,21 @@ describe("Posts Integration", () => {
   });
 
   describe("PostRevisionService", () => {
+    // Seed revision-service subjects directly so setup does not create pre-edit backups.
+    const seedPostState = async (
+      input: Parameters<typeof PostService.updatePost>[1],
+    ) => await PostRepo.updatePost(adminContext.db, input.id, input.data);
+    const seedPostTags = async (data: { postId: number; tagIds: number[] }) =>
+      await PostRepo.updatePost(adminContext.db, data.postId, {}, undefined, {
+        tagIds: data.tagIds,
+      });
     it("creates an auto revision from the current post snapshot", async () => {
       const tag = unwrap(
         await TagService.createTag(adminContext, { name: "revision-tag" }),
       );
       const { id } = await PostService.createEmptyPost(adminContext);
 
-      await updatePost({
+      await seedPostState({
         id,
         data: {
           title: "Versioned Post",
@@ -1161,7 +1191,7 @@ describe("Posts Integration", () => {
           },
         },
       });
-      await TagService.setPostTags(adminContext, {
+      await seedPostTags({
         postId: id,
         tagIds: [tag.id],
       });
@@ -1197,7 +1227,7 @@ describe("Posts Integration", () => {
     it("lists revisions in reverse chronological order", async () => {
       const { id } = await PostService.createEmptyPost(adminContext);
 
-      await updatePost({
+      await seedPostState({
         id,
         data: {
           title: "First Version",
@@ -1211,7 +1241,7 @@ describe("Posts Integration", () => {
         }),
       );
 
-      await updatePost({
+      await seedPostState({
         id,
         data: {
           title: "Second Version",
@@ -1248,7 +1278,7 @@ describe("Posts Integration", () => {
       );
       const { id } = await PostService.createEmptyPost(adminContext);
 
-      await updatePost({
+      await seedPostState({
         id,
         data: {
           title: "Original Title",
@@ -1265,7 +1295,7 @@ describe("Posts Integration", () => {
           },
         },
       });
-      await TagService.setPostTags(adminContext, {
+      await seedPostTags({
         postId: id,
         tagIds: [originalTag.id],
       });
@@ -1276,7 +1306,7 @@ describe("Posts Integration", () => {
         }),
       );
 
-      await updatePost({
+      await seedPostState({
         id,
         data: {
           title: "Updated Title",
@@ -1293,7 +1323,7 @@ describe("Posts Integration", () => {
           },
         },
       });
-      await TagService.setPostTags(adminContext, {
+      await seedPostTags({
         postId: id,
         tagIds: [updatedTag.id],
       });
@@ -1341,7 +1371,7 @@ describe("Posts Integration", () => {
     it("does not create a restore backup when the target revision matches the current post", async () => {
       const { id } = await PostService.createEmptyPost(adminContext);
 
-      await updatePost({
+      await seedPostState({
         id,
         data: {
           title: "Stable Title",
@@ -1380,7 +1410,7 @@ describe("Posts Integration", () => {
       const { id: secondPostId } =
         await PostService.createEmptyPost(adminContext);
 
-      await updatePost({
+      await seedPostState({
         id: firstPostId,
         data: {
           title: "First post v1",
@@ -1394,7 +1424,7 @@ describe("Posts Integration", () => {
         }),
       );
 
-      await updatePost({
+      await seedPostState({
         id: firstPostId,
         data: {
           title: "First post v2",
@@ -1408,7 +1438,7 @@ describe("Posts Integration", () => {
         }),
       );
 
-      await updatePost({
+      await seedPostState({
         id: secondPostId,
         data: {
           title: "Second post v1",
@@ -1465,7 +1495,7 @@ describe("Posts Integration", () => {
       const { id } = await PostService.createEmptyPost(adminContext);
       const publishedAt = new Date("2026-03-14T10:00:00.000Z");
 
-      await updatePost({
+      await seedPostState({
         id,
         data: {
           title: "Published Revision",
@@ -1484,7 +1514,7 @@ describe("Posts Integration", () => {
           },
         },
       });
-      await TagService.setPostTags(adminContext, {
+      await seedPostTags({
         postId: id,
         tagIds: [tag.id],
       });
@@ -1535,7 +1565,7 @@ describe("Posts Integration", () => {
     it("returns an error when restoring a revision with an invalid snapshot", async () => {
       const { id } = await PostService.createEmptyPost(adminContext);
 
-      await updatePost({
+      await seedPostState({
         id,
         data: {
           title: "Current Title",
@@ -1635,7 +1665,11 @@ describe("Posts Integration", () => {
       // This fixture represents a pre-generation published row and event.
       await adminContext.db
         .update(PostsTable)
-        .set({ publicationGeneration: 0, updatedAt: updatedAtBeforeRun })
+        .set({
+          publicationGeneration: 0,
+          publicContentJson: null,
+          updatedAt: updatedAtBeforeRun,
+        })
         .where(eq(PostsTable.id, id));
 
       await CacheService.set(
@@ -1948,8 +1982,13 @@ describe("Posts Integration", () => {
           postId: id,
         },
       );
-      expect(revisions).toHaveLength(1);
+      expect(revisions).toHaveLength(2);
       expect(revisions[0]?.reason).toBe("auto");
+      expect(revisions[0]?.title).toBe("Workflow Auto Revision");
+      expect(revisions[1]?.title).toBe("");
+      expect(
+        revisions[0]!.createdAt.getTime() - revisions[1]!.createdAt.getTime(),
+      ).toBeGreaterThanOrEqual(ms("2m"));
     });
 
     it("waits for the latest edit before creating an auto revision", async () => {
@@ -1992,8 +2031,12 @@ describe("Posts Integration", () => {
           postId: id,
         },
       );
-      expect(revisions).toHaveLength(1);
+      expect(revisions).toHaveLength(2);
       expect(revisions[0]?.title).toBe("Quiet Window Reset Again");
+      expect(revisions[1]?.title).toBe("");
+      expect(
+        revisions[0]!.createdAt.getTime() - revisions[1]!.createdAt.getTime(),
+      ).toBeGreaterThanOrEqual(ms("2m"));
       expect(sleepCalls).toBeGreaterThan(1);
     });
 
@@ -2011,12 +2054,15 @@ describe("Posts Integration", () => {
         },
       });
 
-      unwrap(
+      // The synchronous pre-edit backup must age out before a trailing snapshot.
+      vi.advanceTimersByTime(ms("2m"));
+      const initial = unwrap(
         await PostRevisionService.createPostRevision(adminContext, {
           postId: id,
           reason: "auto",
         }),
       );
+      expect(initial.created).toBe(true);
 
       await createWorkflow().run(
         {
@@ -2031,7 +2077,8 @@ describe("Posts Integration", () => {
           postId: id,
         },
       );
-      expect(revisions).toHaveLength(1);
+      expect(revisions).toHaveLength(2);
+      expect(revisions[0]?.id).toBe(initial.revision?.id);
     }, 15000);
   });
 });
