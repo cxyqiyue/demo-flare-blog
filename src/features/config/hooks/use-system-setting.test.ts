@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  defaultScheduler,
+  notifyManager,
+  QueryClient,
+  QueryClientProvider,
+  QueryObserver,
+} from "@tanstack/react-query";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { useForm } from "react-hook-form";
@@ -239,6 +245,67 @@ describe("settings acknowledged revisions and RHF drafts", () => {
       prepareSettingsTestInput(client, "notification", { notification: {} })
         .expectedRevision,
     ).toBe(4);
+  });
+
+  it("publishes reload revisions after the query has already rendered its result", async () => {
+    const queryFinished = deferred<void>();
+    const releaseReceipt = deferred<void>();
+    const queryRefetch = QueryObserver.prototype.refetch;
+    const refetchSpy = vi
+      .spyOn(QueryObserver.prototype, "refetch")
+      .mockImplementation(async function (this: QueryObserver, options) {
+        const receipt = await queryRefetch.call(this, options);
+        queryFinished.resolve();
+        await releaseReceipt.promise;
+        return receipt;
+      });
+    notifyManager.setScheduler((callback) => callback());
+    try {
+      api.load.mockResolvedValue(snapshot());
+      const { result, client } = harness();
+      await waitFor(() =>
+        expect(result.current.setting.hasLoadedSettings).toBe(true),
+      );
+      act(() =>
+        result.current.form.setValue("email.host", "newer-draft", {
+          shouldDirty: true,
+        }),
+      );
+      api.load.mockResolvedValue(snapshot({ email: 5 }));
+      let reloading!: ReturnType<typeof result.current.setting.refetch>;
+      act(() => {
+        reloading = result.current.setting.refetch();
+      });
+      await act(async () => {
+        await queryFinished.promise;
+      });
+      // Flush the query notification before allowing the hook to acknowledge it.
+      await waitFor(() =>
+        expect(
+          result.current.setting.settingsSnapshot?.sectionRevisions.email,
+        ).toBe(5),
+      );
+      expect(result.current.setting.sectionRevisions?.email).toBe(0);
+      expect(
+        prepareSettingsTestInput(client, "email", { email: {} })
+          .expectedRevision,
+      ).toBe(0);
+      await act(async () => {
+        releaseReceipt.resolve();
+        await reloading;
+      });
+      expect(result.current.setting.sectionRevisions?.email).toBe(5);
+      expect(
+        prepareSettingsTestInput(client, "email", { email: {} })
+          .expectedRevision,
+      ).toBe(5);
+      expect(result.current.form.getValues("email.host")).toBe("newer-draft");
+      expect(result.current.isDirty).toBe(true);
+    } finally {
+      releaseReceipt.resolve();
+      refetchSpy.mockRestore();
+      notifyManager.setScheduler(defaultScheduler);
+    }
   });
 
   it("rebases only an explicit successful reload and preserves drafts on reload failure", async () => {

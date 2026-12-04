@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef } from "react";
+import { useReducer, useRef } from "react";
 import { CHALLENGE_KEYS } from "@/features/challenge/queries";
 import { updateSystemSettingsSectionFn } from "@/features/config/api/config.api";
 import {
@@ -21,6 +21,7 @@ export function useSystemSetting() {
   const { data, isLoading, isFetching, error, refetch } =
     useQuery(systemConfigQuery);
   const baseline = useRef<ConfigSectionRevisions | undefined>(undefined);
+  const [, refreshBaseline] = useReducer((version) => version + 1, 0);
   if (!baseline.current && data)
     baseline.current = { ...data.sectionRevisions };
   if (baseline.current)
@@ -99,6 +100,8 @@ export function useSystemSetting() {
       if (result.isSuccess && result.data) {
         baseline.current = { ...result.data.sectionRevisions };
         setSettingsDraftRevisions(queryClient, baseline.current);
+        // The query may have notified React before the reload was acknowledged.
+        refreshBaseline();
       }
       return result;
     },
