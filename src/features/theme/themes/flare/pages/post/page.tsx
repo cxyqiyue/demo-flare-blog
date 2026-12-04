@@ -1,12 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Pencil, Share2, Sparkles } from "lucide-react";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { sessionQuery } from "@/features/auth/queries";
 import { PostGateShell } from "@/features/posts/components/post-gate-shell";
 import type { PostPageProps } from "@/features/theme/contract/pages";
+import { ReadingProgress } from "@/features/theme/reading-progress";
 import { ContentRenderer } from "@/features/theme/themes/flare/components/content/content-renderer";
 import { authClient } from "@/lib/auth/auth.client";
 import { formatDate } from "@/lib/utils";
@@ -22,6 +23,7 @@ import TableOfContents from "./components/table-of-contents";
 import { TocDrawer } from "./components/toc-drawer";
 
 export function PostPage({ post, hideAdminEdit }: PostPageProps) {
+  const bodyRef = useRef<HTMLDivElement>(null);
   const { data: authSession } = authClient.useSession();
   const { data: session } = useQuery({
     ...sessionQuery,
@@ -142,7 +144,9 @@ export function PostPage({ post, hideAdminEdit }: PostPageProps) {
               <TocDrawer headers={post.toc ?? []} />
 
               <div className="max-w-none min-w-0 text-foreground leading-relaxed">
-                <ContentRenderer content={post.contentJson} />
+                <div ref={bodyRef}>
+                  <ContentRenderer content={post.contentJson} />
+                </div>
 
                 <footer className="mt-8 flex justify-center border-t border-border/50 pt-6 md:mt-10">
                   <Button
@@ -214,6 +218,11 @@ export function PostPage({ post, hideAdminEdit }: PostPageProps) {
         </aside>
       ) : null}
 
+      <ReadingProgress
+        key={post.slug}
+        bodyRef={bodyRef}
+        enabled={!post.gate && !hideAdminEdit}
+      />
       {/* 受限文章门禁：未解锁时以毛玻璃遮罩覆盖全页，不泄露正文 */}
       <PostGateShell post={post} />
     </div>

@@ -1,8 +1,9 @@
 import { Link } from "@tanstack/react-router";
 import { Clock, FileText, Pencil } from "lucide-react";
-import { Suspense } from "react";
+import { Suspense, useRef } from "react";
 import { PostGateShell } from "@/features/posts/components/post-gate-shell";
 import type { PostPageProps } from "@/features/theme/contract/pages";
+import { ReadingProgress } from "@/features/theme/reading-progress";
 import { FuwariCommentSection } from "@/features/theme/themes/fuwari/components/comments/view/comment-section";
 import { ContentRenderer } from "@/features/theme/themes/fuwari/components/content/content-renderer";
 import { authClient } from "@/lib/auth/auth.client";
@@ -18,6 +19,7 @@ import TableOfContents from "./components/table-of-contents";
 import { TocDrawer } from "./components/toc-drawer";
 
 export function PostPage({ post, hideAdminEdit }: PostPageProps) {
+  const bodyRef = useRef<HTMLDivElement>(null);
   const { data: session } = authClient.useSession();
   // Approximate word count
   const wordCount = post.readTimeInMinutes * 300;
@@ -95,7 +97,10 @@ export function PostPage({ post, hideAdminEdit }: PostPageProps) {
         <PostSummary summary={post.summary} />
 
         {/* Markdown Content */}
-        <div className="mb-6 prose dark:prose-invert prose-base max-w-none! fuwari-custom-md">
+        <div
+          ref={bodyRef}
+          className="mb-6 prose dark:prose-invert prose-base max-w-none! fuwari-custom-md"
+        >
           <ContentRenderer content={post.contentJson} />
         </div>
 
@@ -127,6 +132,11 @@ export function PostPage({ post, hideAdminEdit }: PostPageProps) {
         <FuwariCommentSection postId={post.id} />
       </div>
 
+      <ReadingProgress
+        key={post.slug}
+        bodyRef={bodyRef}
+        enabled={!post.gate && !hideAdminEdit}
+      />
       {/* 受限文章门禁：未解锁时以毛玻璃遮罩覆盖全页，不泄露正文 */}
       <PostGateShell post={post} />
     </div>

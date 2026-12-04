@@ -1,11 +1,12 @@
 import { preferredScrollBehavior } from "@/lib/scroll-behavior";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, ArrowUp, Pencil, Share2, Sparkles } from "lucide-react";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { PostGateShell } from "@/features/posts/components/post-gate-shell";
 import type { PostPageProps } from "@/features/theme/contract/pages";
+import { ReadingProgress } from "@/features/theme/reading-progress";
 import { ContentRenderer } from "@/features/theme/themes/default/components/content/content-renderer";
 import { authClient } from "@/lib/auth/auth.client";
 import { formatDate } from "@/lib/utils";
@@ -20,6 +21,7 @@ import TableOfContents from "./components/table-of-contents";
 import { TocDrawer } from "./components/toc-drawer";
 
 export function PostPage({ post, hideAdminEdit }: PostPageProps) {
+  const bodyRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
   const { data: session } = authClient.useSession();
   const [showBackToTop, setShowBackToTop] = useState(false);
@@ -139,7 +141,9 @@ export function PostPage({ post, hideAdminEdit }: PostPageProps) {
           <TocDrawer headers={post.toc ?? []} />
 
           <main className="max-w-none min-w-0 overflow-x-clip text-foreground leading-relaxed font-serif">
-            <ContentRenderer content={post.contentJson} />
+            <div ref={bodyRef}>
+              <ContentRenderer content={post.contentJson} />
+            </div>
 
             <footer className="mt-24 pt-8 border-t border-border/20 flex flex-col md:flex-row justify-between items-center gap-6">
               <div className="flex items-center gap-4 text-xs font-mono text-muted-foreground/60 tracking-widest uppercase">
@@ -203,7 +207,9 @@ export function PostPage({ post, hideAdminEdit }: PostPageProps) {
         }`}
       >
         <button
-          onClick={() => window.scrollTo({ top: 0, behavior: preferredScrollBehavior() })}
+          onClick={() =>
+            window.scrollTo({ top: 0, behavior: preferredScrollBehavior() })
+          }
           className="group flex flex-col items-center gap-1.5"
         >
           <ArrowUp
@@ -216,6 +222,11 @@ export function PostPage({ post, hideAdminEdit }: PostPageProps) {
         </button>
       </div>
 
+      <ReadingProgress
+        key={post.slug}
+        bodyRef={bodyRef}
+        enabled={!post.gate && !hideAdminEdit}
+      />
       {/* 受限文章门禁：未解锁时以毛玻璃遮罩覆盖全页，不泄露正文 */}
       <PostGateShell post={post} />
     </div>
