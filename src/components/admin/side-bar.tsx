@@ -5,6 +5,7 @@ import {
   Compass,
   FileText,
   Image as ImageIcon,
+  KeyRound,
   LayoutDashboard,
   Link2,
   LogOut,
@@ -491,10 +492,19 @@ function FlareSidebar({
     setIsLoggingOut(true);
     try {
       await onConfirmSignOut();
+      setShowLogoutConfirm(false);
+    } catch {
+      // Keep the confirmation available when the logout transport rejects.
     } finally {
       setIsLoggingOut(false);
-      setShowLogoutConfirm(false);
     }
+  };
+
+  const handleLogoutClick = () => {
+    // A body portal cannot receive input while the native mobile dialog is modal.
+    drawerRef.current?.close();
+    closeMobileSidebar();
+    setShowLogoutConfirm(true);
   };
 
   const sidebarContent = (
@@ -526,23 +536,105 @@ function FlareSidebar({
         </button>
       </div>
 
-      <nav className="custom-scrollbar mt-3 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto pb-2">
-        {visibleNavItems.map((item) => (
-          <Link
-            key={item.path}
-            to={item.path}
-            onClick={closeMobileSidebar}
-            activeOptions={{ exact: item.exact, includeSearch: false }}
-            className="flex h-9 items-center gap-2.5 rounded-[0.7rem] px-2.5 text-[13.5px] font-medium text-muted-foreground transition-colors hover:bg-black/[0.045] hover:text-foreground dark:hover:bg-white/[0.06]"
-            activeProps={{
-              className:
-                "bg-(--flare-surface) text-foreground shadow-[0_1px_2px_rgb(15_23_42/0.06)] ring-1 ring-border/70 hover:bg-(--flare-surface) hover:text-foreground",
-            }}
-          >
-            <item.icon size={16} strokeWidth={1.75} className="shrink-0" />
-            <span className="truncate">{item.label}</span>
-          </Link>
-        ))}
+      <nav
+        className="custom-scrollbar mt-3 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pb-2"
+        aria-label={m.admin_layout_open_navigation()}
+      >
+        {[
+          {
+            label: m.admin_nav_content(),
+            paths: [
+              "/admin",
+              "/admin/posts",
+              "/admin/tags",
+              "/admin/skills",
+              "/admin/media",
+              "/admin/navigation",
+            ],
+          },
+          {
+            label: m.admin_nav_interaction(),
+            paths: [
+              "/admin/comments",
+              "/admin/users",
+              "/admin/friend-links",
+              "/admin/announcements",
+            ],
+          },
+          { label: m.admin_nav_system(), paths: [] },
+        ].map((group) => {
+          const items = visibleNavItems.filter((item) =>
+            group.paths.includes(item.path),
+          );
+          if (!items.length && group.paths.length) return null;
+          return (
+            <div key={group.label} className="space-y-1">
+              <p className="px-2.5 pt-1 text-[11px] font-semibold text-muted-foreground/80">
+                {group.label}
+              </p>
+              {items.map((item) => (
+                <Link
+                  key={item.path}
+                  to={item.path}
+                  onClick={closeMobileSidebar}
+                  activeOptions={{ exact: item.exact, includeSearch: false }}
+                  className="flex h-9 items-center gap-2.5 rounded-[0.7rem] px-2.5 text-[13.5px] font-medium text-muted-foreground transition-colors hover:bg-black/[0.045] hover:text-foreground dark:hover:bg-white/[0.06]"
+                  activeProps={{
+                    className:
+                      "bg-(--flare-surface) text-foreground shadow-[0_1px_2px_rgb(15_23_42/0.06)] ring-1 ring-border/70 hover:bg-(--flare-surface) hover:text-foreground",
+                  }}
+                >
+                  <item.icon
+                    size={16}
+                    strokeWidth={1.75}
+                    className="shrink-0"
+                  />
+                  <span className="truncate">{item.label}</span>
+                </Link>
+              ))}
+              {!group.paths.length ? (
+                <>
+                  <Link
+                    to="/admin/connections"
+                    onClick={closeMobileSidebar}
+                    activeOptions={{ includeSearch: false }}
+                    className="flex min-h-9 items-center gap-2.5 rounded-[0.7rem] px-2.5 text-[13.5px] font-medium text-muted-foreground transition-colors hover:bg-black/[0.045] hover:text-foreground dark:hover:bg-white/[0.06]"
+                    activeProps={{
+                      className:
+                        "bg-(--flare-surface) text-foreground ring-1 ring-border/70",
+                    }}
+                  >
+                    <KeyRound
+                      size={16}
+                      strokeWidth={1.75}
+                      className="shrink-0"
+                    />
+                    {m.admin_nav_connections()}
+                  </Link>
+                  {user?.isSuperAdmin ? (
+                    <Link
+                      to="/admin/settings"
+                      onClick={closeMobileSidebar}
+                      activeOptions={{ includeSearch: false }}
+                      className="flex min-h-9 items-center gap-2.5 rounded-[0.7rem] px-2.5 text-[13.5px] font-medium text-muted-foreground transition-colors hover:bg-black/[0.045] hover:text-foreground dark:hover:bg-white/[0.06]"
+                      activeProps={{
+                        className:
+                          "bg-(--flare-surface) text-foreground ring-1 ring-border/70",
+                      }}
+                    >
+                      <Settings
+                        size={16}
+                        strokeWidth={1.75}
+                        className="shrink-0"
+                      />
+                      {m.admin_layout_settings()}
+                    </Link>
+                  ) : null}
+                </>
+              ) : null}
+            </div>
+          );
+        })}
       </nav>
 
       <div className="space-y-1 border-t border-border/60 pt-2">
@@ -576,7 +668,7 @@ function FlareSidebar({
             </span>
           </div>
           <button
-            onClick={() => setShowLogoutConfirm(true)}
+            onClick={handleLogoutClick}
             className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
             title={m.admin_sidebar_logout()}
           >
@@ -591,7 +683,7 @@ function FlareSidebar({
     <>
       <dialog
         ref={drawerRef}
-        aria-label={m.admin_sidebar_close_navigation()}
+        aria-label={m.admin_layout_open_navigation()}
         onCancel={closeMobileSidebar}
         onClose={closeMobileSidebar}
         onClick={(event) => {

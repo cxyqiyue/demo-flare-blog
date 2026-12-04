@@ -2,9 +2,7 @@
 @import "@/styles/shared.css";
 @import "./markdown.css";
 
-/* Flare theme — an immersive, editorial reading surface aligned with the
-   latest flare-stack-blog look: a soft tinted ground, white raised panels,
-   a floating glass navigation over a tall first screen. */
+/* Flare public presentation: an immersive identity and calm reading surface. */
 :root {
   --flare-toc-width: 15rem;
   --flare-page-width: 72.375rem;
@@ -25,8 +23,8 @@
   --flare-shadow-float:
     0 14px 40px -14px rgb(15 23 42 / 0.26), 0 2px 8px rgb(15 23 42 / 0.06),
     inset 0 1px 0 rgb(255 255 255 / 0.55);
-  --flare-nav-glass: oklch(0.56 0.03 250 / 0.38);
-  --flare-nav-glass-strong: oklch(0.6 0.03 250 / 0.5);
+  --flare-nav-glass: rgb(8 15 28 / 0.68);
+  --flare-nav-glass-strong: rgb(8 15 28 / 0.82);
   --flare-ambient-opacity: 0.22;
   --flare-ambient-filter: blur(72px) saturate(1.2);
   --flare-ease: cubic-bezier(0.22, 1, 0.36, 1);
@@ -61,8 +59,8 @@
   --flare-shadow-float:
     0 16px 44px -14px rgb(0 0 0 / 0.6), 0 2px 8px rgb(0 0 0 / 0.25),
     inset 0 1px 0 rgb(255 255 255 / 0.07);
-  --flare-nav-glass: rgb(20 24 33 / 0.38);
-  --flare-nav-glass-strong: rgb(20 24 33 / 0.52);
+  --flare-nav-glass: rgb(8 12 20 / 0.74);
+  --flare-nav-glass-strong: rgb(8 12 20 / 0.88);
   --flare-ambient-opacity: 0.16;
   --flare-ambient-filter: blur(72px) saturate(1.25) brightness(0.72);
   --flare-tonal-bg: color-mix(in oklab, hsl(var(--foreground)) 7%, transparent);
@@ -100,7 +98,9 @@
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
-  height: 2.25rem;
+  min-height: 2.75rem;
+  flex-shrink: 0;
+  max-width: 11rem;
   padding-inline: 0.75rem;
   border-radius: var(--flare-radius-chip);
   font-size: 0.875rem;
@@ -114,6 +114,19 @@
     background-color 180ms ease,
     color 180ms ease,
     box-shadow 180ms ease;
+}
+
+.flare-nav-desktop {
+  min-width: 0;
+  max-width: 55%;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.flare-nav[data-on-banner="true"] :is(.flare-nav-brand, .flare-nav-controls) {
+  background: var(--flare-nav-glass);
+  border-radius: var(--flare-radius-chip);
+  backdrop-filter: blur(14px) saturate(1.6);
+  -webkit-backdrop-filter: blur(14px) saturate(1.6);
 }
 
 .flare-nav-link:hover {
@@ -255,6 +268,7 @@
   flex-direction: column;
   gap: 1rem;
   min-width: 0;
+  scroll-margin-top: 6rem;
 }
 
 .flare-index-widgets {
@@ -493,9 +507,6 @@
   .flare-body {
     padding-inline: 0.875rem;
   }
-  .flare-hero {
-    bottom: 5rem;
-  }
   .flare-widgets {
     margin-top: 0.25rem;
   }
@@ -651,7 +662,7 @@ html {
 
 .flare-banner {
   position: absolute;
-  inset: 0 0 auto 0;
+  inset: 0;
   z-index: 1;
   overflow: hidden;
 }
@@ -687,16 +698,277 @@ html {
   );
 }
 
-.flare-hero {
-  position: absolute;
-  inset-inline: 0;
-  bottom: clamp(4rem, 11vh, 7rem);
+.flare-intro {
+  position: relative;
+  display: grid;
+  min-height: clamp(10rem, 30svh, 19rem);
+}
+.flare-shell[data-flare-focused="true"] .flare-intro {
+  min-height: clamp(7rem, 18svh, 11rem);
+}
+.flare-shell[data-flare-home="true"] .flare-intro {
+  min-height: max(32rem, 78svh);
+}
+.flare-banner-fallback {
+  width: 100%;
+  height: 100%;
+  background: radial-gradient(
+    ellipse at 80% 20%,
+    hsl(216 35% 38%),
+    hsl(225 30% 14%) 75%
+  );
+}
+.flare-shell[data-flare-home="true"] .flare-banner-overlay {
+  background: linear-gradient(
+    180deg,
+    rgb(5 12 24 / 0.52),
+    rgb(5 12 24 / 0.6) 72%,
+    var(--flare-ground)
+  );
+}
+.flare-first-screen {
+  position: relative;
   z-index: 2;
+  display: flex;
+  align-items: center;
+  padding-block: clamp(7.5rem, 15svh, 11rem) 6rem;
+  color: #fff;
+}
+.flare-first-screen-copy {
+  width: 100%;
+  min-width: 0;
+  max-width: 54rem;
+  text-shadow: 0 2px 18px rgb(0 0 0 / 0.2);
+}
+.flare-first-screen-author {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  margin-bottom: 1.25rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.flare-first-screen h1 {
+  max-width: 18ch;
+  font-size: clamp(2.25rem, 5.6vw, 4.75rem);
+  font-weight: 750;
+  line-height: 1.16;
+  letter-spacing: -0.035em;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.flare-first-screen-description {
+  max-width: 48ch;
+  margin-top: 1.5rem;
+  color: rgb(255 255 255 / 0.9);
+  font-size: clamp(1rem, 1.5vw, 1.1875rem);
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+.flare-first-screen-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem 1.5rem;
+  margin-top: 2rem;
+}
+.flare-reading-cue {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  border: 1px solid rgb(255 255 255 / 0.45);
+  border-radius: 999px;
+  padding: 0.5rem 1.25rem;
+  color: #fff;
+  background: rgb(0 0 0 / 0.3);
+  font-size: 0.875rem;
+  font-weight: 600;
+  transition: background-color 180ms ease;
+}
+.flare-reading-cue:hover {
+  background: rgb(0 0 0 / 0.5);
+}
+.flare-first-screen :is(a, button):focus-visible,
+.flare-nav[data-on-banner="true"]
+  :is(.flare-nav-brand, .flare-nav-link):focus-visible,
+.flare-nav[data-on-banner="true"]
+  .flare-nav-controls
+  :is(a, button:not([role="menuitemradio"])):focus-visible {
+  outline-color: #fff;
+}
+.flare-first-screen nav a {
+  color: rgb(255 255 255 / 0.92);
+  background: rgb(0 0 0 / 0.2);
+}
+.flare-first-screen nav a:hover {
+  color: #fff;
+  background: rgb(0 0 0 / 0.4);
+}
+@media (max-height: 38rem) {
+  .flare-shell[data-flare-home="true"] .flare-intro {
+    min-height: 0;
+  }
+  .flare-first-screen {
+    padding-block: 6.5rem 5rem;
+  }
 }
 
 .flare-body {
   position: relative;
   z-index: 3;
+  margin-top: -2rem;
+}
+.flare-shell[data-flare-focused="true"] .flare-layout {
+  max-width: 52rem;
+  margin-inline: auto;
+}
+.flare-main:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 6px;
+  border-radius: 0.5rem;
+}
+.flare-home-before {
+  order: 1;
+}
+.flare-home-after {
+  order: 2;
+}
+.flare-page-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  justify-content: space-between;
+  gap: 1rem;
+  min-width: 0;
+}
+.flare-page-heading > div:first-child {
+  flex: 1 1 16rem;
+}
+.flare-page-title {
+  font-size: clamp(1.75rem, 3.6vw, 2.5rem);
+  font-weight: 750;
+  line-height: 1.3;
+  letter-spacing: -0.025em;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.flare-page-description {
+  max-width: 42rem;
+  overflow-wrap: anywhere;
+  color: hsl(var(--muted-foreground));
+  font-size: 0.9375rem;
+  line-height: 1.8;
+}
+.flare-page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: 100%;
+}
+.flare-collection-header {
+  padding: clamp(1.25rem, 3vw, 2rem);
+}
+.flare-section-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.25rem 0.25rem 0.5rem;
+}
+.flare-section-heading h2 {
+  font-size: 1.125rem;
+  font-weight: 650;
+}
+.flare-count {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.75rem;
+  border: 1px solid var(--flare-border);
+  border-radius: 999px;
+  padding-inline: 0.625rem;
+  color: hsl(var(--muted-foreground));
+  background: var(--flare-surface);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+.flare-recovery {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  border: 1px solid var(--flare-border-strong);
+  border-radius: 0.875rem;
+  padding: 0.875rem 1rem;
+  background: var(--flare-surface-soft);
+  color: hsl(var(--muted-foreground));
+  font-size: 0.875rem;
+  line-height: 1.7;
+}
+.flare-recovery p {
+  flex: 1 1 15rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.flare-moments-page {
+  max-width: var(--flare-reading-width);
+  margin-inline: auto;
+}
+.flare-moment-media > div {
+  min-width: 0;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 0.875rem;
+}
+.flare-moment-media > div :is(figure, button) {
+  width: 100%;
+  height: 100%;
+}
+.flare-moment-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.flare-moment-media[data-single="true"] > div {
+  aspect-ratio: auto;
+}
+.flare-moment-media[data-single="true"] img {
+  height: auto;
+  object-fit: contain;
+}
+.flare-profile section {
+  scroll-margin-top: 6rem;
+}
+.flare-profile section > :is(h2, h3) {
+  font-size: 1.125rem;
+  letter-spacing: -0.015em;
+}
+.flare-profile button {
+  min-height: 2.75rem;
+}
+.flare-post-heading h1 {
+  max-width: 24ch;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.flare-post-metadata {
+  line-height: 1.8;
+}
+@media (max-width: 639px) {
+  .flare-first-screen-actions {
+    column-gap: 0.75rem;
+  }
+  .flare-first-screen h1 {
+    font-size: clamp(2.125rem, 9vw, 3.5rem);
+  }
+  .flare-profile form button[type="submit"] {
+    width: 100%;
+  }
 }
 
 /* Component classes live in Tailwind's `components` layer so utilities in the
@@ -787,11 +1059,51 @@ html {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .flare-enter {
-    animation: none;
+  html {
+    scroll-behavior: auto;
   }
-  .flare-post-card {
-    transition: none;
+  .flare-shell *,
+  .flare-shell *::before,
+  .flare-shell *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+  .flare-post-card:hover {
+    transform: none;
+  }
+  .flare-banner-image,
+  .flare-ambient img {
+    transform: none;
+  }
+  .highlight-active {
+    animation: none;
+    outline: 2px solid hsl(var(--primary));
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .flare-ambient {
+    display: none;
+  }
+  .flare-nav-plate {
+    background: var(--flare-surface);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .flare-nav[data-on-banner="true"] :is(.flare-nav-brand, .flare-nav-controls),
+  .flare-nav[data-on-banner="true"] .flare-nav-link,
+  .flare-reading-cue,
+  .flare-reading-cue:hover,
+  .flare-first-screen nav a,
+  .flare-first-screen nav a:hover {
+    background: hsl(224 25% 16%);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .flare-first-screen-copy {
+    border-radius: var(--flare-radius-card);
+    background: hsl(224 25% 13%);
+    padding: clamp(1.25rem, 3vw, 2rem);
+    text-shadow: none;
   }
 }
 

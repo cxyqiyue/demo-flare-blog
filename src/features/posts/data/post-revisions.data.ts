@@ -1,19 +1,22 @@
 import { and, desc, eq, exists, inArray, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
+import { buildMediaReferenceWrite } from "@/features/media/data/media-references.data";
 import {
   CategoriesTable,
   PostCategoriesTable,
-  type PostRevisionReason,
-  type PostRevisionSnapshot,
   PostRevisionsTable,
   PostsTable,
   PostTagsTable,
 } from "@/lib/db/schema";
 import { findPostById } from "./posts.data";
-
-function normalizeTagIds(tagIds: Array<number>) {
-  return [...new Set(tagIds)].sort((a, b) => a - b);
-}
+import {
+  buildRevisionInsert,
+  type GuardedWriteOptions,
+  type PostWriteExpected,
+  postWriteTarget,
+  prepareRevisionReferences,
+  type RevisionWrite,
+} from "./save-state";
 
 export async function listPostRevisions(db: DB, postId: number) {
   return await db.query.PostRevisionsTable.findMany({
@@ -21,7 +24,6 @@ export async function listPostRevisions(db: DB, postId: number) {
     orderBy: [desc(PostRevisionsTable.createdAt), desc(PostRevisionsTable.id)],
   });
 }
-
 export async function findPostRevisionById(
   db: DB,
   postId: number,
@@ -34,37 +36,71 @@ export async function findPostRevisionById(
     ),
   });
 }
-
 export async function insertPostRevision(
   db: DB,
-  data: {
-    postId: number;
-    reason: PostRevisionReason;
-    snapshotJson: PostRevisionSnapshot;
-    snapshotHash: string;
-    restoredFromRevisionId?: number | null;
-  },
+  data: RevisionWrite,
+  expected?: PostWriteExpected,
 ) {
-  const [revision] = await db
-    .insert(PostRevisionsTable)
-    .values({
-      postId: data.postId,
-      reason: data.reason,
-      snapshotJson: data.snapshotJson,
-      snapshotHash: data.snapshotHash,
-      restoredFromRevisionId: data.restoredFromRevisionId ?? null,
-    })
-    .returning();
-
-  return revision;
+  const post = await findPostById(db, data.postId);
+  if (!post) return null;
+  const state = {
+    authorId: post.authorId,
+    generation: post.publicationGeneration,
+    ...expected,
+    saveToken: expected?.saveToken ?? post.saveToken,
+  };
+  const base = postWriteTarget(data.postId, state);
+  const media = await prepareRevisionReferences(db, data, base);
+  const target = postWriteTarget(data.postId, state, media.guards);
+  const checked = await prepareRevisionReferences(db, data, target);
+  const queries: [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]] = [
+    ...checked.statements,
+    buildRevisionInsert(db, data, target),
+  ] as unknown as [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]];
+  // Trim in the same transaction; stale attempts cannot delete any history.
+  if (data.reason === "auto")
+    queries.push(
+      db.delete(PostRevisionsTable).where(
+        and(
+          eq(PostRevisionsTable.postId, data.postId),
+          eq(PostRevisionsTable.reason, "auto"),
+          exists(
+            db.select({ id: PostsTable.id }).from(PostsTable).where(target),
+          ),
+          inArray(
+            PostRevisionsTable.id,
+            db
+              .select({ id: PostRevisionsTable.id })
+              .from(PostRevisionsTable)
+              .where(
+                and(
+                  eq(PostRevisionsTable.postId, data.postId),
+                  eq(PostRevisionsTable.reason, "auto"),
+                ),
+              )
+              .orderBy(
+                desc(PostRevisionsTable.createdAt),
+                desc(PostRevisionsTable.id),
+              )
+              .limit(100000)
+              .offset(30),
+          ),
+        ),
+      ),
+    );
+  const results = await db.batch(queries);
+  return (
+    (
+      results[checked.statements.length] as Array<
+        typeof PostRevisionsTable.$inferSelect
+      >
+    )[0] ?? null
+  );
 }
-
 export async function findLatestPostRevision(
   db: DB,
   postId: number,
-  options: {
-    reason?: PostRevisionReason;
-  } = {},
+  options: { reason?: RevisionWrite["reason"] } = {},
 ) {
   return await db.query.PostRevisionsTable.findFirst({
     where: and(
@@ -76,127 +112,122 @@ export async function findLatestPostRevision(
     orderBy: [desc(PostRevisionsTable.createdAt), desc(PostRevisionsTable.id)],
   });
 }
-
 export async function trimAutoRevisions(
   db: DB,
   postId: number,
-  options: {
-    keep: number;
-  },
+  options: { keep: number },
 ) {
-  const revisions = await db.query.PostRevisionsTable.findMany({
-    where: and(
-      eq(PostRevisionsTable.postId, postId),
-      eq(PostRevisionsTable.reason, "auto"),
+  await db.delete(PostRevisionsTable).where(
+    inArray(
+      PostRevisionsTable.id,
+      db
+        .select({ id: PostRevisionsTable.id })
+        .from(PostRevisionsTable)
+        .where(
+          and(
+            eq(PostRevisionsTable.postId, postId),
+            eq(PostRevisionsTable.reason, "auto"),
+          ),
+        )
+        .orderBy(
+          desc(PostRevisionsTable.createdAt),
+          desc(PostRevisionsTable.id),
+        )
+        .limit(100000)
+        .offset(options.keep),
     ),
-    columns: {
-      id: true,
-    },
-    orderBy: [desc(PostRevisionsTable.createdAt), desc(PostRevisionsTable.id)],
-  });
-
-  const staleRevisionIds = revisions
-    .slice(options.keep)
-    .map((revision) => revision.id);
-  if (staleRevisionIds.length === 0) {
-    return;
-  }
-
-  await db
-    .delete(PostRevisionsTable)
-    .where(inArray(PostRevisionsTable.id, staleRevisionIds));
+  );
 }
-
 export async function restorePostSnapshot(
   db: DB,
   data: {
     postId: number;
-    snapshot: PostRevisionSnapshot;
-    expected: { authorId: string | null; generation: number };
-    backupRevision: {
-      reason: PostRevisionReason;
-      snapshotJson: PostRevisionSnapshot;
-      snapshotHash: string;
-      restoredFromRevisionId?: number | null;
-    };
+    snapshot: RevisionWrite["snapshotJson"];
+    expected: PostWriteExpected;
+    backupRevision: Omit<RevisionWrite, "postId">;
   },
+  options: GuardedWriteOptions = {},
 ) {
-  const postTarget = and(
-    eq(PostsTable.id, data.postId),
-    sql`${PostsTable.authorId} IS ${data.expected.authorId}`,
-    eq(PostsTable.publicationGeneration, data.expected.generation),
+  const post = await findPostById(db, data.postId);
+  if (!post) return null;
+  const state = {
+    ...data.expected,
+    saveToken: data.expected.saveToken ?? post.saveToken,
+  };
+  const backup = { ...data.backupRevision, postId: data.postId };
+  const base = postWriteTarget(data.postId, state, options.guards);
+  const documents = [
+    data.snapshot.contentJson,
+    post.publicContentJson,
+    post.publicSnapshotJson,
+    data.snapshot.title,
+    data.snapshot.summary,
+  ];
+  const media = await buildMediaReferenceWrite(db, {
+    sourceType: "post",
+    sourceId: String(data.postId),
+    documents,
+    guard: exists(
+      db.select({ id: PostsTable.id }).from(PostsTable).where(base),
+    ),
+    ownOrigins: options.ownOrigins,
+  });
+  const revisionMedia = await prepareRevisionReferences(
+    db,
+    backup,
+    base,
+    options.ownOrigins,
   );
-  const postMatches = exists(
-    db.select({ id: PostsTable.id }).from(PostsTable).where(postTarget),
+  const target = postWriteTarget(data.postId, state, [
+    ...(options.guards ?? []),
+    ...media.guards,
+    ...revisionMedia.guards,
+  ]);
+  const checkedMedia = await buildMediaReferenceWrite(db, {
+    sourceType: "post",
+    sourceId: String(data.postId),
+    documents,
+    guard: exists(
+      db.select({ id: PostsTable.id }).from(PostsTable).where(target),
+    ),
+    ownOrigins: options.ownOrigins,
+  });
+  const checkedRevision = await prepareRevisionReferences(
+    db,
+    backup,
+    target,
+    options.ownOrigins,
   );
-  const tagIds = normalizeTagIds(data.snapshot.tagIds);
-  const backupInsert = db.insert(PostRevisionsTable).select(
-    db
-      .select({
-        id: sql<number | null>`NULL`.as("id"),
-        postId: sql<number>`${data.postId}`.as("post_id"),
-        reason: sql<PostRevisionReason>`${data.backupRevision.reason}`.as(
-          "reason",
-        ),
-        snapshotJson:
-          sql<PostRevisionSnapshot>`${JSON.stringify(data.backupRevision.snapshotJson)}`.as(
-            "snapshot_json",
-          ),
-        snapshotHash: sql<string>`${data.backupRevision.snapshotHash}`.as(
-          "snapshot_hash",
-        ),
-        restoredFromRevisionId: sql<
-          number | null
-        >`${data.backupRevision.restoredFromRevisionId ?? null}`.as(
-          "restored_from_revision_id",
-        ),
-        createdAt: sql<Date>`unixepoch()`.as("created_at"),
-      })
-      .from(PostsTable)
-      .where(postTarget),
+  const matches = exists(
+    db.select({ id: PostsTable.id }).from(PostsTable).where(target),
   );
-  const batchQueries: [BatchItem<"sqlite">, ...Array<BatchItem<"sqlite">>] = [
-    backupInsert,
-    db
-      .update(PostsTable)
-      .set({
-        title: data.snapshot.title,
-        summary: data.snapshot.summary,
-        slug: data.snapshot.slug,
-        status: data.snapshot.status,
-        publishedAt: data.snapshot.publishedAt
-          ? new Date(data.snapshot.publishedAt)
-          : null,
-        readTimeInMinutes: data.snapshot.readTimeInMinutes,
-        contentJson: data.snapshot.contentJson,
-      })
-      .where(postTarget)
-      .returning({ id: PostsTable.id }),
+  const queries: BatchItem<"sqlite">[] = [
+    ...(options.before ?? []),
+    ...checkedRevision.statements,
+    buildRevisionInsert(db, backup, target),
     db
       .delete(PostTagsTable)
-      .where(and(eq(PostTagsTable.postId, data.postId), postMatches)),
+      .where(and(eq(PostTagsTable.postId, data.postId), matches)),
   ];
-
-  if (tagIds.length > 0) {
-    batchQueries.push(
-      db.insert(PostTagsTable).select(sql`
-        SELECT ${data.postId}, CAST(value AS INTEGER)
-        FROM json_each(${JSON.stringify(tagIds)})
-        WHERE ${postMatches}
-      `),
+  const tagIds = [...new Set(data.snapshot.tagIds)];
+  if (tagIds.length)
+    queries.push(
+      db
+        .insert(PostTagsTable)
+        .select(
+          sql`SELECT ${data.postId}, CAST(value AS INTEGER) FROM json_each(${JSON.stringify(tagIds)}) WHERE ${matches}`,
+        ),
     );
-  }
-
-  const requestedCategoryId = data.snapshot.categoryId ?? null;
+  const requested = data.snapshot.categoryId ?? null;
   const category =
-    requestedCategoryId === null
+    requested == null
       ? null
       : await db
           .select({ id: CategoriesTable.id })
           .from(CategoriesTable)
-          .where(eq(CategoriesTable.id, requestedCategoryId))
+          .where(eq(CategoriesTable.id, requested))
           .get();
-  batchQueries.push(
+  queries.push(
     db
       .insert(PostCategoriesTable)
       .select(
@@ -209,37 +240,72 @@ export async function restorePostSnapshot(
             publicCategoryId: sql<number | null>`NULL`.as("public_category_id"),
           })
           .from(PostsTable)
-          .where(postTarget),
+          .where(target),
       )
       .onConflictDoUpdate({
         target: PostCategoriesTable.postId,
         set: { categoryId: category?.id ?? null },
       }),
   );
-  const results = await db.batch(batchQueries);
-  const updateResult = results[1] as Array<{ id: number }>;
-  if (updateResult.length === 0) return null;
-  return await findPostById(db, data.postId);
+  const update = db
+    .update(PostsTable)
+    .set({
+      title: data.snapshot.title,
+      summary: data.snapshot.summary,
+      slug: data.snapshot.slug,
+      status: data.snapshot.status,
+      publicationGeneration: sql`${PostsTable.publicationGeneration} + 1`,
+      publishedAt: data.snapshot.publishedAt
+        ? new Date(data.snapshot.publishedAt)
+        : null,
+      readTimeInMinutes: data.snapshot.readTimeInMinutes,
+      contentJson: data.snapshot.contentJson,
+      saveToken: crypto.randomUUID(),
+      updatedAt: new Date(),
+    })
+    .where(target)
+    .returning({ id: PostsTable.id });
+  queries.push(...checkedMedia.statements, update);
+  const results = await db.batch(
+    queries as [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]],
+  );
+  return (results.at(-1) as Awaited<typeof update>).length
+    ? await findPostById(db, data.postId)
+    : null;
 }
-
 export async function deletePostRevisions(
   db: DB,
   postId: number,
-  revisionIds: Array<number>,
+  revisionIds: number[],
+  expected?: PostWriteExpected,
 ) {
-  if (revisionIds.length === 0) {
-    return [];
+  if (!expected) {
+    if (!revisionIds.length) return [];
+    return await db
+      .delete(PostRevisionsTable)
+      .where(
+        and(
+          eq(PostRevisionsTable.postId, postId),
+          inArray(PostRevisionsTable.id, revisionIds),
+        ),
+      )
+      .returning({ id: PostRevisionsTable.id });
   }
-
-  return await db
-    .delete(PostRevisionsTable)
-    .where(
-      and(
-        eq(PostRevisionsTable.postId, postId),
-        inArray(PostRevisionsTable.id, revisionIds),
-      ),
-    )
-    .returning({
-      id: PostRevisionsTable.id,
-    });
+  const target = postWriteTarget(postId, expected);
+  const [matched, deleted] = await db.batch([
+    db.select({ id: PostsTable.id }).from(PostsTable).where(target),
+    db
+      .delete(PostRevisionsTable)
+      .where(
+        and(
+          eq(PostRevisionsTable.postId, postId),
+          inArray(PostRevisionsTable.id, revisionIds),
+          exists(
+            db.select({ id: PostsTable.id }).from(PostsTable).where(target),
+          ),
+        ),
+      )
+      .returning({ id: PostRevisionsTable.id }),
+  ]);
+  return matched.length ? deleted : null;
 }

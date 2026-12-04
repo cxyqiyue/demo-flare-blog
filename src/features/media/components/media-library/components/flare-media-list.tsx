@@ -1,7 +1,8 @@
-import { Film, Folder, ImageIcon } from "lucide-react";
+import { Film, Folder } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { getOptimizedImageUrl } from "@/features/media/utils/media.utils";
+import { FlareAdminState } from "@/features/theme/themes/flare/components/admin/page";
 import { formatBytes } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
 import type { MediaDirectoryFile, MediaFolder } from "../types";
@@ -29,15 +30,16 @@ export function FlareMediaList(props: FlareMediaListProps) {
   const grid = props.view === "grid";
   if (!props.media.length && !props.folders.length) {
     return (
-      <div className="flex flex-col items-center gap-4 rounded-2xl border border-dashed border-border p-10 text-center text-sm text-muted-foreground">
-        <ImageIcon size={30} />
-        <p>{m.media_grid_empty()}</p>
-        {props.onRefetch ? (
-          <Button type="button" variant="outline" onClick={props.onRefetch}>
-            {m.media_grid_refresh()}
-          </Button>
-        ) : null}
-      </div>
+      <FlareAdminState
+        title={m.media_grid_empty()}
+        action={
+          props.onRefetch ? (
+            <Button type="button" variant="outline" onClick={props.onRefetch}>
+              {m.media_grid_refresh()}
+            </Button>
+          ) : undefined
+        }
+      />
     );
   }
   return (
@@ -46,13 +48,18 @@ export function FlareMediaList(props: FlareMediaListProps) {
         className={
           grid
             ? "grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5"
-            : "space-y-3"
+            : "flare-admin-list"
         }
       >
         {props.folders.map((folder) => (
           <article
             key={folder.key}
-            className="min-w-0 rounded-xl border border-border/60 bg-card p-3"
+            data-selected={props.selectedIds.has(folder.key)}
+            className={
+              grid
+                ? "min-w-0 rounded-xl border border-border/60 bg-card p-3"
+                : "flare-admin-list-row flare-media-row"
+            }
           >
             <div className="mb-2 flex items-center gap-2">
               <Checkbox
@@ -102,7 +109,12 @@ export function FlareMediaList(props: FlareMediaListProps) {
         {props.media.map((asset) => (
           <article
             key={asset.key}
-            className={`min-w-0 rounded-xl border bg-card p-3 ${props.selectedIds.has(asset.key) ? "border-primary" : "border-border/60"}`}
+            data-selected={props.selectedIds.has(asset.key)}
+            className={
+              grid
+                ? `min-w-0 rounded-xl border bg-card p-3 ${props.selectedIds.has(asset.key) ? "border-primary" : "border-border/60"}`
+                : "flare-admin-list-row flare-media-row"
+            }
           >
             <div className="mb-2 flex flex-wrap items-center gap-2">
               <Checkbox
@@ -126,7 +138,7 @@ export function FlareMediaList(props: FlareMediaListProps) {
               >
                 {asset.mimeType.startsWith("image/") ? (
                   <img
-                    src={getOptimizedImageUrl(asset.key)}
+                    src={asset.url || getOptimizedImageUrl(asset.key)}
                     alt=""
                     loading="lazy"
                     className="size-full object-cover"

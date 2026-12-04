@@ -1,3 +1,4 @@
+import { S3Client } from "@aws-sdk/client-s3";
 import { createAdminTestContext, seedUser } from "tests/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_CONFIG } from "@/features/config/config.schema";
@@ -48,6 +49,9 @@ describe("MediaService S3 media library", () => {
       },
     });
 
+    vi.spyOn(S3Client.prototype, "send").mockImplementation(async () => ({
+      ETag: '"source-etag"',
+    }));
     vi.spyOn(S3Upload, "listS3Objects").mockResolvedValue(
       ok({ objects: [], prefixes: [], isTruncated: false }),
     );
@@ -298,9 +302,10 @@ describe("MediaService S3 media library", () => {
       expect(result.deleted).toBe(1);
 
       // Real storage receives the exact full key (no double pathPrefix)
-      expect(S3Upload.deleteS3Objects).toHaveBeenCalledWith(
+      expect(S3Upload.deleteS3Object).toHaveBeenCalledWith(
         expect.objectContaining({ bucket: "my-bucket" }),
-        ["images/blog/doomed.png"],
+        "images/blog/doomed.png",
+        '"source-etag"',
       );
 
       const stored = await MediaRepo.getMediaByKey(
@@ -354,8 +359,8 @@ describe("MediaService S3 media library", () => {
       });
 
       const deletedKeys = vi
-        .mocked(S3Upload.deleteS3Objects)
-        .mock.calls.flatMap(([, keys]) => keys);
+        .mocked(S3Upload.deleteS3Object)
+        .mock.calls.map(([, key]) => key);
       expect(deletedKeys).toEqual(["images/blog/free.png"]);
 
       expect(

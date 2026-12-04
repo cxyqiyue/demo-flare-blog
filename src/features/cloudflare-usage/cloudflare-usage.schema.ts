@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { SettingsTestSecretFields } from "@/features/config/config-secrets.schema";
 
 // ── Cloudflare 服务 Quota 定义 ──────────────────────────────
 export const CF_SERVICES = [
@@ -76,6 +77,7 @@ export type CfAlertStatus = z.infer<typeof CfAlertStatusSchema>;
 
 // ── 测试连接输入 ─────────────────────────────────────────────
 export const TestCloudflareConnectionInputSchema = z.object({
+  ...SettingsTestSecretFields,
   apiToken: z.string(),
 });
 

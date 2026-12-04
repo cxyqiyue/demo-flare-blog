@@ -1,3 +1,6 @@
+import type { SystemConfig } from "../config.schema";
+import { configSecretSlots, secretReferenceKey } from "../config-secrets";
+
 function copySavedPath(
   baseline: unknown,
   submitted: unknown,
@@ -33,20 +36,50 @@ export function sectionSaveState<T extends object>(
   current: T,
   section: keyof T,
   savedPaths: readonly string[] = [],
+  confirmed?: T,
 ) {
-  const defaults = { ...baseline, [section]: submitted[section] };
+  const acknowledged = confirmed ?? submitted;
+  const defaults = { ...baseline, [section]: acknowledged[section] };
+  const edited = confirmed ? structuredClone(current) : current;
+  if (confirmed) {
+    const submittedSlots = new Map(
+      configSecretSlots(submitted as SystemConfig).map((slot) => [
+        secretReferenceKey(slot),
+        slot,
+      ]),
+    );
+    const confirmedSlots = new Map(
+      configSecretSlots(confirmed as SystemConfig).map((slot) => [
+        secretReferenceKey(slot),
+        slot,
+      ]),
+    );
+    for (const slot of configSecretSlots(edited as SystemConfig)) {
+      if (!slot.path.startsWith(`${String(section)}.`)) continue;
+      const previous = submittedSlots.get(secretReferenceKey(slot));
+      const receipt = confirmedSlots.get(secretReferenceKey(slot));
+      if (
+        previous &&
+        receipt &&
+        slot.value !== receipt.value &&
+        slot.value === previous.value &&
+        slot.identity === previous.identity
+      )
+        slot.set(receipt.value);
+    }
+  }
   for (const path of savedPaths) {
     const [root, ...segments] = path.split(".");
     if (!root) continue;
     const key = root as keyof T;
     Object.assign(defaults, {
-      [key]: copySavedPath(defaults[key], submitted[key], segments),
+      [key]: copySavedPath(defaults[key], acknowledged[key], segments),
     });
   }
-  const edits = (Object.keys(current) as Array<keyof T>)
+  const edits = (Object.keys(edited) as Array<keyof T>)
     .filter(
-      (key) => JSON.stringify(current[key]) !== JSON.stringify(defaults[key]),
+      (key) => JSON.stringify(edited[key]) !== JSON.stringify(defaults[key]),
     )
-    .map((key) => [key, current[key]] as const);
+    .map((key) => [key, edited[key]] as const);
   return { defaults, edits };
 }

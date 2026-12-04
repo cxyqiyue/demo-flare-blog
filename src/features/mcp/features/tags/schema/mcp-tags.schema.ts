@@ -51,6 +51,7 @@ export const McpTagDeleteOutputSchema = z.object({
 });
 
 export const McpPostSetTagsInputSchema = z.object({
+  saveToken: z.string().min(1).optional(),
   postId: z.number().describe("Numeric post ID."),
   tagNames: z
     .array(z.string().min(1).max(50))
@@ -60,6 +61,7 @@ export const McpPostSetTagsInputSchema = z.object({
 });
 
 export const McpPostSetTagsOutputSchema = z.object({
+  saveToken: z.string().optional(),
   postId: z.number().describe("Numeric post ID."),
   tags: z.array(McpTagSchema).describe("Current tags after replacement."),
 });

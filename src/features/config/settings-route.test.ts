@@ -15,20 +15,32 @@ import {
 } from "@/features/config/config.schema";
 import { Route } from "@/routes/admin/settings/index";
 
+type SaveReceipt = { success: true; settings: { config: SystemConfig } };
+
 const mocks = vi.hoisted(() => ({
   settings: undefined as SystemConfig | undefined,
   hasLoadedSettings: false,
   isLoading: false,
   isFetching: false,
   theme: "default",
+  search: {} as { section?: string },
   blocked: false,
   save: vi.fn(),
+  navigate: vi.fn(),
   refetch: vi.fn(),
   proceed: vi.fn(),
   shouldBlock: undefined as (() => boolean) | undefined,
+  readDraft: undefined as (() => SystemConfig) | undefined,
+  changeDraft: undefined as
+    | ((name: "site.title" | "email.apiKey", value: string) => void)
+    | undefined,
 }));
 vi.mock("@tanstack/react-router", () => ({
-  createFileRoute: () => (options: unknown) => ({ options }),
+  createFileRoute: () => (options: unknown) => ({
+    options,
+    useSearch: () => mocks.search,
+    useNavigate: () => mocks.navigate,
+  }),
   useBlocker: ({ shouldBlockFn }: { shouldBlockFn: () => boolean }) => {
     mocks.shouldBlock = shouldBlockFn;
     return {
@@ -85,7 +97,10 @@ vi.mock("@/features/theme/themes/flare/components/admin/page", () => ({
 }));
 vi.mock("@/features/config/components/site-settings-section", () => ({
   SiteSettingsSection: () => {
-    const { register } = useFormContext<SystemConfig>();
+    const { register, getValues, setValue } = useFormContext<SystemConfig>();
+    mocks.readDraft = getValues;
+    mocks.changeDraft = (name, value) =>
+      setValue(name, value, { shouldDirty: true });
     return createElement("input", {
       ...register("site.title"),
       "aria-label": "site title",
@@ -116,7 +131,16 @@ vi.mock(
   () => ({ CloudflareAnalyticsSettingsSection: () => null }),
 );
 vi.mock("@/features/email/components/email-service-section", () => ({
-  EmailServiceSection: () => null,
+  EmailServiceSection: () => {
+    const { register, getValues, setValue } = useFormContext<SystemConfig>();
+    mocks.readDraft = getValues;
+    mocks.changeDraft = (name, value) =>
+      setValue(name, value, { shouldDirty: true });
+    return createElement("input", {
+      ...register("email.apiKey"),
+      "aria-label": "email key",
+    });
+  },
 }));
 vi.mock("@/features/email/hooks/use-email-connection", () => ({
   useEmailConnection: () => ({ testEmailConnection: vi.fn() }),
@@ -149,6 +173,14 @@ const loadedSettings: SystemConfig = {
   site: { ...DEFAULT_CONFIG.site, title: "Loaded server title" },
 };
 
+function deferredReceipt() {
+  let resolve!: (receipt: SaveReceipt) => void;
+  const promise = new Promise<SaveReceipt>((yes) => {
+    resolve = yes;
+  });
+  return { promise, resolve };
+}
+
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.settings = undefined;
@@ -156,10 +188,29 @@ beforeEach(() => {
   mocks.isLoading = false;
   mocks.isFetching = false;
   mocks.theme = "default";
+  mocks.search = {};
   mocks.blocked = false;
   mocks.shouldBlock = undefined;
-  mocks.save.mockResolvedValue(undefined);
+  mocks.readDraft = undefined;
+  mocks.changeDraft = undefined;
+  mocks.save.mockImplementation(
+    async ({
+      data,
+    }: {
+      data: { section: keyof SystemConfig; data: unknown };
+    }) => ({
+      success: true,
+      settings: {
+        config: {
+          ...mocks.settings,
+          [data.section]: data.data,
+        },
+      },
+    }),
+  );
   vi.stubGlobal("matchMedia", () => ({ matches: true }));
+  vi.stubGlobal("requestAnimationFrame", () => 1);
+  vi.stubGlobal("cancelAnimationFrame", vi.fn());
 });
 afterEach(() => {
   cleanup();
@@ -219,6 +270,7 @@ describe("system settings route initial load safety", () => {
         data: expect.objectContaining({ title: "Edited after retry" }),
       },
     });
+    await waitFor(() => expect(mocks.shouldBlock?.()).toBe(false));
   });
 
   it("keeps the same RHF draft and allows save-and-leave after a background failure", async () => {
@@ -254,5 +306,114 @@ describe("system settings route initial load safety", () => {
       },
     });
     await waitFor(() => expect(mocks.proceed).toHaveBeenCalledOnce());
+  });
+});
+
+describe("Flare settings section acknowledgements", () => {
+  it("keeps another section dirty after saving the current section", async () => {
+    mocks.settings = loadedSettings;
+    mocks.hasLoadedSettings = true;
+    mocks.theme = "flare";
+    const pending = deferredReceipt();
+    mocks.save.mockReturnValue(pending.promise);
+    const view = render(createElement(Component));
+    const input = view.getByRole("textbox", { name: "site title" });
+    fireEvent.change(input, { target: { value: "Saved site title" } });
+    act(() => mocks.changeDraft?.("email.apiKey", "unsaved-test-key"));
+    fireEvent.submit(view.container.querySelector("form")!);
+    await waitFor(() => expect(mocks.save).toHaveBeenCalledOnce());
+    await waitFor(() => {
+      const saveButtons = view.getAllByRole("button", {
+        name: "settings_btn_saving",
+      });
+      expect(saveButtons).toHaveLength(2);
+      expect(
+        saveButtons.every((button) => (button as HTMLButtonElement).disabled),
+      ).toBe(true);
+    });
+    await act(async () => {
+      pending.resolve({
+        success: true,
+        settings: {
+          config: {
+            ...loadedSettings,
+            site: { ...loadedSettings.site, title: "Saved site title" },
+          },
+        },
+      });
+      await pending.promise;
+    });
+    await waitFor(() =>
+      expect(mocks.readDraft?.().site?.title).toBe("Saved site title"),
+    );
+    expect(mocks.readDraft?.().email?.apiKey).toBe("unsaved-test-key");
+    expect(mocks.shouldBlock?.()).toBe(true);
+  });
+
+  it.each([
+    ["replacement", "replacement-test-key"],
+    ["clear", "\u0000"],
+  ])("clears the acknowledged %s intent from the form", async (_label, value) => {
+    mocks.settings = loadedSettings;
+    mocks.hasLoadedSettings = true;
+    mocks.theme = "flare";
+    mocks.search = { section: "email" };
+    const pending = deferredReceipt();
+    mocks.save.mockReturnValue(pending.promise);
+    const view = render(createElement(Component));
+    act(() => mocks.changeDraft?.("email.apiKey", value));
+    fireEvent.submit(view.container.querySelector("form")!);
+    await waitFor(() => expect(mocks.save).toHaveBeenCalledOnce());
+    await act(async () => {
+      pending.resolve({
+        success: true,
+        settings: {
+          config: {
+            ...loadedSettings,
+            email: { ...loadedSettings.email, apiKey: "" },
+          },
+        },
+      });
+      await pending.promise;
+    });
+    await waitFor(() => expect(mocks.readDraft?.().email?.apiKey).toBe(""));
+    expect(mocks.shouldBlock?.()).toBe(false);
+    expect(
+      (view.getByRole("textbox", { name: "email key" }) as HTMLInputElement)
+        .value,
+    ).toBe("");
+  });
+
+  it("keeps a newer secret draft and blocks leaving after its earlier save succeeds", async () => {
+    mocks.settings = loadedSettings;
+    mocks.hasLoadedSettings = true;
+    mocks.theme = "flare";
+    mocks.search = { section: "email" };
+    mocks.blocked = true;
+    const pending = deferredReceipt();
+    mocks.save.mockReturnValue(pending.promise);
+    const view = render(createElement(Component));
+    const input = view.getByRole("textbox", { name: "email key" });
+    fireEvent.change(input, { target: { value: "submitted-test-key" } });
+    fireEvent.click(view.getByText("save and leave"));
+    await waitFor(() => expect(mocks.save).toHaveBeenCalledOnce());
+    fireEvent.change(input, { target: { value: "newer-test-key" } });
+    await act(async () => {
+      pending.resolve({
+        success: true,
+        settings: {
+          config: {
+            ...loadedSettings,
+            email: { ...loadedSettings.email, apiKey: "" },
+          },
+        },
+      });
+      await pending.promise;
+    });
+    await waitFor(() =>
+      expect(mocks.readDraft?.().email?.apiKey).toBe("newer-test-key"),
+    );
+    expect(mocks.shouldBlock?.()).toBe(true);
+    expect(mocks.proceed).not.toHaveBeenCalled();
   });
 });

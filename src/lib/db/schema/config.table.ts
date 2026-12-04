@@ -5,7 +5,10 @@ import {
   text,
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
-import type { SystemConfig } from "@/features/config/config.schema";
+import type {
+  ConfigSection,
+  SystemConfig,
+} from "@/features/config/config.schema";
 import { id, updatedAt } from "./helper";
 
 export const SystemConfigTable = sqliteTable(
@@ -14,6 +17,10 @@ export const SystemConfigTable = sqliteTable(
     id,
     configJson: text("config_json", { mode: "json" }).$type<SystemConfig>(),
     version: integer("version").notNull().default(0),
+    sectionRevisions: text("section_revisions", { mode: "json" })
+      .$type<Partial<Record<ConfigSection, number>>>()
+      .notNull()
+      .default({}),
     cdnPurgeGeneration: integer("cdn_purge_generation").notNull().default(0),
     cdnPurgeCompletedGeneration: integer("cdn_purge_completed_generation")
       .notNull()

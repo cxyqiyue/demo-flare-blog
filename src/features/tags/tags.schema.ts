@@ -43,6 +43,7 @@ export const GetTagsInputSchema = z.object({
 });
 
 export const SetPostTagsInputSchema = z.object({
+  saveToken: z.string().min(1).optional(),
   postId: z.number(),
   tagIds: z.array(z.number()),
 });

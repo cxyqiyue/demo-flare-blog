@@ -1,5 +1,5 @@
 import { createAdminTestContext, seedUser } from "tests/test-utils";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_CONFIG } from "@/features/config/config.schema";
 import * as ConfigRepo from "@/features/config/data/config.data";
 import * as DiscordChannelApi from "@/features/image-hosting/channels/discord";
@@ -42,6 +42,24 @@ describe("MediaService external channels", () => {
     adminContext = createAdminTestContext();
     await seedUser(adminContext.db, adminContext.session.user);
 
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const target = String(input);
+        if (target.endsWith("/revision/main"))
+          return Response.json({ sha: "a".repeat(40) });
+        if (
+          init?.method === "HEAD" &&
+          (target.startsWith("https://dav.example.com/") ||
+            target.startsWith("https://huggingface.co/datasets/"))
+        )
+          return new Response(null, {
+            status: 200,
+            headers: { etag: '"source-etag"' },
+          });
+        throw new Error(`Unexpected media fixture request: ${target}`);
+      }),
+    );
     vi.spyOn(TelegramChannelApi, "uploadToTelegramChannel").mockResolvedValue(
       err({ reason: "TELEGRAM_UPLOAD_FAILED", message: "not mocked" }),
     );
@@ -101,6 +119,8 @@ describe("MediaService external channels", () => {
       ok({ success: true }),
     );
   });
+
+  afterEach(() => vi.unstubAllGlobals());
 
   async function seedImageHosting(
     imageHosting: Partial<typeof DEFAULT_CONFIG.imageHosting>,
@@ -171,52 +191,110 @@ describe("MediaService external channels", () => {
       expect(result.folders).toEqual([]);
     });
 
-    it("should delete the real message and the D1 record with matching ids", async () => {
-      await MediaRepo.insertMedia(adminContext.db, {
-        provider: "telegram",
-        key: "telegram/4242",
-        url: "https://t.me/file/x.jpg",
-        fileName: "x.jpg",
-        mimeType: "image/jpeg",
-        sizeInBytes: 10,
-      });
+    async function registeredTelegramUpload(messageId: string, fileId: string) {
+      vi.mocked(
+        TelegramChannelApi.uploadToTelegramChannel,
+      ).mockResolvedValueOnce(
+        ok({
+          url: `https://t.me/file/${fileId}.jpg`,
+          messageId,
+          fileId,
+          fileName: "photo.png",
+          mimeType: "image/png",
+          sizeInBytes: 2,
+        }),
+      );
+      unwrap(
+        await MediaService.uploadToProvider(
+          adminContext,
+          { providerId: "telegram", folder: "" },
+          new File(["tg"], "photo.png", { type: "image/png" }),
+        ),
+      );
+      const record = await MediaRepo.getMediaByKey(
+        adminContext.db,
+        `telegram/${messageId}:${fileId}`,
+      );
+      expect(record?.providerIdentity).toMatch(/^[a-f0-9]{64}$/);
+      return record!;
+    }
 
+    it("should delete the registered message and the matching D1 record", async () => {
+      const record = await registeredTelegramUpload("4242", "file-1");
       const result = await MediaService.deleteExternalFiles(adminContext, {
         providerId: "telegram",
-        keys: ["telegram/4242"],
+        keys: [record.key],
       });
-      expect(result).toMatchObject({ deleted: 1, skipped: 0 });
-
-      expect(TelegramChannelApi.deleteTelegramMessage).toHaveBeenCalledWith(
-        expect.objectContaining({ chatId: "-100123" }),
+      expect(result).toEqual({
+        deleted: 1,
+        skipped: 0,
+        deletedKeys: [record.key],
+        skippedKeys: [],
+        failedKeys: [],
+      });
+      expect(
+        TelegramChannelApi.deleteTelegramMessage,
+      ).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ botToken: "bot-token", chatId: "-100123" }),
         "4242",
       );
       expect(
-        await MediaRepo.getMediaByKey(adminContext.db, "telegram/4242"),
+        await MediaRepo.getMediaByKey(adminContext.db, record.key),
       ).toBeUndefined();
     });
 
-    it("should keep failed deletions in D1 and report them as skipped", async () => {
-      await MediaRepo.insertMedia(adminContext.db, {
+    it("should retain legacy numeric keys without guessing a remote target", async () => {
+      const record = await MediaRepo.insertMedia(adminContext.db, {
         provider: "telegram",
-        key: "telegram/7777",
-        url: "https://t.me/file/y.jpg",
-        fileName: "y.jpg",
+        key: "telegram/4242",
+        url: "https://t.me/file/legacy.jpg",
+        fileName: "legacy.jpg",
         mimeType: "image/jpeg",
         sizeInBytes: 10,
       });
+      const result = await MediaService.deleteExternalFiles(adminContext, {
+        providerId: "telegram",
+        keys: [record.key],
+      });
+      expect(result).toEqual({
+        deleted: 0,
+        skipped: 1,
+        deletedKeys: [],
+        skippedKeys: [record.key],
+        failedKeys: [],
+      });
+      expect(TelegramChannelApi.deleteTelegramMessage).not.toHaveBeenCalled();
+      expect(
+        await MediaRepo.getMediaByKey(adminContext.db, record.key),
+      ).toEqual(record);
+      expect(record.providerIdentity).toBeNull();
+    });
+
+    it("should keep failed remote deletions in D1", async () => {
+      const record = await registeredTelegramUpload("7777", "file-2");
       vi.mocked(TelegramChannelApi.deleteTelegramMessage).mockResolvedValue(
         err({ reason: "TELEGRAM_DELETE_FAILED", message: "no rights" }),
       );
-
       const result = await MediaService.deleteExternalFiles(adminContext, {
         providerId: "telegram",
-        keys: ["telegram/7777"],
+        keys: [record.key],
       });
-      expect(result).toMatchObject({ deleted: 0, skipped: 1 });
+      expect(result).toEqual({
+        deleted: 0,
+        skipped: 1,
+        deletedKeys: [],
+        skippedKeys: [],
+        failedKeys: [record.key],
+      });
       expect(
-        await MediaRepo.getMediaByKey(adminContext.db, "telegram/7777"),
-      ).toBeDefined();
+        TelegramChannelApi.deleteTelegramMessage,
+      ).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ botToken: "bot-token", chatId: "-100123" }),
+        "7777",
+      );
+      expect(
+        await MediaRepo.getMediaByKey(adminContext.db, record.key),
+      ).toEqual(record);
     });
 
     it("should skip legacy synthetic keys (no remote message to delete)", async () => {
@@ -233,8 +311,20 @@ describe("MediaService external channels", () => {
         providerId: "telegram",
         keys: ["telegram/1700000000-abc.png"],
       });
-      expect(result).toMatchObject({ deleted: 1, skipped: 0 });
+      expect(result).toMatchObject({
+        deleted: 0,
+        skipped: 1,
+        deletedKeys: [],
+        skippedKeys: ["telegram/1700000000-abc.png"],
+        failedKeys: [],
+      });
       expect(TelegramChannelApi.deleteTelegramMessage).not.toHaveBeenCalled();
+      expect(
+        await MediaRepo.getMediaByKey(
+          adminContext.db,
+          "telegram/1700000000-abc.png",
+        ),
+      ).toBeDefined();
     });
 
     it("should refuse rename/move (messages have no paths)", async () => {
@@ -324,10 +414,18 @@ describe("MediaService external channels", () => {
         providerId: "discord",
         keys: ["9002:0"],
       });
-      expect(result).toMatchObject({ deleted: 1, skipped: 0 });
-      expect(DiscordChannelApi.deleteDiscordMessage).toHaveBeenCalledWith(
+      expect(result).toEqual({
+        deleted: 1,
+        skipped: 0,
+        deletedKeys: ["9002:0"],
+        skippedKeys: [],
+        failedKeys: [],
+      });
+      expect(
+        DiscordChannelApi.deleteDiscordMessage,
+      ).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({ channelId: "chan-1" }),
-        "9002:0",
+        "9002",
       );
       expect(
         await MediaRepo.getMediaByKey(adminContext.db, "9002:0"),
@@ -702,6 +800,7 @@ describe("MediaService external channels", () => {
       expect(WebDavChannelApi.deleteWebDavPaths).toHaveBeenCalledWith(
         expect.anything(),
         ["tmp/doomed.png"],
+        '"source-etag"',
       );
       expect(
         await MediaRepo.getMediaByKey(adminContext.db, "tmp/doomed.png"),

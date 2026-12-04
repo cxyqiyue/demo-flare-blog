@@ -59,7 +59,21 @@ describe("publication generations and provider integrity", () => {
     await seedUser(ctx.db, ctx.session.user);
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => Response.json({ success: true })),
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.startsWith("https://dav.example/")) {
+          if (init?.method !== "HEAD")
+            throw new Error(
+              `Unexpected WebDAV fixture request: ${init?.method} ${url}`,
+            );
+          // A collection exists until a test explicitly proves its absence.
+          return new Response(null, {
+            status: 200,
+            headers: url.endsWith("/") ? {} : { ETag: '"source-etag"' },
+          });
+        }
+        return Response.json({ success: true });
+      }),
     );
     vi.spyOn(ConfigService, "getSystemConfig").mockResolvedValue({
       ...DEFAULT_CONFIG,
@@ -75,27 +89,28 @@ describe("publication generations and provider integrity", () => {
       },
     });
   });
-  async function published(content: JSONContent | null = body("PublicMarker")) {
-    const [post] = await ctx.db
-      .insert(PostsTable)
-      .values({
-        title: "PublicMarker",
-        slug: `post-${crypto.randomUUID()}`,
-        status: "published",
-        authorId: ctx.session.user.id,
-        summary: "summary",
-        contentJson: content,
-        publishedAt: new Date(),
-      })
-      .returning();
+  async function published(
+    content: JSONContent | null = body("PublicMarker"),
+    summary = "summary",
+  ) {
+    const { id } = await PostService.createEmptyPost(ctx);
+    const saved = await PostRepo.updatePost(ctx.db, id, {
+      title: "PublicMarker",
+      slug: `post-${crypto.randomUUID()}`,
+      status: "published",
+      summary,
+      contentJson: content,
+      publishedAt: new Date(),
+    });
+    expect(saved).not.toBeNull();
     unwrap(
       await PostService.startPostProcessWorkflow(ctx, {
-        id: post.id,
+        id,
         status: "published",
         clientToday: "1900-01-01",
       }),
     );
-    return (await PostRepo.findPostById(ctx.db, post.id))!;
+    return (await PostRepo.findPostById(ctx.db, id))!;
   }
   const process = (payload: PostProcessWorkflowParams) =>
     Object.assign(Object.create(PostProcessWorkflow.prototype), {
@@ -219,8 +234,7 @@ describe("publication generations and provider integrity", () => {
   });
 
   it("does not overwrite a manual summary after an AI completion is delayed", async () => {
-    const post = await published(body("word ".repeat(50)));
-    await PostRepo.updatePost(ctx.db, post.id, { summary: "" });
+    const post = await published(body("word ".repeat(50)), "");
     let complete!: (value: { summary: string }) => void;
     let started!: () => void;
     const began = new Promise<void>((resolve) => {
@@ -239,11 +253,21 @@ describe("publication generations and provider integrity", () => {
     });
     await began;
     await PostRepo.updatePost(ctx.db, post.id, { summary: "Manual summary" });
+    unwrap(
+      await PostService.startPostProcessWorkflow(ctx, {
+        id: post.id,
+        status: "published",
+        clientToday: "2000-01-01",
+      }),
+    );
     complete({ summary: "Late AI summary" });
     await pending;
     expect((await PostRepo.findPostById(ctx.db, post.id))?.summary).toBe(
       "Manual summary",
     );
+    expect(
+      (await PostRepo.findPublishedSnapshotById(ctx.db, post.id))?.summary,
+    ).toBe("Manual summary");
   });
 
   it("treats UTC-noon as due on the selected day and ignores stale schedule dates", async () => {
@@ -315,18 +339,32 @@ describe("publication generations and provider integrity", () => {
         sizeInBytes: 1,
         url: `https://dav.example/${key}`,
       });
-    vi.spyOn(WebDav, "deleteWebDavPaths").mockImplementation(
-      async (_cfg, keys) =>
+    const remove = vi
+      .spyOn(WebDav, "deleteWebDavPaths")
+      .mockImplementation(async (_cfg, keys) =>
         keys[0] === "first.png"
           ? err({ reason: "WEBDAV_DELETE_FAILED", message: "network" })
           : ok({ deleted: 1, failed: [] }),
-    );
+      );
     const result = await MediaService.deleteExternalFiles(ctx, {
       providerId: "webdav",
       keys: ["first.png", "second.png"],
     });
     expect(result.deletedKeys).toEqual(["second.png"]);
     expect(result.failedKeys).toEqual(["first.png"]);
+    expect(remove).toHaveBeenCalledTimes(2);
+    expect(remove).toHaveBeenNthCalledWith(
+      1,
+      expect.anything(),
+      ["first.png"],
+      '"source-etag"',
+    );
+    expect(remove).toHaveBeenNthCalledWith(
+      2,
+      expect.anything(),
+      ["second.png"],
+      '"source-etag"',
+    );
     expect(await MediaRepo.getMediaByKey(ctx.db, "first.png")).toBeDefined();
     expect(await MediaRepo.getMediaByKey(ctx.db, "second.png")).toBeUndefined();
   });
@@ -734,7 +772,7 @@ describe("publication generations and provider integrity", () => {
     expect(move).not.toHaveBeenCalled();
   });
 
-  it("does not report a WebDAV folder deleted when collection removal fails", async () => {
+  it("does not report a WebDAV folder deleted while its collection still exists", async () => {
     const key = "folder/free.png";
     await MediaRepo.insertMedia(ctx.db, {
       provider: "webdav",
@@ -744,15 +782,13 @@ describe("publication generations and provider integrity", () => {
       sizeInBytes: 1,
       url: "https://dav.example/" + key,
     });
-    vi.spyOn(WebDav, "listAllWebDavFilePaths")
+    const list = vi
+      .spyOn(WebDav, "listAllWebDavFilePaths")
       .mockResolvedValueOnce(ok([key]))
       .mockResolvedValueOnce(ok([]));
-    vi.spyOn(WebDav, "deleteWebDavPaths").mockImplementation(
-      async (_cfg, keys) =>
-        keys[0] === "folder"
-          ? err({ reason: "WEBDAV_DELETE_FAILED", message: "folder retained" })
-          : ok({ deleted: 1, failed: [] }),
-    );
+    const remove = vi
+      .spyOn(WebDav, "deleteWebDavPaths")
+      .mockResolvedValue(ok({ deleted: 1, failed: [] }));
     const result = await MediaService.deleteFolders(ctx, {
       providerId: "webdav",
       keys: ["folder/"],
@@ -766,6 +802,17 @@ describe("publication generations and provider integrity", () => {
       deletedFolders: 0,
       deletedFolderKeys: [],
     });
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(remove).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ baseUrl: "https://dav.example" }),
+      [key],
+      '"source-etag"',
+    );
+    expect(fetch).toHaveBeenCalledWith(
+      "https://dav.example/folder/",
+      expect.objectContaining({ method: "HEAD" }),
+    );
+    expect(await MediaRepo.getMediaByKey(ctx.db, key)).toBeUndefined();
   });
 
   it.each([
@@ -794,10 +841,14 @@ describe("publication generations and provider integrity", () => {
   });
 
   it("reports folder marker deletion failures without claiming a deleted folder", async () => {
+    const marker = await ctx.env.R2.put("marker/", "");
+    const before = await ctx.env.R2.head("marker/");
+    expect(before?.version).toBe(marker?.version);
+    expect(before?.version).toBeTruthy();
     vi.spyOn(MediaStorage, "listAllKeys").mockResolvedValue(["marker/"]);
-    vi.spyOn(MediaStorage, "deleteFromR2").mockRejectedValue(
-      new Error("marker retained"),
-    );
+    const remove = vi
+      .spyOn(ctx.env.R2, "delete")
+      .mockRejectedValueOnce(new Error("marker retained"));
     const result = await MediaService.deleteFolders(ctx, {
       providerId: "r2",
       keys: ["marker/"],
@@ -806,17 +857,33 @@ describe("publication generations and provider integrity", () => {
     expect(result.error).toMatchObject({
       reason: "MEDIA_DELETE_FAILED",
       failedFolderKeys: ["marker/"],
+      deletedFolders: 0,
       deletedFolderKeys: [],
+      deletedFiles: 0,
       deletedFileKeys: [],
     });
+    expect(remove).toHaveBeenCalledExactlyOnceWith("marker/");
+    expect((await ctx.env.R2.head("marker/"))?.version).toBe(before?.version);
   });
 
   it.each([
     "listing error",
     "new child",
   ])("reports incomplete folder deletion after the final check: %s", async (failure) => {
-    vi.spyOn(WebDav, "listAllWebDavFilePaths")
-      .mockResolvedValueOnce(ok([]))
+    const list = vi
+      .spyOn(WebDav, "listAllWebDavFilePaths")
+      .mockImplementationOnce(async () => {
+        if (failure === "new child")
+          await MediaRepo.insertMedia(ctx.db, {
+            provider: "webdav",
+            key: "folder/new.png",
+            fileName: "new.png",
+            mimeType: "image/png",
+            sizeInBytes: 1,
+            url: "https://dav.example/folder/new.png",
+          });
+        return ok([]);
+      })
       .mockResolvedValueOnce(
         failure === "listing error"
           ? err({ reason: "WEBDAV_LIST_FAILED", message: "offline" })
@@ -833,7 +900,13 @@ describe("publication generations and provider integrity", () => {
       failedFolderKeys: ["folder/"],
       deletedFolderKeys: [],
     });
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(list.mock.calls[1]).toEqual(list.mock.calls[0]);
     expect(remove).not.toHaveBeenCalled();
+    if (failure === "new child")
+      expect(
+        await MediaRepo.getMediaByKey(ctx.db, "folder/new.png"),
+      ).toBeDefined();
   });
 
   it("retains actual successful folder keys when another folder listing fails", async () => {
@@ -843,9 +916,15 @@ describe("publication generations and provider integrity", () => {
           ? err({ reason: "WEBDAV_LIST_FAILED", message: "offline" })
           : ok([]),
     );
-    vi.spyOn(WebDav, "deleteWebDavPaths").mockResolvedValue(
-      ok({ deleted: 1, failed: [] }),
-    );
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      if (
+        String(input) === "https://dav.example/done/" &&
+        init?.method === "HEAD"
+      )
+        return new Response(null, { status: 404 });
+      throw new Error(`Unexpected fixture request: ${init?.method} ${input}`);
+    });
+    const remove = vi.spyOn(WebDav, "deleteWebDavPaths");
     const result = await MediaService.deleteFolders(ctx, {
       providerId: "webdav",
       keys: ["done/", "failed/"],
@@ -858,18 +937,24 @@ describe("publication generations and provider integrity", () => {
       deletedFolderKeys: ["done/"],
       deletedFileKeys: [],
     });
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(
+      "https://dav.example/done/",
+      expect.objectContaining({ method: "HEAD" }),
+    );
+    expect(remove).not.toHaveBeenCalled();
   });
 
   it("reports folder child deletion failures while preserving actual successful keys", async () => {
     vi.spyOn(WebDav, "listAllWebDavFilePaths").mockResolvedValue(
       ok(["folder/failed.png", "folder/done.png"]),
     );
-    vi.spyOn(WebDav, "deleteWebDavPaths").mockImplementation(
-      async (_cfg, keys) =>
+    const remove = vi
+      .spyOn(WebDav, "deleteWebDavPaths")
+      .mockImplementation(async (_cfg, keys) =>
         keys[0].endsWith("failed.png")
           ? err({ reason: "WEBDAV_DELETE_FAILED", message: "offline" })
           : ok({ deleted: 1, failed: [] }),
-    );
+      );
     const result = await MediaService.deleteFolders(ctx, {
       providerId: "webdav",
       keys: ["folder/"],
@@ -883,5 +968,16 @@ describe("publication generations and provider integrity", () => {
       skippedFiles: 1,
       deletedFolderKeys: [],
     });
+    expect(remove).toHaveBeenCalledTimes(2);
+    expect(remove).toHaveBeenCalledWith(
+      expect.anything(),
+      ["folder/failed.png"],
+      '"source-etag"',
+    );
+    expect(remove).toHaveBeenCalledWith(
+      expect.anything(),
+      ["folder/done.png"],
+      '"source-etag"',
+    );
   });
 });

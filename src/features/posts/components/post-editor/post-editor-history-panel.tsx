@@ -37,8 +37,12 @@ interface PostEditorHistoryPanelProps {
   isOpen: boolean;
   onClose: () => void;
   currentSnapshot: PostRevisionSnapshot;
+  expectedSaveToken?: string;
   allTags: Array<{ id: number; name: string }>;
-  onRestoreApplied: (input: { snapshot: PostRevisionSnapshot }) => void;
+  onRestoreApplied: (input: {
+    snapshot: PostRevisionSnapshot;
+    saveToken?: string;
+  }) => void;
 }
 
 function invalidatePostEditorQueries(
@@ -71,6 +75,7 @@ function HistoryPanelInternal({
   isOpen,
   onClose,
   currentSnapshot,
+  expectedSaveToken,
   allTags,
   onRestoreApplied,
 }: PostEditorHistoryPanelProps) {
@@ -205,7 +210,11 @@ function HistoryPanelInternal({
       }
 
       const result = await restorePostRevisionFn({
-        data: { postId, revisionId: selectedRevisionId },
+        data: {
+          postId,
+          revisionId: selectedRevisionId,
+          saveToken: expectedSaveToken,
+        },
       });
 
       if (result.error) {
@@ -215,6 +224,7 @@ function HistoryPanelInternal({
     },
     onSuccess: async (result) => {
       onRestoreApplied({
+        saveToken: result.post.saveToken,
         snapshot: {
           title: result.post.title,
           summary: result.post.summary,
@@ -250,11 +260,11 @@ function HistoryPanelInternal({
   const deleteMutation = useMutation({
     mutationFn: async (revisionIds: Array<number>) => {
       const result = await deletePostRevisionsFn({
-        data: { postId, revisionIds },
+        data: { postId, revisionIds, saveToken: expectedSaveToken },
       });
 
       if (!result.data) {
-        throw new Error("DELETE_FAILED");
+        throw new Error(result.error?.reason ?? "DELETE_FAILED");
       }
 
       return result.data;

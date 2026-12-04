@@ -1,4 +1,5 @@
 import type { JSONContent } from "@tiptap/react";
+import { mediaOwnOrigins } from "@/features/media/service/post-media-access.service";
 import * as CacheService from "@/features/cache/cache.service";
 import * as EdgeCacheService from "@/features/cache/edge-cache.service";
 import * as SubscriptionService from "@/features/subscription/service/subscription.service";
@@ -83,8 +84,9 @@ export async function getPublicMomentsPage(
     const items = await Promise.all(
       moments.map(async (moment) => {
         const normalized = await normalizeMomentContent(moment);
+        const { saveToken: _saveToken, ...publicMoment } = moment;
         return {
-          ...moment,
+          ...publicMoment,
           ...normalized,
           author: moment.authorUserId
             ? (authorMap[moment.authorUserId] ?? null)
@@ -161,12 +163,21 @@ export async function createMoment(
     images: data.images,
     videoUrl: data.videoUrl ?? null,
     authorUserId: context.session.user.id,
-  });
+  }, { ownOrigins: mediaOwnOrigins(context.env) });
+  if (!moment) return err({ reason: "MOMENT_SAVE_CONFLICT" });
 
   await invalidateCache(context);
   scheduleMomentNotification(context, moment);
 
   return ok(moment);
+}
+
+export async function getMomentForEdit(context: DbContext & AuthContext, data: { id: number }) {
+  const moment = await MomentRepo.findMomentById(context.db, data.id);
+  if (!moment) return err({ reason: "NOT_FOUND" });
+  if (!isSuperAdmin(context.session.user, context.env) && moment.authorUserId !== context.session.user.id) return err({ reason: "PERMISSION_DENIED" });
+  const normalized = await normalizeMomentContent(moment);
+  return ok({ ...moment, ...normalized });
 }
 
 export async function updateMoment(
@@ -185,13 +196,15 @@ export async function updateMoment(
     return err({ reason: "PERMISSION_DENIED" });
   }
 
+  if (data.saveToken !== undefined && data.saveToken !== moment.saveToken) return err({ reason: "MOMENT_SAVE_CONFLICT" });
   const content = stripImageNodes(data.content as JSONContent | null);
 
   const updated = await MomentRepo.updateMoment(context.db, data.id, {
     content,
     images: data.images,
     ...(data.videoUrl !== undefined ? { videoUrl: data.videoUrl } : {}),
-  });
+  }, { authorUserId: moment.authorUserId, saveToken: data.saveToken ?? moment.saveToken }, { ownOrigins: mediaOwnOrigins(context.env) });
+  if (!updated) return err({ reason: "MOMENT_SAVE_CONFLICT" });
 
   await invalidateCache(context);
   if (updated) scheduleMomentNotification(context, updated);
@@ -240,7 +253,8 @@ export async function deleteMoment(
     return err({ reason: "PERMISSION_DENIED" });
   }
 
-  await MomentRepo.deleteMoment(context.db, data.id);
+  if (data.saveToken !== undefined && data.saveToken !== moment.saveToken) return err({ reason: "MOMENT_SAVE_CONFLICT" });
+  if (!(await MomentRepo.deleteMoment(context.db, data.id, { authorUserId: moment.authorUserId, saveToken: data.saveToken ?? moment.saveToken }))) return err({ reason: "MOMENT_SAVE_CONFLICT" });
   await invalidateCache(context);
 
   return ok({ success: true });

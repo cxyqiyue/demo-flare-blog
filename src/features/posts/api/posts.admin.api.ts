@@ -85,7 +85,7 @@ export const generateArticleFn = createServerFn({
   .inputValidator(GenerateArticleInputSchema)
   .handler(({ data, context }) => PostService.generateArticle(context, data));
 
-export const startPostProcessWorkflowFn = createServerFn()
+export const startPostProcessWorkflowFn = createServerFn({ method: "POST" })
   .middleware([adminMiddleware])
   .inputValidator(StartPostProcessInputSchema)
   .handler(({ data, context }) =>

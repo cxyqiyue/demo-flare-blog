@@ -1,10 +1,7 @@
-import type { Post } from "@/lib/db/schema";
+import type { getPostsFn } from "@/features/posts/api/posts.admin.api";
 
-/** Post without contentJson fields for list views */
-export type PostListItem = Omit<
-  Post,
-  "contentJson" | "publicContentJson" | "passwordHash" | "passwordCipher"
->;
+/** Admin list row contract returned by the existing list endpoint. */
+export type PostListItem = Awaited<ReturnType<typeof getPostsFn>>[number];
 
 /** Status filter options for posts list */
 export const STATUS_FILTERS = [

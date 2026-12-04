@@ -43,9 +43,9 @@ export function PostPage({ post, hideAdminEdit }: PostPageProps) {
       <div className="min-w-0 space-y-4 md:space-y-6">
         <article className="flare-surface">
           <div className="p-5 md:p-8 lg:p-10 space-y-8 md:space-y-10">
-            <header className="space-y-6 md:space-y-7">
+            <header className="flare-post-heading space-y-6 md:space-y-7">
               <div className="space-y-5">
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs md:text-[13px] text-muted-foreground/75">
+                <div className="flare-post-metadata flex flex-wrap items-center gap-x-3 gap-y-2 text-xs md:text-[13px] text-muted-foreground/75">
                   {post.author ? (
                     <>
                       <span className="flex items-center gap-1.5">

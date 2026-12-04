@@ -8,12 +8,15 @@ import {
   MessageSquareOff,
   Trash2,
 } from "lucide-react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { AdminPagination } from "@/components/admin/admin-pagination";
 import { useAdminBatchSelection } from "@/components/admin/use-admin-batch-selection";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import ConfirmationModal from "@/components/ui/confirmation-modal";
 import { ExpandableContent } from "@/features/theme/themes/default/components/comments/view/expandable-content";
+import { FlareAdminState } from "@/features/theme/themes/flare/components/admin/page";
 import type { CommentStatus } from "@/lib/db/schema";
 import { isFlare, isFuwari } from "@/lib/theme-mode";
 import { formatDate } from "@/lib/utils";
@@ -44,6 +47,8 @@ export const CommentModerationTable = ({
     data: response,
     isLoading,
     isError,
+    isFetching,
+    refetch,
   } = useQuery(
     allCommentsQuery({
       status,
@@ -69,6 +74,9 @@ export const CommentModerationTable = ({
   );
   const { moderateAsync } = useAdminComments({ batch: true });
   const queryClient = useQueryClient();
+  const [batchTarget, setBatchTarget] = useState<"approve" | "trash" | null>(
+    null,
+  );
 
   const handleBatchApprove = async () => {
     const batch = runSelectedBatch((id) =>
@@ -122,6 +130,25 @@ export const CommentModerationTable = ({
     );
   }
 
+  if (isFlare && isLoading)
+    return <FlareAdminState busy title={m.media_grid_loading()} />;
+  if (isFlare && isError && !response)
+    return (
+      <FlareAdminState
+        error
+        title={m.comments_admin_load_fail()}
+        action={
+          <Button
+            variant="outline"
+            onClick={() => void refetch()}
+            disabled={isFetching}
+          >
+            {m.error_retry()}
+          </Button>
+        }
+      />
+    );
+
   if (isLoading) {
     return (
       <div className="py-24 flex items-center justify-center">
@@ -130,7 +157,7 @@ export const CommentModerationTable = ({
     );
   }
 
-  if (isError) {
+  if (isError && !isFlare) {
     return (
       <div className="py-24 flex flex-col items-center justify-center text-muted-foreground font-serif italic gap-4 border-t border-border">
         <AlertTriangle size={40} strokeWidth={1} className="opacity-30" />
@@ -142,10 +169,29 @@ export const CommentModerationTable = ({
   if (!response || response.items.length === 0) {
     return (
       <>
-        <div className="py-24 flex flex-col items-center justify-center text-muted-foreground font-serif italic gap-4 border-t border-border">
-          <MessageSquareOff size={40} strokeWidth={1} className="opacity-20" />
-          <p>{m.comments_empty()}</p>
-        </div>
+        {isFlare ? (
+          <FlareAdminState
+            title={m.comments_empty()}
+            action={
+              <Button
+                variant="outline"
+                onClick={() => void refetch()}
+                disabled={isFetching}
+              >
+                {m.error_retry()}
+              </Button>
+            }
+          />
+        ) : (
+          <div className="py-24 flex flex-col items-center justify-center text-muted-foreground font-serif italic gap-4 border-t border-border">
+            <MessageSquareOff
+              size={40}
+              strokeWidth={1}
+              className="opacity-20"
+            />
+            <p>{m.comments_empty()}</p>
+          </div>
+        )}
         <AdminPagination
           disabled={isBatchPending}
           currentPage={page}
@@ -171,7 +217,22 @@ export const CommentModerationTable = ({
   if (isFlare) {
     return (
       <div className="space-y-4">
-        <div className="flex flex-wrap items-center gap-2 rounded-xl bg-muted/40 p-3">
+        {isError ? (
+          <FlareAdminState
+            error
+            title={m.comments_admin_load_fail()}
+            action={
+              <Button
+                variant="outline"
+                onClick={() => void refetch()}
+                disabled={isFetching}
+              >
+                {m.error_retry()}
+              </Button>
+            }
+          />
+        ) : null}
+        <div className="flare-admin-batch-bar">
           <label className="mr-auto flex items-center gap-2 text-sm">
             <Checkbox
               disabled={isBatchPending}
@@ -181,7 +242,9 @@ export const CommentModerationTable = ({
                 count: response.items.length,
               })}
             />
-            {m.comments_batch_selected({ count: selectedIds.size })}
+            {selectedIds.size
+              ? m.comments_batch_selected({ count: selectedIds.size })
+              : m.admin_items_count({ count: response.total })}
           </label>
           {selectedIds.size ? (
             <>
@@ -190,7 +253,7 @@ export const CommentModerationTable = ({
                 size="sm"
                 variant="outline"
                 disabled={isBatchPending}
-                onClick={handleBatchApprove}
+                onClick={() => setBatchTarget("approve")}
               >
                 {m.comments_batch_approve()}
               </Button>
@@ -199,7 +262,7 @@ export const CommentModerationTable = ({
                 size="sm"
                 variant="outline"
                 disabled={isBatchPending}
-                onClick={handleBatchTrash}
+                onClick={() => setBatchTarget("trash")}
               >
                 {m.comments_batch_trash()}
               </Button>
@@ -215,89 +278,120 @@ export const CommentModerationTable = ({
             </>
           ) : null}
         </div>
-        {response.items.map((comment) => (
-          <article
-            key={comment.id}
-            className="min-w-0 space-y-4 rounded-xl border border-border/60 p-4 sm:p-5"
-          >
-            <div className="flex flex-wrap items-center gap-3">
-              <Checkbox
-                disabled={isBatchPending}
-                checked={selectedIds.has(comment.id)}
-                onCheckedChange={() => handleSelectOne(comment.id)}
-                aria-label={`${m.comments_th_content()} #${comment.id}`}
-              />
-              <span className="mr-auto text-sm font-semibold">
-                {comment.user?.name || m.comments_item_unknown_user()}
-              </span>
-              <span className="text-xs text-muted-foreground">
-                {formatDate(comment.createdAt)}
-              </span>
-              <StatusBadge status={comment.status} />
-            </div>
-            <ExpandableContent
-              content={comment.content as JSONContent}
-              maxLines={5}
-              className="break-words text-sm leading-7"
-            />
-            <div className="flex flex-col gap-2 rounded-lg bg-muted/30 p-3 text-xs text-muted-foreground">
-              {comment.post ? (
-                <Link
-                  to="/post/$slug"
-                  params={{ slug: comment.post.slug || "" }}
-                  hash={`comment-${comment.id}`}
-                  search={{
-                    highlightCommentId: comment.id,
-                    rootId: comment.rootId || undefined,
-                  }}
-                >
-                  {m.comments_jump_to()} {comment.post.title}
-                </Link>
-              ) : null}
-              {comment.moment ? (
-                <Link
-                  to="/moments"
-                  hash={`comment-${comment.id}`}
-                  search={{
-                    momentId: comment.moment.id,
-                    highlightCommentId: comment.id,
-                    rootId: comment.rootId || undefined,
-                  }}
-                >
-                  {m.comments_jump_to()}{" "}
-                  {m.comments_moment_notification_title()}
-                </Link>
-              ) : null}
-              {comment.about ? (
-                <Link
-                  to="/about"
-                  hash={`comment-${comment.id}`}
-                  search={{
-                    highlightCommentId: comment.id,
-                    rootId: comment.rootId || undefined,
-                  }}
-                >
-                  {m.comments_jump_to()} {m.comments_about_target()}
-                </Link>
-              ) : null}
-              {comment.replyToUser ? (
-                <span>
-                  {m.comments_reply_to()} @{comment.replyToUser.name}
+        <div className="flare-admin-list">
+          {response.items.map((comment) => (
+            <article
+              key={comment.id}
+              data-selected={selectedIds.has(comment.id)}
+              className="flare-admin-list-row grid min-w-0 gap-3 lg:grid-cols-[12rem_minmax(0,1fr)_auto]"
+            >
+              <div className="flex flex-wrap items-center gap-3 lg:content-start">
+                <Checkbox
+                  disabled={isBatchPending}
+                  checked={selectedIds.has(comment.id)}
+                  onCheckedChange={() => handleSelectOne(comment.id)}
+                  aria-label={`${m.comments_th_content()} #${comment.id}`}
+                />
+                <span className="mr-auto min-w-0 break-words text-sm font-semibold">
+                  {comment.user?.name || m.comments_item_unknown_user()}
                 </span>
-              ) : null}
-              {comment.aiReason ? (
-                <span className="text-orange-600 dark:text-orange-400">
-                  {m.comments_ai_flag({ reason: comment.aiReason })}
+                <span className="text-xs text-muted-foreground">
+                  {formatDate(comment.createdAt)}
                 </span>
-              ) : null}
-            </div>
-            <CommentModerationActions
-              disabled={isBatchPending}
-              commentId={comment.id}
-              status={comment.status}
-            />
-          </article>
-        ))}
+                <StatusBadge status={comment.status} />
+              </div>
+              <div className="min-w-0 space-y-2">
+                <ExpandableContent
+                  content={comment.content as JSONContent}
+                  maxLines={3}
+                  className="break-words text-sm leading-6"
+                />
+                <div className="flex flex-col gap-1 text-xs leading-5 text-muted-foreground">
+                  {comment.post ? (
+                    <Link
+                      to="/post/$slug"
+                      params={{ slug: comment.post.slug || "" }}
+                      hash={`comment-${comment.id}`}
+                      search={{
+                        highlightCommentId: comment.id,
+                        rootId: comment.rootId || undefined,
+                      }}
+                    >
+                      {m.comments_jump_to()} {comment.post.title}
+                    </Link>
+                  ) : null}
+                  {comment.moment ? (
+                    <Link
+                      to="/moments"
+                      hash={`comment-${comment.id}`}
+                      search={{
+                        momentId: comment.moment.id,
+                        highlightCommentId: comment.id,
+                        rootId: comment.rootId || undefined,
+                      }}
+                    >
+                      {m.comments_jump_to()}{" "}
+                      {m.comments_moment_notification_title()}
+                    </Link>
+                  ) : null}
+                  {comment.about ? (
+                    <Link
+                      to="/about"
+                      hash={`comment-${comment.id}`}
+                      search={{
+                        highlightCommentId: comment.id,
+                        rootId: comment.rootId || undefined,
+                      }}
+                    >
+                      {m.comments_jump_to()} {m.comments_about_target()}
+                    </Link>
+                  ) : null}
+                  {comment.replyToUser ? (
+                    <span>
+                      {m.comments_reply_to()} @{comment.replyToUser.name}
+                    </span>
+                  ) : null}
+                  {comment.aiReason ? (
+                    <span className="text-orange-600 dark:text-orange-400">
+                      {m.comments_ai_flag({ reason: comment.aiReason })}
+                    </span>
+                  ) : null}
+                </div>
+              </div>
+              <div className="flex items-start justify-end">
+                <CommentModerationActions
+                  disabled={isBatchPending}
+                  commentId={comment.id}
+                  status={comment.status}
+                />
+              </div>
+            </article>
+          ))}
+        </div>
+        <ConfirmationModal
+          isOpen={batchTarget !== null}
+          onClose={() => {
+            if (!isBatchPending) setBatchTarget(null);
+          }}
+          onConfirm={async () => {
+            if (isBatchPending) return;
+            if (batchTarget === "approve") await handleBatchApprove();
+            else if (batchTarget === "trash") await handleBatchTrash();
+            setBatchTarget(null);
+          }}
+          title={
+            batchTarget === "approve"
+              ? m.comments_batch_approve()
+              : m.comments_batch_trash()
+          }
+          message={
+            batchTarget === "approve"
+              ? m.comments_batch_approve_confirm({ count: selectedIds.size })
+              : m.comments_batch_trash_confirm({ count: selectedIds.size })
+          }
+          isDanger={batchTarget === "trash"}
+          isLoading={isBatchPending}
+        />
         <AdminPagination
           disabled={isBatchPending}
           currentPage={page}

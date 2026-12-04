@@ -1,16 +1,19 @@
 import { createAuthMiddleware } from "@better-auth/core/api";
 import { APIError } from "@better-auth/core/error";
+import type { BetterAuthOptions } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { betterAuth } from "better-auth/minimal";
-import { eq } from "drizzle-orm";
+import { and, eq, isNull, or } from "drizzle-orm";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AuthEmail } from "@/features/email/templates/AuthEmail";
 import {
   type OtpPurpose,
   verifyAndConsumeOtp,
 } from "@/features/email-otp/service/otp.service";
+import { prepareAvatarReferenceWrite } from "@/features/media/data/media-references.data";
 import { seedAdminNavigationOnFirstLogin } from "@/features/navigation/navigation.service";
 import { createAuthConfig } from "@/lib/auth/auth.config";
+import { withAvatarReferenceGuard } from "@/lib/auth/avatar-reference-adapter";
 import { checkEmailAuthRateLimit } from "@/lib/auth/email-rate-limit";
 import { resolveGravatarEmailAvatar } from "@/lib/auth/gravatar";
 import { user } from "@/lib/db/schema";
@@ -59,6 +62,17 @@ export function getAuth({ db, env }: { db: DB; env: Env }) {
     } catch {
       return LOCALE;
     }
+  }
+
+  async function requireAllowedAvatarReference(
+    userId: string,
+    image: string | null | undefined,
+  ) {
+    if (await prepareAvatarReferenceWrite(db, userId, image)) return;
+    throw APIError.from("BAD_REQUEST", {
+      code: "MEDIA_DELETE_RESERVED",
+      message: "Avatar media is reserved for deletion",
+    });
   }
 
   /**
@@ -126,11 +140,22 @@ export function getAuth({ db, env }: { db: DB; env: Env }) {
       const avatar = await resolveGravatarEmailAvatar(found.email, {
         size: 256,
       });
-      if (!avatar) return;
+      if (
+        !avatar ||
+        !(await prepareAvatarReferenceWrite(db, sessionUserId, avatar))
+      ) {
+        return;
+      }
       await db
         .update(user)
         .set({ image: avatar })
-        .where(eq(user.id, sessionUserId));
+        .where(
+          and(
+            eq(user.id, sessionUserId),
+            or(isNull(user.image), eq(user.image, "")),
+          ),
+        )
+        .returning({ id: user.id });
     } catch (error) {
       // 头像同步失败不应影响登录流程。
       console.error(
@@ -269,10 +294,14 @@ export function getAuth({ db, env }: { db: DB; env: Env }) {
       },
       autoSignInAfterVerification: true,
     },
-    database: drizzleAdapter(db, {
-      provider: "sqlite",
-      schema: authSchema,
-    }),
+    database: (options: BetterAuthOptions) =>
+      withAvatarReferenceGuard(
+        drizzleAdapter(db, {
+          provider: "sqlite",
+          schema: authSchema,
+        })(options),
+        requireAllowedAvatarReference,
+      ),
     databaseHooks: {
       user: {
         create: {

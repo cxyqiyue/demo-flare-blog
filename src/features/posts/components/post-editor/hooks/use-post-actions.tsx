@@ -199,12 +199,15 @@ export function usePostActions({
       const result = await startPostProcessWorkflowFn({
         data: {
           id: postId,
+          saveToken: savedPost.saveToken,
           status: savedPost.status,
           clientToday: toLocalDateString(new Date()),
         },
       });
       if (result.error) throw new Error(result.error.reason);
-      return savedPost;
+      const committed = { ...savedPost, saveToken: result.data.saveToken };
+      setPost((current) => current.saveToken === savedPost.saveToken ? { ...current, saveToken: committed.saveToken } : current);
+      return committed;
     },
     onSuccess: (savedPost) => {
       // Feedback: Notify user task is running

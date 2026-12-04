@@ -22,13 +22,11 @@ export function HomePage({
     <div className="flare-enter flare-home-posts flex w-full flex-col gap-4">
       {posts.length > 0 ? (
         <section className="flex flex-col gap-4">
-          <div className="sr-only">
+          <div className="flare-section-heading">
             <h2 className="text-base font-semibold tracking-tight text-foreground md:text-lg">
               {m.home_latest_posts()}
             </h2>
-            <span className="rounded-full bg-muted/60 px-2.5 py-0.5 font-mono text-xs tabular-nums text-muted-foreground">
-              {total}
-            </span>
+            <span className="flare-count">{total}</span>
           </div>
 
           <div className="flare-home-post-grid">

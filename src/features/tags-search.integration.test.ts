@@ -7,6 +7,7 @@ import {
 } from "tests/test-utils";
 import { beforeEach, describe, expect, it } from "vitest";
 import * as CacheService from "@/features/cache/cache.service";
+import * as PostRepo from "@/features/posts/data/posts.data";
 import * as PostService from "@/features/posts/services/posts.service";
 import { getOramaDb, persistOramaDb } from "@/features/search/model/store";
 import * as SearchService from "@/features/search/service/search.service";
@@ -110,6 +111,21 @@ describe("Tags & Search Integration", () => {
           postId: post1.id,
           tagIds: [tag1.id],
         });
+        expect(
+          await TagService.getTags(adminContext, {
+            withCount: true,
+            publicOnly: true,
+          }),
+        ).not.toContainEqual(
+          expect.objectContaining({ id: tag1.id, postCount: 1 }),
+        );
+        unwrap(
+          await PostService.startPostProcessWorkflow(adminContext, {
+            id: post1.id,
+            status: "published",
+            clientToday: new Date().toISOString().slice(0, 10),
+          }),
+        );
 
         const post2 = await PostService.createEmptyPost(adminContext);
         await TagService.setPostTags(adminContext, {
@@ -156,6 +172,13 @@ describe("Tags & Search Integration", () => {
           postId: post.id,
           tagIds: [tag.id],
         });
+        unwrap(
+          await PostService.startPostProcessWorkflow(adminContext, {
+            id: post.id,
+            status: "published",
+            clientToday: new Date().toISOString().slice(0, 10),
+          }),
+        );
 
         const result1 = await TagService.getPublicTags(adminContext);
         expect(result1).toHaveLength(1);
@@ -298,7 +321,11 @@ describe("Tags & Search Integration", () => {
       });
       expect(results).toHaveLength(1);
 
-      await SearchService.deleteIndex(context, { id: doc.id }, { immediate: true });
+      await SearchService.deleteIndex(
+        context,
+        { id: doc.id },
+        { immediate: true },
+      );
 
       results = await SearchService.search(context, {
         q: "Deleted",
@@ -336,6 +363,13 @@ describe("Tags & Search Integration", () => {
         tagId: tagData.id,
       });
 
+      // Rebuild only indexes the committed public taxonomy, never draft joins.
+      expect(
+        await PostRepo.beginPublication(
+          context.db,
+          (await PostRepo.findPostById(context.db, postData.id))!,
+        ),
+      ).not.toBeNull();
       const db = await getOramaDb(context.env);
       try {
         await remove(db, postData.id.toString());

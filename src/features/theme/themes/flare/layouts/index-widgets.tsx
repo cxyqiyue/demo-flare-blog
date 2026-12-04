@@ -104,6 +104,19 @@ export function LatestMoments() {
           <ChevronRight size={17} aria-hidden="true" />
         </Link>
       </h2>
+      {query.isError ? (
+        <div className="flare-recovery mb-3" role="alert">
+          <p>{m.flare_recent_moments_failed()}</p>
+          <button
+            type="button"
+            className="flare-chip min-h-11"
+            onClick={() => void query.refetch()}
+            disabled={query.isFetching}
+          >
+            {query.isFetching ? m.error_retrying() : m.error_retry()}
+          </button>
+        </div>
+      ) : null}
       {query.data?.items.length ? (
         <ul className="grid gap-1 @lg:grid-cols-2 @3xl:grid-cols-3">
           {query.data.items.map((moment) => {
@@ -164,11 +177,11 @@ export function LatestMoments() {
             );
           })}
         </ul>
-      ) : (
-        <p className="text-sm text-muted-foreground">
+      ) : !query.isError ? (
+        <p role="status" className="py-3 text-sm text-muted-foreground">
           {query.isPending ? m.posts_loading() : m.moments_empty()}
         </p>
-      )}
+      ) : null}
     </aside>
   );
 }

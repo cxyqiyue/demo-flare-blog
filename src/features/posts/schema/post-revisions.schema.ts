@@ -53,11 +53,13 @@ export const CreatePostRevisionInputSchema = z.object({
 });
 
 export const RestorePostRevisionInputSchema = z.object({
+  saveToken: z.string().min(1).optional(),
   postId: z.number(),
   revisionId: z.number(),
 });
 
 export const DeletePostRevisionsInputSchema = z.object({
+  saveToken: z.string().min(1).optional(),
   postId: z.number(),
   revisionIds: z.array(z.number().int()).min(1),
 });

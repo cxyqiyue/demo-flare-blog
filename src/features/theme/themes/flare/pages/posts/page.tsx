@@ -1,9 +1,10 @@
 import { Link } from "@tanstack/react-router";
-import { ArrowDown, X } from "lucide-react";
+import { ArrowDown, RotateCw, X } from "lucide-react";
 import { useMemo } from "react";
 import type { PostsPageProps } from "@/features/theme/contract/pages";
 import { m } from "@/paraglide/messages";
 import { CollapsibleChips } from "../../components/collapsible-chips";
+import { PageHeading } from "../../components/page-heading";
 import { PostCover } from "../../components/post-cover";
 
 export function PostsPage({
@@ -14,6 +15,7 @@ export function PostsPage({
   onCategoryClick,
   hasNextPage,
   isFetchingNextPage,
+  isFetchNextPageError,
   fetchNextPage,
 }: PostsPageProps) {
   const years = useMemo(() => {
@@ -37,7 +39,13 @@ export function PostsPage({
 
   return (
     <div className="flare-enter flare-archive flex w-full flex-col gap-4">
-      <h1 className="sr-only">{m.nav_posts()}</h1>
+      <div className="flare-surface flare-collection-header">
+        <PageHeading
+          title={m.nav_posts()}
+          description={m.flare_posts_description()}
+          actions={<span className="flare-count">{posts.length}</span>}
+        />
+      </div>
       {selectedCategory || selectedTag ? (
         <div className="text-sm" aria-label={m.search_filter_current()}>
           <CollapsibleChips>
@@ -120,8 +128,26 @@ export function PostsPage({
             ))}
           </div>
         )}
-        <div className="flex justify-center pt-6" aria-live="polite">
-          {hasNextPage ? (
+        {isFetchNextPageError ? (
+          <div className="flare-recovery mt-6" role="alert">
+            <p>{m.flare_posts_next_page_failed()}</p>
+            <button
+              type="button"
+              onClick={fetchNextPage}
+              disabled={isFetchingNextPage}
+              className="flare-chip min-h-11 disabled:opacity-50"
+            >
+              <RotateCw size={15} aria-hidden="true" />
+              {isFetchingNextPage ? m.error_retrying() : m.error_retry()}
+            </button>
+          </div>
+        ) : null}
+        <div
+          className="flex justify-center pt-6"
+          role="status"
+          aria-live="polite"
+        >
+          {hasNextPage && !isFetchNextPageError ? (
             <button
               type="button"
               disabled={isFetchingNextPage}
@@ -131,7 +157,7 @@ export function PostsPage({
               <ArrowDown size={16} />
               {isFetchingNextPage ? m.posts_loading() : m.tags_expand()}
             </button>
-          ) : posts.length > 0 ? (
+          ) : !isFetchNextPageError && posts.length > 0 ? (
             <p className="py-2 text-sm text-muted-foreground">
               {m.posts_end()}
             </p>

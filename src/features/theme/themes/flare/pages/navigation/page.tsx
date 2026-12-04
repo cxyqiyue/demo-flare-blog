@@ -10,6 +10,7 @@ import { useGridPagination } from "@/features/navigation/hooks/use-grid-paginati
 import { useNavigationPageState } from "@/features/navigation/hooks/use-navigation-page-state";
 import type { NavigationPageProps } from "@/features/theme/contract/pages";
 import { m } from "@/paraglide/messages";
+import { PageHeading } from "../../components/page-heading";
 import { Pagination } from "../../components/pagination";
 
 export function NavigationPage({
@@ -32,14 +33,10 @@ export function NavigationPage({
     <div className="flare-enter flex w-full flex-col gap-4">
       <section className="flare-surface overflow-hidden">
         <div className="space-y-5 p-5 md:p-8">
-          <header className="space-y-2 text-center md:text-left">
-            <h1 className="text-3xl font-bold tracking-tight text-foreground md:text-[2.5rem]">
-              {m.navigation_title()}
-            </h1>
-            <p className="max-w-2xl text-sm leading-7 text-muted-foreground md:text-[15px]">
-              {m.navigation_desc()}
-            </p>
-          </header>
+          <PageHeading
+            title={m.navigation_title()}
+            description={m.navigation_desc()}
+          />
 
           <div className="space-y-4">
             {state.engines.length > 0 ? (
@@ -98,7 +95,7 @@ export function NavigationPage({
                     <button
                       type="button"
                       onClick={state.backToRoot}
-                      className="flare-chip h-8 shrink-0 px-3 text-xs"
+                      className="flare-chip min-h-11 shrink-0 px-3 text-xs"
                     >
                       <ArrowLeft size={13} />
                       {m.navigation_all()}

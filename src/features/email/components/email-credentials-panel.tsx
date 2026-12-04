@@ -2,6 +2,7 @@ import { Eye, EyeOff, Globe, Lock } from "lucide-react";
 import type { FieldPath, FieldValues, UseFormRegister } from "react-hook-form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretInput } from "@/features/config/components/secret-input";
 import { isFuwari } from "@/lib/theme-mode";
 import { m } from "@/paraglide/messages";
 
@@ -98,7 +99,7 @@ export function EmailCredentialsPanel<TFieldValues extends FieldValues>({
               {m.settings_email_creds_password_label()}
             </span>
             <div className="relative">
-              <Input
+              <SecretInput
                 id="email-password"
                 type={showPassword ? "text" : "password"}
                 {...register("email.password" as FieldPath<TFieldValues>, {
@@ -257,7 +258,7 @@ export function EmailCredentialsPanel<TFieldValues extends FieldValues>({
               {m.settings_email_creds_password_label()}
             </label>
             <div className="relative group/input">
-              <Input
+              <SecretInput
                 id="email-password"
                 type={showPassword ? "text" : "password"}
                 {...register("email.password" as FieldPath<TFieldValues>, {

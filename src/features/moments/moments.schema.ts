@@ -22,7 +22,9 @@ export const MomentSelectSchema = createSelectSchema(MomentsTable, {
   images: z.array(z.string()),
   content: NullableJsonContentSchema,
   videoUrl: z.string().nullable().optional(),
-});
+}).omit({ saveToken: true });
+
+export const MomentAdminSelectSchema = MomentSelectSchema.extend({ saveToken: z.string() });
 
 export const MomentAuthorSchema = z.object({
   id: z.string(),
@@ -47,6 +49,7 @@ export const CreateMomentInputSchema = z.object({
 export type CreateMomentInput = z.infer<typeof CreateMomentInputSchema>;
 
 export const UpdateMomentInputSchema = z.object({
+  saveToken: z.string().min(1).optional(),
   videoUrl: MomentVideoUrlSchema,
   id: z.number(),
   content: NullableJsonContentSchema,
@@ -55,6 +58,7 @@ export const UpdateMomentInputSchema = z.object({
 export type UpdateMomentInput = z.infer<typeof UpdateMomentInputSchema>;
 
 export const DeleteMomentInputSchema = z.object({
+  saveToken: z.string().min(1).optional(),
   id: z.number(),
 });
 export type DeleteMomentInput = z.infer<typeof DeleteMomentInputSchema>;

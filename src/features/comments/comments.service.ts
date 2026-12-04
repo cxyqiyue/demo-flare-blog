@@ -21,7 +21,6 @@ import {
   createViewerAccess,
   type ViewerAccess,
 } from "@/features/posts/services/post-access.service";
-import * as PostService from "@/features/posts/services/posts.service";
 import { convertToPlainText } from "@/features/posts/utils/content";
 import { isSuperAdmin } from "@/lib/auth/access";
 import { serverEnv } from "@/lib/env/server.env";
@@ -104,9 +103,7 @@ async function getTargetContext(
   },
 ) {
   if (comment.postId != null) {
-    const post = await PostService.findPostById(context, {
-      id: comment.postId,
-    });
+    const post = await PostRepo.findPublishedSnapshotById(context.db, comment.postId);
     if (post) {
       return {
         kind: "post" as const,

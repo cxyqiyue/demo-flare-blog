@@ -6,7 +6,10 @@ import {
   getMediaDirectoryFn,
   listExternalDirectoryFn,
 } from "@/features/media/api/media.api";
-import { FlareAdminHeader } from "@/features/theme/themes/flare/components/admin/page";
+import {
+  FlareAdminHeader,
+  FlareAdminState,
+} from "@/features/theme/themes/flare/components/admin/page";
 import { isFlare, isFuwari } from "@/lib/theme-mode";
 import { cn, formatBytes } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
@@ -175,6 +178,7 @@ export function MediaLibrary() {
 
   const handleFileDelete = (asset: MediaDirectoryFile) => {
     const allowed = requestDelete([asset.key]);
+    if (isFlare) return;
     if (allowed.length > 0) {
       confirmDelete(allowed);
     }
@@ -182,6 +186,7 @@ export function MediaLibrary() {
 
   const handleFolderDelete = (folder: MediaFolder) => {
     const allowed = requestDelete([folder.key]);
+    if (isFlare) return;
     if (allowed.length > 0) {
       confirmDelete(allowed);
     }
@@ -551,11 +556,14 @@ export function MediaLibrary() {
   }
 
   return (
-    <div className={isFlare ? "space-y-5 pb-12" : "space-y-8 pb-20"}>
+    <div className={isFlare ? "flare-admin-page" : "space-y-8 pb-20"}>
       {/* Header Section */}
       {isFlare ? (
         <FlareAdminHeader
           title={m.media_title()}
+          count={m.admin_items_count({
+            count: mediaItems.length + folders.length,
+          })}
           description={m.media_stats_assets({
             count: mediaItems.length,
             size: formatBytes(totalMediaSize ?? 0),
@@ -699,6 +707,18 @@ export function MediaLibrary() {
         />
 
         {/* Content */}
+        {isFlare && externalError ? (
+          <FlareAdminState
+            error
+            title={m.media_empty_provider()}
+            description={externalError}
+            action={
+              <Button variant="outline" onClick={() => void refetch()}>
+                {m.error_retry()}
+              </Button>
+            }
+          />
+        ) : null}
         {isPending ? (
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-8">
             {Array.from({ length: 12 }).map((_, i) => (
@@ -714,7 +734,13 @@ export function MediaLibrary() {
               </div>
             ))}
           </div>
-        ) : mediaItems.length === 0 && folders.length === 0 && isExternal ? (
+        ) : isFlare &&
+          externalError &&
+          !mediaItems.length &&
+          !folders.length ? null : !isFlare &&
+          mediaItems.length === 0 &&
+          folders.length === 0 &&
+          isExternal ? (
           <div className="flex flex-col items-center justify-center py-20 text-center max-w-lg mx-auto">
             {externalError ? (
               <>

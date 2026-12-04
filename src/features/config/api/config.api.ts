@@ -1,17 +1,40 @@
 import { createServerFn } from "@tanstack/react-start";
+import { setResponseStatus } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { parseSiteAssetUploadInput } from "@/features/config/config.asset.schema";
 import {
   SystemConfigSchema,
   UpdateSystemConfigSectionInputSchema,
+  UpdateSystemSettingsSectionInputSchema,
 } from "@/features/config/config.schema";
+import { isConfigSectionConflict } from "@/features/config/config-secrets.schema";
 import * as ConfigService from "@/features/config/service/config.service";
 import { adminMiddleware, superAdminMiddleware } from "@/lib/middlewares";
 import { m } from "@/paraglide/messages";
 
+/** Legacy shape retained for callers; stored credentials never cross this boundary. */
 export const getSystemConfigFn = createServerFn()
   .middleware([superAdminMiddleware])
-  .handler(({ context }) => ConfigService.getSystemConfig(context));
+  .handler(
+    async ({ context }) =>
+      (await ConfigService.getSystemSettings(context)).config,
+  );
+
+export const getSystemSettingsFn = createServerFn()
+  .middleware([superAdminMiddleware])
+  .handler(({ context }) => ConfigService.getSystemSettings(context));
+
+export const updateSystemSettingsSectionFn = createServerFn({ method: "POST" })
+  .middleware([superAdminMiddleware])
+  .inputValidator(UpdateSystemSettingsSectionInputSchema)
+  .handler(async ({ context, data }) => {
+    try {
+      return await ConfigService.updateSystemSettingsSection(context, data);
+    } catch (error) {
+      if (isConfigSectionConflict(error)) setResponseStatus(409);
+      throw error;
+    }
+  });
 
 /** Credential-free overview for ordinary admins; full config remains super-admin-only. */
 export const getAdminSystemConfigSummaryFn = createServerFn()

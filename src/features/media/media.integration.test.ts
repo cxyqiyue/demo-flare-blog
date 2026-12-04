@@ -22,11 +22,20 @@ import * as MediaService from "./service/media.service";
  */
 describe("MediaService", () => {
   let adminContext: ReturnType<typeof createAdminTestContext>;
+  let objects: Map<string, string>;
 
-  // Mock R2 storage functions
+  // Mock versioned R2 objects while exercising the real D1 service operations.
   beforeEach(async () => {
     adminContext = createAdminTestContext();
     await seedUser(adminContext.db, adminContext.session.user);
+    objects = new Map();
+    vi.spyOn(adminContext.env.R2, "head").mockImplementation(async (key) =>
+      objects.has(key) ? ({ version: objects.get(key)! } as R2Object) : null,
+    );
+    vi.spyOn(adminContext.env.R2, "delete").mockImplementation(async (keys) => {
+      for (const key of typeof keys === "string" ? [keys] : keys)
+        objects.delete(key);
+    });
 
     // Mock R2 operations at storage layer to avoid Miniflare R2 isolation/serialization issues.
     // We trust the `r2-sanity.test.ts` (or equivalent verification) matches the platform behavior,
@@ -35,6 +44,7 @@ describe("MediaService", () => {
     vi.spyOn(Storage, "putToR2").mockImplementation(
       async (_env, file, _folder = "") => {
         const key = `mocked-${Date.now()}-${file.name}`;
+        objects.set(key, `version:${key}`);
         return {
           key,
           url: `/images/${key}`,
@@ -60,7 +70,14 @@ describe("MediaService", () => {
     );
     vi.spyOn(Storage, "listAllKeys").mockResolvedValue([]);
     vi.spyOn(Storage, "createFolderMarker").mockResolvedValue(undefined);
-    vi.spyOn(Storage, "copyObject").mockResolvedValue(true);
+    vi.spyOn(Storage, "copyObjectWithVersion").mockImplementation(
+      async (_env, from, to) => {
+        const version = objects.get(from);
+        if (!version || objects.has(to)) return { success: false };
+        objects.set(to, version);
+        return { success: true, version };
+      },
+    );
     vi.spyOn(Storage, "deleteKeys").mockResolvedValue(undefined);
   });
 
@@ -107,13 +124,14 @@ describe("MediaService", () => {
       );
     });
 
-    it("should rollback R2 upload when DB insert fails", async () => {
+    it("should retain unversioned uploaded bytes when DB insert fails", async () => {
       const file = new File(["test content"], "rollback-test.png", {
         type: "image/png",
       });
 
       // Make putToR2 work but insertMedia fail
       const mockKey = `rollback-key-${Date.now()}`;
+      objects.set(mockKey, "uploaded-bytes");
       vi.mocked(Storage.putToR2).mockResolvedValueOnce({
         key: mockKey,
         url: `/images/${mockKey}`,
@@ -131,14 +149,11 @@ describe("MediaService", () => {
       const result = await MediaService.upload(adminContext, { file });
       expect(result.error?.reason).toBe("MEDIA_RECORD_CREATE_FAILED");
 
-      // Wait for rollback
+      // An uncertain DB commit has no proven upload version for safe compensation.
       await waitForBackgroundTasks(adminContext.executionCtx);
-
-      // Verify deleteFromR2 was called with the uploaded key
-      expect(Storage.deleteFromR2).toHaveBeenCalledWith(
-        adminContext.env,
-        mockKey,
-      );
+      expect(adminContext.env.R2.delete).not.toHaveBeenCalled();
+      expect(Storage.deleteFromR2).not.toHaveBeenCalled();
+      expect(objects.get(mockKey)).toBe("uploaded-bytes");
     });
 
     it("should calculate correct file size", async () => {
@@ -167,7 +182,7 @@ describe("MediaService", () => {
       );
 
       // Reset mock to track deletion call
-      vi.mocked(Storage.deleteFromR2).mockClear();
+      vi.mocked(adminContext.env.R2.delete).mockClear();
 
       // Delete it
       unwrap(await MediaService.deleteImage(adminContext, uploaded.key));
@@ -182,10 +197,7 @@ describe("MediaService", () => {
       ).toBeUndefined();
 
       // Verify R2 deleteFromR2 was called
-      expect(Storage.deleteFromR2).toHaveBeenCalledWith(
-        adminContext.env,
-        uploaded.key,
-      );
+      expect(adminContext.env.R2.delete).toHaveBeenCalledWith(uploaded.key);
     });
   });
 
@@ -489,6 +501,8 @@ describe("MediaService", () => {
     });
 
     it("should rename a folder: copy objects + rewrite DB keys", async () => {
+      objects.set("photos/a.png", "photo-version");
+      objects.set("photos/", "folder-version");
       // Seed a DB record inside the folder
       const MediaRepo = await import("./data/media.data");
       await MediaRepo.insertMedia(adminContext.db, {
@@ -512,26 +526,20 @@ describe("MediaService", () => {
       );
       expect(result.key).toBe("gallery/");
 
-      expect(Storage.copyObject).toHaveBeenCalledWith(
+      expect(Storage.copyObjectWithVersion).toHaveBeenCalledWith(
         adminContext.env,
         "photos/a.png",
         "gallery/a.png",
       );
-      expect(Storage.copyObject).toHaveBeenCalledWith(
+      expect(Storage.copyObjectWithVersion).toHaveBeenCalledWith(
         adminContext.env,
         "photos/",
         "gallery/",
       );
 
       await waitForBackgroundTasks(adminContext.executionCtx);
-      expect(Storage.deleteFromR2).toHaveBeenCalledWith(
-        adminContext.env,
-        "photos/a.png",
-      );
-      expect(Storage.deleteFromR2).toHaveBeenCalledWith(
-        adminContext.env,
-        "photos/",
-      );
+      expect(adminContext.env.R2.delete).toHaveBeenCalledWith("photos/a.png");
+      expect(adminContext.env.R2.delete).toHaveBeenCalledWith("photos/");
 
       const list = await MediaService.getMediaList(adminContext, {
         search: "a.png",
@@ -542,6 +550,9 @@ describe("MediaService", () => {
     });
 
     it("should delete a folder but skip linked files", async () => {
+      objects.set("photos/a.png", "a-version");
+      objects.set("photos/b.png", "b-version");
+      objects.set("photos/", "folder-version");
       const MediaRepo = await import("./data/media.data");
 
       // Two files in the folder; `b.png` is referenced by a post.
@@ -584,12 +595,8 @@ describe("MediaService", () => {
       });
 
       await waitForBackgroundTasks(adminContext.executionCtx);
-      expect(Storage.deleteFromR2).toHaveBeenCalledWith(
-        adminContext.env,
-        "photos/a.png",
-      );
-      expect(Storage.deleteFromR2).not.toHaveBeenCalledWith(
-        adminContext.env,
+      expect(adminContext.env.R2.delete).toHaveBeenCalledWith("photos/a.png");
+      expect(adminContext.env.R2.delete).not.toHaveBeenCalledWith(
         "photos/b.png",
       );
 
@@ -606,6 +613,8 @@ describe("MediaService", () => {
   // ============================================
   describe("Batch Move", () => {
     it("should move files into a target folder and skip folder keys", async () => {
+      objects.set("a.png", "a-version");
+      objects.set("b.png", "b-version");
       const MediaRepo = await import("./data/media.data");
       await MediaRepo.insertMedia(adminContext.db, {
         key: "a.png",
@@ -635,26 +644,20 @@ describe("MediaService", () => {
         skippedKeys: ["photos/"],
       });
 
-      expect(Storage.copyObject).toHaveBeenCalledWith(
+      expect(Storage.copyObjectWithVersion).toHaveBeenCalledWith(
         adminContext.env,
         "a.png",
         "photos/a.png",
       );
-      expect(Storage.copyObject).toHaveBeenCalledWith(
+      expect(Storage.copyObjectWithVersion).toHaveBeenCalledWith(
         adminContext.env,
         "b.png",
         "photos/b.png",
       );
 
       await waitForBackgroundTasks(adminContext.executionCtx);
-      expect(Storage.deleteFromR2).toHaveBeenCalledWith(
-        adminContext.env,
-        "a.png",
-      );
-      expect(Storage.deleteFromR2).toHaveBeenCalledWith(
-        adminContext.env,
-        "b.png",
-      );
+      expect(adminContext.env.R2.delete).toHaveBeenCalledWith("a.png");
+      expect(adminContext.env.R2.delete).toHaveBeenCalledWith("b.png");
 
       const list = await MediaService.getMediaList(adminContext, {});
       const keys = list.items.map((m) => m.key);
@@ -665,6 +668,7 @@ describe("MediaService", () => {
     });
 
     it("should report exact committed and failed keys", async () => {
+      objects.set("a.png", "a-version");
       const MediaRepo = await import("./data/media.data");
       await MediaRepo.insertMedia(adminContext.db, {
         key: "a.png",
@@ -691,6 +695,7 @@ describe("MediaService", () => {
     });
 
     it("should move a file to root when targetFolder is empty", async () => {
+      objects.set("sub/a.png", "a-version");
       const MediaRepo = await import("./data/media.data");
       await MediaRepo.insertMedia(adminContext.db, {
         key: "sub/a.png",
@@ -712,7 +717,7 @@ describe("MediaService", () => {
         failedKeys: [],
         skippedKeys: [],
       });
-      expect(Storage.copyObject).toHaveBeenCalledWith(
+      expect(Storage.copyObjectWithVersion).toHaveBeenCalledWith(
         adminContext.env,
         "sub/a.png",
         "a.png",

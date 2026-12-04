@@ -80,6 +80,27 @@ afterEach(() => {
 });
 
 describe("subscription consume-time public snapshot and recipient", () => {
+  it("notifies from the public snapshot after independent draft metadata changes", async () => {
+    await storage.db.update(PostsTable).set({
+      title: "Secret draft title", slug: "secret-draft-slug", summary: "Secret draft summary",
+      publicSlug: "published",
+      publicSnapshotJson: {
+        version: 1, title: "Published title", summary: null, slug: "published",
+        readTimeInMinutes: 1, publishedAt: 1577836800, updatedAt: 1577836800,
+        contentJson: doc("Public snapshot"), category: null, tags: [],
+        provenance: { metadata: "publication", body: "publication" },
+      },
+    }).where(eq(PostsTable.id, 1));
+    await notifySubscribersOfNewPost(context, post);
+    expect(send).toHaveBeenCalledOnce();
+    expect(message().html).toContain("Published title");
+    expect(message().html).not.toContain("Secret draft");
+    expect(message().html).toContain("/post/published");
+    await storage.db.update(PostsTable).set({ title: "Later draft", publishedAt: new Date("2099-01-01") }).where(eq(PostsTable.id, 1));
+    await handleEmailMessage(context, message());
+    expect(mail.send).toHaveBeenCalledOnce();
+  });
+
   it("keeps a current subscription delivery working with v1 metadata", async () => {
     await notifySubscribersOfNewPost(context, post);
     expect(

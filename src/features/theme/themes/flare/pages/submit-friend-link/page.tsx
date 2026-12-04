@@ -1,8 +1,9 @@
 import { ClientOnly, Link } from "@tanstack/react-router";
-import { ExternalLink, Terminal } from "lucide-react";
+import { ArrowLeft, ExternalLink } from "lucide-react";
 import type { SubmitFriendLinkPageProps } from "@/features/theme/contract/pages/friend-links";
 import { formatDate } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
+import { PageHeading } from "../../components/page-heading";
 import { FriendLinkSubmitForm } from "./form";
 
 export function SubmitFriendLinkPage(props: SubmitFriendLinkPageProps) {
@@ -10,20 +11,21 @@ export function SubmitFriendLinkPage(props: SubmitFriendLinkPageProps) {
   return (
     <div className="flare-enter flex w-full flex-col gap-4">
       <section className="flare-surface overflow-hidden">
-        <header className="flex flex-col gap-4 px-5 pb-5 pt-6 md:flex-row md:items-start md:justify-between md:px-8 md:pt-8">
-          <div className="space-y-2">
-            <h1 className="text-3xl font-bold tracking-tight text-foreground md:text-[2.5rem]">
-              {m.friend_links_title()}
-            </h1>
-            <p className="max-w-2xl text-sm leading-7 text-muted-foreground md:text-[15px]">
-              {m.friend_link_submit_desc()}
-            </p>
-          </div>
-          <Link to="/" className="flare-chip w-fit shrink-0">
-            <Terminal size={14} />
-            cd /home
-          </Link>
-        </header>
+        <div className="flare-collection-header">
+          <PageHeading
+            title={m.friend_links_title()}
+            description={m.friend_link_submit_desc()}
+            actions={
+              <Link
+                to="/friend-links"
+                className="flare-chip min-h-11 w-fit shrink-0"
+              >
+                <ArrowLeft size={14} aria-hidden="true" />
+                {m.friend_links_title()}
+              </Link>
+            }
+          />
+        </div>
 
         <div className="space-y-5 border-t border-border/50 px-5 py-6 md:px-8 md:py-7">
           <h2 className="text-base font-semibold text-foreground md:text-lg">

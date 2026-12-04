@@ -1,4 +1,7 @@
-import { assertPostMediaReferencesReadable } from "@/features/media/service/post-media-access.service";
+import {
+  assertPostMediaReferencesReadable,
+  mediaOwnOrigins,
+} from "@/features/media/service/post-media-access.service";
 import { syncPostMedia } from "@/features/posts/data/post-media.data";
 import * as PostRevisionRepo from "@/features/posts/data/post-revisions.data";
 import * as PostRepo from "@/features/posts/data/posts.data";
@@ -20,14 +23,18 @@ import { ms } from "@/lib/duration";
 import { err, ok } from "@/lib/errors";
 import { createPermissionError } from "@/lib/errors/request-errors";
 
-type RevisionContext = DbContext & { session?: Session | null };
+type RevisionContext = DbContext & {
+  session?: Session | null;
+  principal?: unknown;
+};
 
 /** Sessionless MCP/workflow callers already pass their own trusted authorization. */
 function canManagePost(context: RevisionContext, authorId: string | null) {
   return (
-    !context.session ||
-    isSuperAdmin(context.session.user, context.env) ||
-    context.session.user.id === authorId
+    (!context.session && !context.principal) ||
+    (!!context.session &&
+      (isSuperAdmin(context.session.user, context.env) ||
+        context.session.user.id === authorId))
   );
 }
 
@@ -36,21 +43,24 @@ function stripStoredSecrets<
     passwordHash?: unknown;
     passwordCipher?: unknown;
     publicContentJson?: unknown;
+    publicSnapshotJson?: unknown;
+    publicSlug?: unknown;
   },
 >(post: T) {
   const {
     passwordHash: _passwordHash,
     passwordCipher: _passwordCipher,
     publicContentJson: _publicContentJson,
+    publicSnapshotJson: _publicSnapshotJson,
+    publicSlug: _publicSlug,
     ...safePost
   } = post;
   return safePost;
 }
 
-const AUTO_SNAPSHOT_MIN_INTERVAL = "2m";
-const MAX_AUTO_REVISIONS_PER_POST = 30;
+export const AUTO_SNAPSHOT_MIN_INTERVAL = "2m";
 
-function toRevisionSnapshot(
+export function toRevisionSnapshot(
   post: Awaited<ReturnType<typeof PostRepo.findPostById>>,
 ): PostRevisionSnapshot {
   if (!post) {
@@ -70,7 +80,7 @@ function toRevisionSnapshot(
   };
 }
 
-async function hashSnapshot(snapshot: PostRevisionSnapshot) {
+export async function hashSnapshot(snapshot: PostRevisionSnapshot) {
   return await calculatePostHash({
     title: snapshot.title,
     contentJson: snapshot.contentJson,
@@ -195,18 +205,23 @@ export async function createPostRevision(
     }
   }
 
-  const revision = await PostRevisionRepo.insertPostRevision(context.db, {
-    postId: data.postId,
-    reason,
-    snapshotJson: snapshot,
-    snapshotHash,
-  });
+  const revision = await PostRevisionRepo.insertPostRevision(
+    context.db,
+    {
+      postId: data.postId,
+      reason,
+      snapshotJson: snapshot,
+      snapshotHash,
+    },
+    {
+      authorId: post.authorId,
+      generation: post.publicationGeneration,
+      saveToken: post.saveToken,
+    },
+  );
+  if (!revision) return err({ reason: "POST_SAVE_CONFLICT" });
 
   if (reason === "auto") {
-    await PostRevisionRepo.trimAutoRevisions(context.db, data.postId, {
-      keep: MAX_AUTO_REVISIONS_PER_POST,
-    });
-
     logPostAutoSnapshot(context.env, "create_revision_succeeded", {
       postId: data.postId,
       reason,
@@ -237,6 +252,8 @@ export async function restorePostRevision(
     return err({ reason: "POST_NOT_FOUND" });
   }
 
+  if (data.saveToken !== undefined && data.saveToken !== post.saveToken)
+    return err({ reason: "POST_SAVE_CONFLICT" });
   if (!revision) {
     return err({ reason: "POST_REVISION_NOT_FOUND" });
   }
@@ -261,8 +278,19 @@ export async function restorePostRevision(
     currentHash === targetHash &&
     currentSnapshot.status === targetSnapshot.status
   ) {
+    const unchanged = await PostRepo.updatePost(
+      context.db,
+      post.id,
+      { title: post.title },
+      {
+        authorId: post.authorId,
+        generation: post.publicationGeneration,
+        saveToken: data.saveToken ?? post.saveToken,
+      },
+    );
+    if (!unchanged) return err({ reason: "POST_SAVE_CONFLICT" });
     return ok({
-      post: stripStoredSecrets(post),
+      post: stripStoredSecrets(unchanged),
       restored: false,
       revisionId: revision.id,
     });
@@ -281,23 +309,28 @@ export async function restorePostRevision(
     if (!readable) throw createPermissionError();
   }
 
-  const restoredPost = await PostRevisionRepo.restorePostSnapshot(context.db, {
-    postId: data.postId,
-    snapshot: targetSnapshot,
-    expected: {
-      authorId: post.authorId,
-      generation: post.publicationGeneration,
+  const restoredPost = await PostRevisionRepo.restorePostSnapshot(
+    context.db,
+    {
+      postId: data.postId,
+      snapshot: targetSnapshot,
+      expected: {
+        authorId: post.authorId,
+        generation: post.publicationGeneration,
+        saveToken: data.saveToken ?? post.saveToken,
+      },
+      backupRevision: {
+        reason: "restore_backup",
+        snapshotJson: currentSnapshot,
+        snapshotHash: currentHash,
+        restoredFromRevisionId: revision.id,
+      },
     },
-    backupRevision: {
-      reason: "restore_backup",
-      snapshotJson: currentSnapshot,
-      snapshotHash: currentHash,
-      restoredFromRevisionId: revision.id,
-    },
-  });
+    { ownOrigins: mediaOwnOrigins(context.env) },
+  );
 
   if (!restoredPost) {
-    return err({ reason: "POST_STATE_CHANGED" });
+    return err({ reason: "POST_SAVE_CONFLICT" });
   }
 
   if (targetSnapshot.contentJson !== undefined) {
@@ -322,14 +355,48 @@ export async function deletePostRevisions(
     return ok({ deletedIds: [] as number[], deletedCount: 0 });
   }
 
+  if (data.saveToken !== undefined && data.saveToken !== post.saveToken)
+    return err({ reason: "POST_SAVE_CONFLICT" });
   const deletedRevisions = await PostRevisionRepo.deletePostRevisions(
     context.db,
     data.postId,
     [...new Set(data.revisionIds)],
+    {
+      authorId: post.authorId,
+      generation: post.publicationGeneration,
+      saveToken: data.saveToken ?? post.saveToken,
+    },
   );
+
+  if (!deletedRevisions) return err({ reason: "POST_SAVE_CONFLICT" });
 
   return ok({
     deletedIds: deletedRevisions.map((revision) => revision.id),
     deletedCount: deletedRevisions.length,
   });
+}
+
+/** A throttled pre-edit backup; its insertion is part of the guarded save batch. */
+export async function prepareAutoRevision(
+  db: DB,
+  post: NonNullable<Awaited<ReturnType<typeof PostRepo.findPostById>>>,
+) {
+  const snapshotJson = toRevisionSnapshot(post);
+  const snapshotHash = await hashSnapshot(snapshotJson);
+  const [latest, auto] = await Promise.all([
+    PostRevisionRepo.findLatestPostRevision(db, post.id),
+    PostRevisionRepo.findLatestPostRevision(db, post.id, { reason: "auto" }),
+  ]);
+  if (
+    latest?.snapshotHash === snapshotHash ||
+    (auto &&
+      Date.now() - auto.createdAt.getTime() < ms(AUTO_SNAPSHOT_MIN_INTERVAL))
+  )
+    return undefined;
+  return {
+    postId: post.id,
+    reason: "auto" as const,
+    snapshotJson,
+    snapshotHash,
+  };
 }

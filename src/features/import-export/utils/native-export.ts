@@ -137,6 +137,9 @@ export async function createNativeExport(env: Env, input: StartExportInput) {
     ...archive.posts.flatMap((post) => [
       post.contentJson,
       post.publicContentJson,
+      post.publicSnapshotJson,
+      post.title,
+      post.summary,
     ]),
     ...archive.comments.map((comment) => comment.content),
   ];
@@ -218,6 +221,12 @@ export async function createNativeExport(env: Env, input: StartExportInput) {
   for (const post of archive.posts) {
     post.contentJson = mapArchiveStrings(post.contentJson, rewrite);
     post.publicContentJson = mapArchiveStrings(post.publicContentJson, rewrite);
+    post.publicSnapshotJson = mapArchiveStrings(
+      post.publicSnapshotJson,
+      rewrite,
+    );
+    post.title = mapArchiveStrings(post.title, rewrite);
+    post.summary = mapArchiveStrings(post.summary, rewrite);
   }
   for (const comment of archive.comments)
     comment.content = mapArchiveStrings(comment.content, rewrite);

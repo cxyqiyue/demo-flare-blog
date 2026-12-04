@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useFormContext } from "react-hook-form";
 import { toast } from "sonner";
 import type { SystemConfig } from "@/features/config/config.schema";
+import { useSettingsSecrets } from "@/features/config/hooks/use-settings-secrets";
 import type { Result } from "@/lib/errors";
 import { isFuwari } from "@/lib/theme-mode";
 import { m } from "@/paraglide/messages";
@@ -40,13 +41,14 @@ export function EmailServiceSection({
     formState: { errors },
   } = useFormContext<SystemConfig>();
 
+  const secretAvailable = useSettingsSecrets();
   const emailConfig = watch("email");
   const adminEmailEnabled = watch("notification.admin.channels.email") ?? true;
   const userEmailEnabled = watch("notification.user.emailEnabled") ?? true;
   const isConfigured =
     !!emailConfig?.host?.trim() &&
     !!emailConfig?.username?.trim() &&
-    !!emailConfig?.password?.trim() &&
+    secretAvailable(emailConfig?.password, { path: "email.password" }) &&
     !!emailConfig?.senderAddress?.trim();
 
   const handleTest = async () => {

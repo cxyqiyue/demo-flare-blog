@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import type { TestAiConnectionInput } from "@/features/ai/ai.schema";
+import { SecretInput } from "@/features/config/components/secret-input";
 import type { SystemConfig } from "@/features/config/config.schema";
 import {
   AI_BLOG_SKILL_TYPES,
@@ -148,6 +149,7 @@ export function AiSettingsSection({
         result = await testAiConnection({
           data: {
             category: "third-party",
+            providerId: activeProvider.id,
             compatType: activeProvider.type,
             baseUrl: activeProvider.baseUrl,
             apiKey: activeProvider.apiKey,
@@ -392,7 +394,8 @@ export function AiSettingsSection({
                             API Key
                           </label>
                           <div className="relative">
-                            <Input
+                            <SecretInput
+                              name={`ai.providers.${providers.findIndex((item) => item.id === p.id)}.apiKey`}
                               type="password"
                               value={p.apiKey ?? ""}
                               onChange={(e) =>
@@ -799,7 +802,8 @@ function FuwariAiSettingsSection({
                           API Key
                         </label>
                         <div className="relative">
-                          <Input
+                          <SecretInput
+                            name={`ai.providers.${providers.findIndex((item) => item.id === p.id)}.apiKey`}
                             type="password"
                             value={p.apiKey ?? ""}
                             onChange={(e) =>

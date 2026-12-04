@@ -14,6 +14,7 @@ import {
   MoveMediaFilesInputSchema,
   parseUploadMediaInput,
   RenameMediaFolderInputSchema,
+  RetryMediaCleanupInputSchema,
   UpdateMediaNameInputSchema,
   UploadMediaInputSchema,
 } from "@/features/media/media.schema";
@@ -180,3 +181,10 @@ export const moveMediaFilesFn = createServerFn({
   .middleware([superAdminMiddleware])
   .inputValidator(MoveMediaFilesInputSchema)
   .handler(({ data, context }) => MediaService.moveMediaFiles(context, data));
+
+export const retryMediaCleanupFn = createServerFn({ method: "POST" })
+  .middleware([superAdminMiddleware])
+  .inputValidator(RetryMediaCleanupInputSchema)
+  .handler(({ data, context }) =>
+    MediaService.retryMediaCleanup(context, data),
+  );

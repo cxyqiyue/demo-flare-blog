@@ -4,6 +4,8 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { SecretInput } from "@/features/config/components/secret-input";
+import { useSettingsSecrets } from "@/features/config/hooks/use-settings-secrets";
 import type {
   NotificationWebhookEventType,
   WebhookType,
@@ -125,6 +127,7 @@ function ProviderFields<TFieldValues extends FieldValues>({
   theme,
 }: ProviderFieldsProps<TFieldValues>) {
   const fuwari = theme === "fuwari";
+  const secretAvailable = useSettingsSecrets();
   const inputClass = fuwari
     ? ""
     : "w-full rounded-none border border-border/30 bg-muted/10 px-4 py-6 text-sm";
@@ -147,7 +150,7 @@ function ProviderFields<TFieldValues extends FieldValues>({
           <label className={labelClass}>
             {m.settings_webhook_field_bot_token()}
             <div className="relative">
-              <Input
+              <SecretInput
                 type={visibleSecret ? "text" : "password"}
                 autoComplete="new-password"
                 {...register(tokenPath)}
@@ -193,7 +196,14 @@ function ProviderFields<TFieldValues extends FieldValues>({
               type="button"
               variant="outline"
               onClick={onFindChats}
-              disabled={isFindingChats || !endpoint.botToken?.trim()}
+              disabled={
+                isFindingChats ||
+                !secretAvailable(endpoint.botToken, {
+                  path: "notification.webhooks.botToken",
+                  providerId: endpoint.id,
+                  providerType: "telegram",
+                })
+              }
               className="min-h-11 w-full sm:w-auto"
             >
               <Search size={15} />
@@ -264,7 +274,7 @@ function ProviderFields<TFieldValues extends FieldValues>({
             ? m.settings_webhook_endpoint_field_secret()
             : m.settings_webhook_field_secret_optional()}
           <div className="relative">
-            <Input
+            <SecretInput
               type={visibleSecret ? "text" : "password"}
               autoComplete="new-password"
               {...register(tokenPath)}
@@ -412,8 +422,8 @@ export function WebhookEndpointCard<TFieldValues extends FieldValues>({
                 <span className="block text-sm font-bold fuwari-text-75">
                   {m.settings_webhook_endpoint_field_url()}
                 </span>
-                <Input
-                  type="url"
+                <SecretInput
+                  type="password"
                   inputMode="url"
                   {...register(
                     `notification.webhooks.${index}.url` as FieldPath<TFieldValues>,
@@ -585,8 +595,8 @@ export function WebhookEndpointCard<TFieldValues extends FieldValues>({
               <label className="text-sm text-muted-foreground">
                 {m.settings_webhook_endpoint_field_url()}
               </label>
-              <Input
-                type="url"
+              <SecretInput
+                type="password"
                 inputMode="url"
                 {...register(
                   `notification.webhooks.${index}.url` as FieldPath<TFieldValues>,

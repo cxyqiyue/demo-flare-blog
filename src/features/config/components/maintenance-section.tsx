@@ -1,10 +1,31 @@
 import { CacheMaintenance } from "@/features/cache/components/cache-maintenance";
 import { BackupRestoreSection } from "@/features/import-export/components/backup-restore-section";
 import { SearchMaintenance } from "@/features/search/components/search-maintenance";
+import { FlareAdminPanel } from "@/features/theme/themes/flare/components/admin/page";
 import { VersionMaintenance } from "@/features/version/components/version-maintenance";
-import { isFuwari } from "@/lib/theme-mode";
+import { isFlare, isFuwari } from "@/lib/theme-mode";
 
 export function MaintenanceSection() {
+  if (isFlare) {
+    return (
+      <div className="flare-maintenance space-y-5">
+        <FlareAdminPanel>
+          <VersionMaintenance />
+        </FlareAdminPanel>
+        <div className="grid min-w-0 gap-5 xl:grid-cols-2">
+          <FlareAdminPanel>
+            <SearchMaintenance />
+          </FlareAdminPanel>
+          <FlareAdminPanel>
+            <CacheMaintenance />
+          </FlareAdminPanel>
+        </div>
+        <FlareAdminPanel className="border-destructive/25">
+          <BackupRestoreSection />
+        </FlareAdminPanel>
+      </div>
+    );
+  }
   if (isFuwari) {
     return (
       <div className="flex flex-col gap-4">

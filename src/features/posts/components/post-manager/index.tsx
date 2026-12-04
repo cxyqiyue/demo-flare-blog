@@ -12,6 +12,7 @@ import { POSTS_KEYS } from "@/features/posts/queries";
 import {
   FlareAdminHeader,
   FlareAdminPanel,
+  FlareAdminState,
 } from "@/features/theme/themes/flare/components/admin/page";
 import { useDebounce } from "@/hooks/use-debounce";
 import { ADMIN_ITEMS_PER_PAGE } from "@/lib/constants";
@@ -178,9 +179,10 @@ export function PostManager({
 
   if (isFlare) {
     return (
-      <div className="space-y-5 pb-12">
+      <div className="flare-admin-page">
         <FlareAdminHeader
           title={m.admin_posts_title()}
+          count={m.admin_items_count({ count: totalCount })}
           actions={
             <Button
               onClick={() => createMutation.mutate()}
@@ -213,16 +215,16 @@ export function PostManager({
                 checked={allSelected}
                 onCheckedChange={toggleSelectAll}
               />
-              {m.admin_posts_select_post()}
+              {m.admin_posts_select_all()}
             </label>
             <span className="text-sm tabular-nums text-muted-foreground">
               {totalCount}
             </span>
           </div>
           {selectedIds.size ? (
-            <div className="mb-4 flex flex-wrap items-center gap-2 rounded-xl bg-muted/50 p-3">
+            <div className="flare-admin-batch-bar mb-4">
               <span className="mr-auto text-sm tabular-nums">
-                {selectedIds.size}
+                {m.comments_batch_selected({ count: selectedIds.size })}
               </span>
               <Button
                 variant="outline"
@@ -240,11 +242,37 @@ export function PostManager({
               >
                 {m.admin_posts_filter_draft()}
               </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={batchMutation.isPending}
+                onClick={() => setSelectedIds(new Set())}
+              >
+                {m.comments_batch_cancel()}
+              </Button>
             </div>
           ) : null}
           {error ? (
-            <ErrorPage />
-          ) : isPending ? (
+            <FlareAdminState
+              error
+              title={m.error_title()}
+              description={m.error_desc()}
+              action={
+                <Button
+                  variant="outline"
+                  onClick={() =>
+                    void queryClient.refetchQueries({
+                      queryKey: POSTS_KEYS.adminLists,
+                    })
+                  }
+                >
+                  {m.error_retry()}
+                </Button>
+              }
+            />
+          ) : null}
+          {isPending ? (
             <div className="space-y-3" aria-busy="true">
               {Array.from({ length: 3 }, (_, i) => (
                 <div
@@ -254,7 +282,7 @@ export function PostManager({
               ))}
             </div>
           ) : posts.length ? (
-            <div className="space-y-3">
+            <div className="flare-admin-list">
               {posts.map((post) => (
                 <PostRow
                   key={post.id}
@@ -265,11 +293,22 @@ export function PostManager({
                 />
               ))}
             </div>
-          ) : (
-            <p className="py-12 text-center text-sm text-muted-foreground">
-              {m.admin_posts_no_match()}
-            </p>
-          )}
+          ) : !error ? (
+            <FlareAdminState
+              title={m.admin_posts_no_match()}
+              action={
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setSearchInput("");
+                    onResetFilters();
+                  }}
+                >
+                  {m.admin_posts_clear_filters()}
+                </Button>
+              }
+            />
+          ) : null}
         </FlareAdminPanel>
         <AdminPagination
           currentPage={page}
@@ -283,8 +322,11 @@ export function PostManager({
           isOpen={Boolean(postToDelete)}
           onClose={() => setPostToDelete(null)}
           onConfirm={confirmDelete}
-          title={m.admin_posts_action_delete_post()}
-          message={postToDelete?.title ?? ""}
+          title={m.admin_posts_delete_confirm_title()}
+          message={m.admin_posts_delete_confirm_desc({
+            title: postToDelete?.title ?? "",
+          })}
+          confirmLabel={m.admin_posts_delete_confirm_btn()}
           isDanger
           isLoading={deleteMutation.isPending}
         />

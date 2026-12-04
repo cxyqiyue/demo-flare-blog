@@ -7,7 +7,7 @@ import * as CommentRepo from "@/features/comments/data/comments.data";
 import { sendReplyNotification } from "@/features/comments/workflows/helpers";
 import * as MomentRepo from "@/features/moments/data/moments.data";
 import { publishNotificationEvent } from "@/features/notification/service/notification.publisher";
-import * as PostService from "@/features/posts/services/posts.service";
+import * as PostRepo from "@/features/posts/data/posts.data";
 import {
   buildContentPreview,
   convertToPlainText,
@@ -92,10 +92,7 @@ export class CommentModerationWorkflow extends WorkflowEntrypoint<Env, Params> {
     >("fetch target context", async () => {
       const db = getDb(this.env);
       if (comment.postId != null) {
-        const post = await PostService.findPostById(
-          { db, env: this.env },
-          { id: comment.postId },
-        );
+        const post = await PostRepo.findPublishedSnapshotById(db, comment.postId);
         if (!post) {
           console.log(
             JSON.stringify({
@@ -109,7 +106,7 @@ export class CommentModerationWorkflow extends WorkflowEntrypoint<Env, Params> {
           kind: "post",
           title: post.title,
           summary: post.summary ?? "",
-          contentPreview: buildContentPreview(post.contentJson),
+          contentPreview: buildContentPreview(post.publicContentJson),
           notificationTarget: {
             kind: "post",
             postId: post.id,

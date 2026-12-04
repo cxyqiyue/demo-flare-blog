@@ -1,4 +1,9 @@
 import { createServerFn } from "@tanstack/react-start";
+import { resolveSettingsTestConfig } from "@/features/config/api/settings-test-config";
+import {
+  imageHostingConnectionDraft,
+  imageHostingConnectionValues,
+} from "@/features/config/config-test-input";
 import {
   TestImageHostingConnectionInputSchema,
   UploadImageHostingInputSchema,
@@ -25,7 +30,18 @@ export const testImageHostingConnectionFn = createServerFn({
 })
   .middleware([superAdminMiddleware])
   .inputValidator(TestImageHostingConnectionInputSchema)
-  .handler(({ data }) => ImageHostingService.testConnection(data));
+  .handler(async ({ data, context }) => {
+    const resolved = await resolveSettingsTestConfig(
+      context,
+      "imageHosting",
+      imageHostingConnectionDraft(data),
+      data.expectedRevision,
+      data.secrets,
+    );
+    return ImageHostingService.testConnection(
+      imageHostingConnectionValues(data, resolved),
+    );
+  });
 
 export const uploadCommentImageFn = createServerFn({
   method: "POST",

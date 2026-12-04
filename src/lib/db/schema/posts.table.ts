@@ -1,11 +1,12 @@
 import type { JSONContent } from "@tiptap/react";
-import { relations } from "drizzle-orm";
+import { relations, sql } from "drizzle-orm";
 import {
   index,
   integer,
   primaryKey,
   sqliteTable,
   text,
+  uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 import { user } from "./auth.table";
 import { createdAt, id, updatedAt } from "./helper";
@@ -15,6 +16,23 @@ export const POST_STATUSES = ["draft", "published"] as const;
 
 export const POST_VISIBILITIES = ["public", "private", "password"] as const;
 
+export interface PublicPostSnapshot {
+  version: 1;
+  title: string;
+  summary: string | null;
+  slug: string;
+  readTimeInMinutes: number;
+  publishedAt: number | null;
+  updatedAt: number;
+  contentJson: JSONContent | null;
+  category: { id: number; name: string } | null;
+  tags: Array<{ id: number; name: string; createdAt: number }>;
+  provenance: {
+    metadata: "publication" | "legacy-current-public-behavior";
+    body: "publication" | "legacy-public-content" | "proven-publish-revision" | "unavailable";
+  };
+}
+
 export const PostsTable = sqliteTable(
   "posts",
   {
@@ -23,6 +41,9 @@ export const PostsTable = sqliteTable(
     summary: text(),
     readTimeInMinutes: integer("read_time_in_minutes").default(1).notNull(),
     slug: text().notNull().unique(),
+    saveToken: text("save_token").notNull().default("").$defaultFn(() => crypto.randomUUID()),
+    publicSlug: text("public_slug"),
+    publicSnapshotJson: text("public_snapshot_json", { mode: "json" }).$type<PublicPostSnapshot>(),
 
     contentJson: text("content_json", { mode: "json" }).$type<JSONContent>(),
     publicContentJson: text("public_content_json", {
@@ -59,6 +80,7 @@ export const PostsTable = sqliteTable(
     updatedAt,
   },
   (table) => [
+    uniqueIndex("posts_public_slug_idx").on(table.publicSlug).where(sql`${table.publicSlug} IS NOT NULL`),
     index("published_at_idx").on(table.publishedAt, table.status),
     index("created_at_idx").on(table.createdAt),
     index("author_id_idx").on(table.authorId),
@@ -86,6 +108,17 @@ export const PostTagsTable = sqliteTable(
     index("post_tags_tag_idx").on(table.tagId),
   ],
 );
+
+export const PublicPostTagsTable = sqliteTable("public_post_tags", {
+  postId: integer("post_id").notNull().references(() => PostsTable.id, { onDelete: "cascade" }),
+  tagId: integer("tag_id").notNull(),
+  name: text().notNull(),
+  createdAt,
+}, (table) => [
+  primaryKey({ columns: [table.postId, table.tagId] }),
+  index("public_post_tags_name_idx").on(table.name),
+  index("public_post_tags_tag_idx").on(table.tagId),
+]);
 
 // ==================== relations ====================
 export const postsRelations = relations(PostsTable, ({ many, one }) => ({

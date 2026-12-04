@@ -1,10 +1,19 @@
 import { getByID, insert, search as oramaSearch, remove } from "@orama/orama";
 import { and, eq, inArray, sql } from "drizzle-orm";
+import {
+  projectPublicPost,
+  publicPostPublishedAt,
+  publicPostSlug,
+  publicPostSummary,
+  publicPostTitle,
+} from "@/features/posts/data/public-snapshot";
 import { convertToPlainText } from "@/features/posts/utils/content";
 import { createMyDb } from "@/features/search/model/schema";
 import {
   getOramaDb,
   getOramaMeta,
+  isOramaIndexCurrent,
+  markOramaIndexRebuilt,
   persistOramaDb,
   persistOramaDbDeferred,
 } from "@/features/search/model/store";
@@ -23,8 +32,27 @@ import {
 } from "@/features/search/utils/search.utils";
 import { PostsTable } from "@/lib/db/schema";
 
+const rebuildingIndexes = new WeakMap<
+  Env,
+  Promise<Awaited<ReturnType<typeof buildPublicIndex>>>
+>();
+
+async function rebuildPublicIndex(context: DbContext) {
+  const pending = rebuildingIndexes.get(context.env);
+  if (pending) return pending;
+  const rebuilding = buildPublicIndex(context).finally(() => {
+    rebuildingIndexes.delete(context.env);
+  });
+  rebuildingIndexes.set(context.env, rebuilding);
+  return rebuilding;
+}
+
 export async function search(context: DbContext, data: SearchQueryInput) {
-  const db = await getOramaDb(context.env);
+  const stored = await getOramaDb(context.env);
+  // A per-document upsert must never bless an old whole-index payload.
+  const db = isOramaIndexCurrent(stored)
+    ? stored
+    : (await rebuildPublicIndex(context)).searchDb;
   const result = await oramaSearch(db, {
     term: data.q,
     limit: Math.min(data.limit, 25),
@@ -43,9 +71,10 @@ export async function search(context: DbContext, data: SearchQueryInput) {
       id: PostsTable.id,
       generation: PostsTable.publicationGeneration,
       contentJson: PostsTable.publicContentJson,
-      title: PostsTable.title,
-      summary: PostsTable.summary,
-      slug: PostsTable.slug,
+      publicSnapshotJson: PostsTable.publicSnapshotJson,
+      title: publicPostTitle,
+      summary: publicPostSummary,
+      slug: publicPostSlug,
     })
     .from(PostsTable)
     .where(
@@ -53,7 +82,7 @@ export async function search(context: DbContext, data: SearchQueryInput) {
         inArray(PostsTable.id, postIds),
         eq(PostsTable.status, "published"),
         eq(PostsTable.visibility, "public"),
-        sql`date(${PostsTable.publishedAt}, 'unixepoch') <= date('now')`,
+        sql`date(${publicPostPublishedAt}, 'unixepoch') <= date('now')`,
       ),
     );
   const publicPostRows = new Map(
@@ -65,7 +94,16 @@ export async function search(context: DbContext, data: SearchQueryInput) {
       const row = publicPostRows.get(hit.document.id);
       // Pre-generation indexes may have been built from editable draft text.
       // They must be rebuilt from public snapshots before any hit is trusted.
-      return row && row.generation === hit.document.generation;
+      if (!row || row.generation !== hit.document.generation) return false;
+      // Even a same-generation delayed upsert may carry draft taxonomy. Hiding
+      // tags in the response would not undo Orama's already-computed membership.
+      const publicTags =
+        row.publicSnapshotJson?.tags.map((tag) => tag.name) ?? [];
+      const indexedTags = hit.document.tags ?? [];
+      return (
+        indexedTags.length === publicTags.length &&
+        publicTags.every((tag) => indexedTags.includes(tag))
+      );
     })
     .map((hit) => {
       const row = publicPostRows.get(hit.document.id)!;
@@ -75,6 +113,7 @@ export async function search(context: DbContext, data: SearchQueryInput) {
         summary: row.summary ?? "",
         slug: row.slug,
         content: convertToPlainText(row.contentJson),
+        tags: row.publicSnapshotJson?.tags.map((tag) => tag.name) ?? [],
       };
       const { score } = hit;
       const titleHighlight = buildSnippet({
@@ -180,7 +219,7 @@ export async function deleteIndex(
   return { id: data.id, flushPromise };
 }
 
-export async function rebuildIndex(context: DbContext) {
+async function buildPublicIndex(context: DbContext) {
   const { env, db } = context;
   const start = Date.now();
   console.log("[search] Start backfilling index...");
@@ -191,18 +230,12 @@ export async function rebuildIndex(context: DbContext) {
     where: and(
       eq(PostsTable.status, "published"),
       eq(PostsTable.visibility, "public"),
-      sql`date(${PostsTable.publishedAt}, 'unixepoch') <= date('now')`,
+      sql`date(${publicPostPublishedAt}, 'unixepoch') <= date('now')`,
     ),
-    with: {
-      postTags: {
-        with: {
-          tag: true,
-        },
-      },
-    },
   });
 
-  for (const post of posts) {
+  for (const rawPost of posts) {
+    const post = projectPublicPost(rawPost);
     if (!post.title || !post.slug) continue;
     const plain = convertToPlainText(post.publicContentJson);
     const content =
@@ -212,7 +245,7 @@ export async function rebuildIndex(context: DbContext) {
         ? post.summary
         : content.slice(0, SNIPPET_SLICE);
 
-    const tags = post.postTags.map((pt) => pt.tag.name);
+    const tags = post.publicSnapshotJson?.tags.map((tag) => tag.name) ?? [];
 
     await insert(searchDb, {
       id: post.id.toString(),
@@ -225,12 +258,18 @@ export async function rebuildIndex(context: DbContext) {
     });
   }
 
+  markOramaIndexRebuilt(searchDb);
   await persistOramaDb(env, searchDb);
 
   const duration = Date.now() - start;
   console.log(`[search] Indexed ${posts.length} posts in ${duration}ms`);
 
-  return { indexed: posts.length, duration };
+  return { searchDb, indexed: posts.length, duration };
+}
+
+export async function rebuildIndex(context: DbContext) {
+  const { indexed, duration } = await rebuildPublicIndex(context);
+  return { indexed, duration };
 }
 
 export async function getIndexVersion(context: DbContext) {

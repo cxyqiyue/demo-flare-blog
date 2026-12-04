@@ -1,4 +1,6 @@
-import { and, count, desc, eq, gt, inArray, or } from "drizzle-orm";
+import { and, count, desc, eq, exists, gt, inArray, or, sql, type SQL } from "drizzle-orm";
+import { buildMediaReferenceWrite, buildMediaReferenceDelete } from "@/features/media/data/media-references.data";
+import type { BatchItem } from "drizzle-orm/batch";
 import {
   CommentsTable,
   MomentLikesTable,
@@ -6,12 +8,15 @@ import {
   user,
 } from "@/lib/db/schema";
 
-export async function insertMoment(
-  db: DB,
-  data: typeof MomentsTable.$inferInsert,
-) {
-  const [moment] = await db.insert(MomentsTable).values(data).returning();
-  return moment;
+export async function insertMoment(db: DB, data: typeof MomentsTable.$inferInsert, options: { ownOrigins?: readonly string[] } = {}) {
+  const id = data.id ?? sql<number>`(SELECT COALESCE(MAX(id), 0) + 1 FROM moments)`;
+  const token = crypto.randomUUID();
+  const prepared = await buildMediaReferenceWrite(db, { sourceType: "moment", sourceId: typeof id === "number" ? String(id) : id, documents: [data.content, data.images, data.videoUrl], guard: sql`1`, ownOrigins: options.ownOrigins });
+  const target = and(...prepared.guards) ?? sql`1`;
+  const checked = await buildMediaReferenceWrite(db, { sourceType: "moment", sourceId: typeof id === "number" ? String(id) : id, documents: [data.content, data.images, data.videoUrl], guard: target, ownOrigins: options.ownOrigins });
+  const insert = db.insert(MomentsTable).select(sql`SELECT ${id}, ${token}, ${JSON.stringify(data.content ?? null)}, ${JSON.stringify(data.images ?? [])}, ${data.videoUrl ?? null}, ${data.authorUserId ?? null}, unixepoch(), unixepoch() WHERE ${target}`).returning();
+  const results = await db.batch([...checked.statements, insert] as unknown as [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]]);
+  return (results.at(-1) as typeof MomentsTable.$inferSelect[])[0];
 }
 
 export async function findMomentById(db: DB, id: number) {
@@ -46,6 +51,7 @@ export async function getAllMoments(
   return await db
     .select({
       id: MomentsTable.id,
+      saveToken: MomentsTable.saveToken,
       content: MomentsTable.content,
       images: MomentsTable.images,
       videoUrl: MomentsTable.videoUrl,
@@ -65,25 +71,30 @@ export async function getAllMoments(
     .offset(offset);
 }
 
-export async function updateMoment(
-  db: DB,
-  id: number,
-  data: {
-    content: typeof MomentsTable.$inferInsert.content;
-    images: string[];
-    videoUrl?: string | null;
-  },
-) {
-  const [moment] = await db
-    .update(MomentsTable)
-    .set(data)
-    .where(eq(MomentsTable.id, id))
-    .returning();
-  return moment;
+export interface MomentWriteExpected { authorUserId: string | null; saveToken: string }
+function momentTarget(id: number, expected: MomentWriteExpected, guards: SQL[] = []) {
+  return and(eq(MomentsTable.id, id), sql`${MomentsTable.authorUserId} IS ${expected.authorUserId}`, eq(MomentsTable.saveToken, expected.saveToken), ...guards)!;
 }
-
-export async function deleteMoment(db: DB, id: number) {
-  await db.delete(MomentsTable).where(eq(MomentsTable.id, id));
+export async function updateMoment(db: DB, id: number, data: { content: typeof MomentsTable.$inferInsert.content; images: string[]; videoUrl?: string | null }, expected?: MomentWriteExpected, options: { ownOrigins?: readonly string[]; guards?: SQL[]; before?: BatchItem<"sqlite">[] } = {}) {
+  const current = await findMomentById(db, id);
+  if (!current) return null;
+  const state = expected ?? { authorUserId: current.authorUserId, saveToken: current.saveToken };
+  const base = momentTarget(id, state, options.guards);
+  const documents = [data.content, data.images, data.videoUrl === undefined ? current.videoUrl : data.videoUrl];
+  const prepared = await buildMediaReferenceWrite(db, { sourceType: "moment", sourceId: String(id), documents, guard: exists(db.select({ id: MomentsTable.id }).from(MomentsTable).where(base)), ownOrigins: options.ownOrigins });
+  const target = momentTarget(id, state, [...(options.guards ?? []), ...prepared.guards]);
+  const checked = await buildMediaReferenceWrite(db, { sourceType: "moment", sourceId: String(id), documents, guard: exists(db.select({ id: MomentsTable.id }).from(MomentsTable).where(target)), ownOrigins: options.ownOrigins });
+  const update = db.update(MomentsTable).set({ ...data, saveToken: crypto.randomUUID() }).where(target).returning();
+  const results = await db.batch([...(options.before ?? []), ...checked.statements, update] as unknown as [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]]);
+  return (results.at(-1) as typeof MomentsTable.$inferSelect[])[0] ?? null;
+}
+export async function deleteMoment(db: DB, id: number, expected?: MomentWriteExpected) {
+  const current = await findMomentById(db, id);
+  if (!current) return false;
+  const target = momentTarget(id, expected ?? { authorUserId: current.authorUserId, saveToken: current.saveToken });
+  const remove = db.delete(MomentsTable).where(target).returning({ id: MomentsTable.id });
+  const results = await db.batch([...buildMediaReferenceDelete(db, { sourceType: "moment", sourceId: String(id), guard: exists(db.select({ id: MomentsTable.id }).from(MomentsTable).where(target)) }), remove] as unknown as [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]]);
+  return (results.at(-1) as Array<{ id: number }>).length === 1;
 }
 
 export async function countAllMoments(db: DB): Promise<number> {

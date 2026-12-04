@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { SettingsTestSecretFields } from "@/features/config/config-secrets.schema";
 
 // ── 图床供应商类别（单选互斥） ─────────────────────────────
 export const IMAGE_HOSTING_ACTIVE_PROVIDER = [
@@ -159,6 +160,8 @@ export type UploadImageHostingInput = FormData;
 
 // ── 测试连接输入 ─────────────────────────────────────────────
 export const TestImageHostingConnectionInputSchema = z.object({
+  ...SettingsTestSecretFields,
+  providerId: z.string().optional(),
   category: z.enum([
     "s3",
     "api-key",

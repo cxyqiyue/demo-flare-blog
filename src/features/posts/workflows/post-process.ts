@@ -1,6 +1,7 @@
 import type { WorkflowEvent, WorkflowStep } from "cloudflare:workers";
 import { WorkflowEntrypoint } from "cloudflare:workers";
 import * as CacheService from "@/features/cache/cache.service";
+import { mediaOwnOrigins } from "@/features/media/service/post-media-access.service";
 import * as PostRepo from "@/features/posts/data/posts.data";
 import { POST_RENDER_VERSION } from "@/features/posts/render-version";
 import { POSTS_CACHE_KEYS } from "@/features/posts/schema/posts.schema";
@@ -73,9 +74,17 @@ export class PostProcessWorkflow extends WorkflowEntrypoint<Env, Params> {
         postId,
         highlighted,
         POST_RENDER_VERSION,
-        { generation: generation ?? 0 },
+        {
+          generation: generation ?? 0,
+          ownOrigins: mediaOwnOrigins(this.env),
+          sourceContent: source,
+        },
       );
-      if (committed) await invalidatePostCaches(this.env, committed.slug);
+      if (committed)
+        await invalidatePostCaches(
+          this.env,
+          committed.publicSlug ?? committed.slug,
+        );
     });
 
     const updatedPost = await step
@@ -150,7 +159,13 @@ export class PostProcessWorkflow extends WorkflowEntrypoint<Env, Params> {
       if (!(await current())) return;
       await SubscriptionService.notifySubscribersOfNewPost(
         { db: getDb(this.env), env: this.env },
-        { id: post.id, title: post.title, slug: post.slug, contentHash, publicationGeneration: post.publicationGeneration },
+        {
+          id: post.id,
+          title: post.title,
+          slug: post.slug,
+          contentHash,
+          publicationGeneration: post.publicationGeneration,
+        },
       );
     });
   }

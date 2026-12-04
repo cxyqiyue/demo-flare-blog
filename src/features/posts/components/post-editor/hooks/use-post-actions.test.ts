@@ -49,7 +49,7 @@ function deferred() {
 }
 beforeEach(() => {
   vi.useFakeTimers();
-  api.start.mockReset().mockResolvedValue({});
+  api.start.mockReset().mockResolvedValue({ data: { id: 7, saveToken: "published-token" } });
   api.slug.mockReset().mockResolvedValue({ slug: "generated" });
   api.summary.mockReset().mockResolvedValue({ summary: "generated summary" });
 });

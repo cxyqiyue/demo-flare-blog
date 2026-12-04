@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AboutArticleTable, PostsTable } from "@/lib/db/schema";
+import { directMediaUrlKey } from "@/features/media/utils/post-media-access";
+import { AboutArticleTable, MediaDeletionLedgerTable, PostsTable } from "@/lib/db/schema";
 import { createNodeD1 } from "../../../tests/node-d1";
 import { getAboutArticle, saveAboutArticle } from "./about.service";
 import * as AboutRepo from "./data/about-article.data";
@@ -188,6 +189,29 @@ describe("About singleton saves", () => {
       renderedHtml: null,
       renderVersion: null,
     });
+  });
+
+  it("does not restore a tombstoned media URL through the About editor", async () => {
+    const original = await AboutRepo.insertAboutArticle(storage.db, {
+      title: "About",
+      markdown: "Safe content",
+    });
+    const deletedUrl = "https://cdn.example/deleted-media.png";
+    await storage.db.insert(MediaDeletionLedgerTable).values({
+      provider: "r2",
+      key: "deleted-media.png",
+      objectKey: "deleted-media.png",
+      url: deletedUrl,
+      urlKey: directMediaUrlKey(deletedUrl),
+    });
+
+    await expect(
+      saveAboutArticle(context(), {
+        title: "About",
+        markdown: `![deleted](${deletedUrl})`,
+      }),
+    ).rejects.toThrow("MEDIA_DELETE_RESERVED");
+    expect(await AboutRepo.findAboutArticle(storage.db)).toEqual(original);
   });
 
   it("rejects a second direct insert without changing the existing article", async () => {

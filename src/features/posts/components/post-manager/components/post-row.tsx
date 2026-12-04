@@ -33,7 +33,10 @@ export function PostRow({
 
   if (isFlare) {
     return (
-      <article className="flex min-w-0 flex-wrap items-start gap-4 rounded-xl border border-border/60 bg-card p-4 sm:p-5">
+      <article
+        data-selected={selected}
+        className="flare-admin-list-row flare-post-row grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3 md:grid-cols-[auto_minmax(0,1fr)_auto_auto] md:items-center"
+      >
         <Checkbox
           checked={selected}
           onCheckedChange={onSelectChange}
@@ -48,21 +51,21 @@ export function PostRow({
           >
             <span className="break-words">{post.title}</span>
           </button>
-          <p className="line-clamp-2 text-sm leading-6 text-muted-foreground">
+          <p className="line-clamp-2 text-sm leading-6 text-muted-foreground md:line-clamp-1">
             {post.summary || m.admin_posts_no_summary()}
           </p>
-          <div className="flex flex-wrap items-center gap-2">
-            <StatusBadge status={post.status} />
-            <VisibilityBadge
-              visibility={post.visibility}
-              passwordChannel={post.passwordChannel}
-            />
-            <span className="text-xs text-muted-foreground">
-              <ClientOnly fallback="—">{formatDate(post.updatedAt)}</ClientOnly>
-            </span>
-          </div>
         </div>
-        <div className="flex shrink-0 gap-1">
+        <div className="col-start-2 flex flex-wrap items-center gap-2 md:col-start-auto md:max-w-56">
+          <StatusBadge status={post.status} />
+          <VisibilityBadge
+            visibility={post.visibility}
+            passwordChannel={post.passwordChannel}
+          />
+          <span className="text-xs text-muted-foreground">
+            <ClientOnly fallback="—">{formatDate(post.updatedAt)}</ClientOnly>
+          </span>
+        </div>
+        <div className="col-start-2 flex shrink-0 gap-1 md:col-start-auto">
           <Button
             type="button"
             variant="outline"
@@ -345,22 +348,24 @@ function StatusBadge({ status }: { status: string }) {
     <Badge
       variant="outline"
       className={
-        isFuwari
-          ? "text-xs px-2.5 py-1 font-medium rounded-lg border-transparent " +
-            (status === "published"
-              ? "bg-(--fuwari-primary)/10 text-(--fuwari-primary)"
-              : status === "draft"
-                ? "bg-(--fuwari-btn-regular-bg) fuwari-text-75"
-                : "bg-amber-500/10 text-amber-600 dark:text-amber-400")
-          : "text-[9px] px-2 py-0.5 uppercase tracking-widest font-mono font-normal rounded-none border border-border/50 shadow-none bg-transparent " +
-            (status === "published"
-              ? "text-emerald-600 border-emerald-500/30"
-              : status === "draft"
-                ? "text-muted-foreground border-border"
-                : "text-amber-600 border-amber-500/30")
+        isFlare
+          ? `rounded-full border-transparent px-2 py-1 text-xs font-medium ${status === "published" ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400" : "bg-muted text-muted-foreground"}`
+          : isFuwari
+            ? "text-xs px-2.5 py-1 font-medium rounded-lg border-transparent " +
+              (status === "published"
+                ? "bg-(--fuwari-primary)/10 text-(--fuwari-primary)"
+                : status === "draft"
+                  ? "bg-(--fuwari-btn-regular-bg) fuwari-text-75"
+                  : "bg-amber-500/10 text-amber-600 dark:text-amber-400")
+            : "text-[9px] px-2 py-0.5 uppercase tracking-widest font-mono font-normal rounded-none border border-border/50 shadow-none bg-transparent " +
+              (status === "published"
+                ? "text-emerald-600 border-emerald-500/30"
+                : status === "draft"
+                  ? "text-muted-foreground border-border"
+                  : "text-amber-600 border-amber-500/30")
       }
     >
-      {isFuwari
+      {isFuwari || isFlare
         ? status === "published"
           ? m.admin_posts_status_published()
           : status === "draft"
@@ -395,13 +400,15 @@ function VisibilityBadge({
     <Badge
       variant="outline"
       className={
-        isFuwari
-          ? "text-xs px-2.5 py-1 font-medium rounded-lg border-transparent bg-violet-500/10 text-violet-600 dark:text-violet-400"
-          : "text-[9px] px-2 py-0.5 uppercase tracking-widest font-mono font-normal rounded-none border border-border/50 shadow-none bg-transparent text-violet-600 border-violet-500/30"
+        isFlare
+          ? "rounded-full border-transparent bg-violet-500/10 px-2 py-1 text-xs text-violet-700 dark:text-violet-400"
+          : isFuwari
+            ? "text-xs px-2.5 py-1 font-medium rounded-lg border-transparent bg-violet-500/10 text-violet-600 dark:text-violet-400"
+            : "text-[9px] px-2 py-0.5 uppercase tracking-widest font-mono font-normal rounded-none border border-border/50 shadow-none bg-transparent text-violet-600 border-violet-500/30"
       }
       title={passwordChannel ?? undefined}
     >
-      {isFuwari ? label : `[${label}]`}
+      {isFuwari || isFlare ? label : `[${label}]`}
     </Badge>
   );
 }

@@ -1,45 +1,113 @@
 import type { ReactNode } from "react";
+import { cn } from "@/lib/utils";
+
+/** Flare-only page rhythm. Feature components continue to own their data. */
+export function FlareAdminPage({
+  children,
+  className,
+}: {
+  children: ReactNode;
+  className?: string;
+}) {
+  return <div className={cn("flare-admin-page", className)}>{children}</div>;
+}
 
 export function FlareAdminHeader({
   title,
   description,
   actions,
+  count,
+  status,
+  className,
 }: {
   title: string;
   description?: string;
   actions?: ReactNode;
+  count?: ReactNode;
+  status?: ReactNode;
+  className?: string;
 }) {
   return (
-    <header className="flare-admin-page-header flex min-w-0 flex-col gap-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-      <div className="min-w-0">
-        <h1 className="text-2xl font-bold leading-relaxed">{title}</h1>
-        {description ? (
-          <p className="mt-1 text-sm leading-6 text-muted-foreground">
-            {description}
-          </p>
+    <header className={cn("flare-admin-page-header", className)}>
+      <div className="flare-admin-page-heading">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+          <h1>{title}</h1>
+          {count !== undefined ? (
+            <span className="flare-admin-count">{count}</span>
+          ) : null}
+        </div>
+        {description ? <p>{description}</p> : null}
+        {status ? (
+          <div
+            role="status"
+            aria-live="polite"
+            className="flare-admin-page-status"
+          >
+            {status}
+          </div>
         ) : null}
       </div>
       {actions ? (
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
-          {actions}
-        </div>
+        <div className="flare-admin-page-actions">{actions}</div>
       ) : null}
     </header>
   );
 }
 
-export function FlareAdminPanel({
+export function FlareAdminTools({
   children,
-  className = "",
+  className,
+  label,
 }: {
   children: ReactNode;
   className?: string;
+  label?: string;
 }) {
   return (
-    <section
-      className={`rounded-2xl border border-border/60 bg-card p-4 shadow-sm sm:p-6 ${className}`}
-    >
+    <div className={cn("flare-admin-tools", className)} aria-label={label}>
+      {children}
+    </div>
+  );
+}
+
+export function FlareAdminPanel({
+  children,
+  className,
+  label,
+}: {
+  children: ReactNode;
+  className?: string;
+  label?: string;
+}) {
+  return (
+    <section className={cn("flare-admin-panel", className)} aria-label={label}>
       {children}
     </section>
+  );
+}
+
+export function FlareAdminState({
+  title,
+  description,
+  action,
+  busy = false,
+  error = false,
+}: {
+  title: string;
+  description?: string;
+  action?: ReactNode;
+  busy?: boolean;
+  error?: boolean;
+}) {
+  return (
+    <div
+      className="flare-admin-state"
+      role={error ? "alert" : "status"}
+      aria-busy={busy || undefined}
+    >
+      <p className="font-medium text-foreground">{title}</p>
+      {description ? <p className="max-w-md text-sm">{description}</p> : null}
+      {action}
+    </div>
   );
 }

@@ -69,12 +69,18 @@ describe("search index persistence lifecycle", () => {
     const { persistOramaDb, persistOramaDbDeferred } = store;
     const staleDb = await createMyDb();
     await insert(staleDb, {
-      id: "1", slug: "old-public", title: "Old public", summary: "secret",
-      content: "old public body", tags: [],
+      id: "1",
+      slug: "old-public",
+      title: "Old public",
+      summary: "secret",
+      content: "old public body",
+      tags: [],
     });
     const revokedDb = await createMyDb();
     let release!: () => void;
-    const blocked = new Promise<void>((resolve) => { release = resolve; });
+    const blocked = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     mocks.guardedKvPut.mockImplementationOnce(() => blocked);
 
     const deferred = persistOramaDbDeferred(env, staleDb);
@@ -91,7 +97,7 @@ describe("search index persistence lifecycle", () => {
     );
     expect(indexWrites).toHaveLength(2);
     expect(new TextDecoder().decode(indexWrites[1][2])).toBe(
-      JSON.stringify(save(revokedDb)),
+      JSON.stringify({ formatVersion: 0, index: save(revokedDb) }),
     );
   });
 

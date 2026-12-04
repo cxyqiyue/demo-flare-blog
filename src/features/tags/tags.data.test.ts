@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import * as PostRepo from "@/features/posts/data/posts.data";
 import { PostsTable, PostTagsTable, TagsTable } from "@/lib/db/schema";
 import { createNodeD1 } from "../../../tests/node-d1";
 import * as TagRepo from "./data/tags.data";
@@ -66,6 +67,14 @@ describe("tag visibility and publication-day filtering", () => {
     await storage.db
       .insert(PostTagsTable)
       .values(posts.map((post) => ({ postId: post.id, tagId: tag.id })));
+    for (const post of posts) {
+      if (post.status !== "published") continue;
+      const current = await PostRepo.findPostById(storage.db, post.id);
+      expect(current).not.toBeNull();
+      expect(
+        await PostRepo.beginPublication(storage.db, current!),
+      ).not.toBeNull();
+    }
 
     const rows = await TagRepo.getAllTagsWithCount(storage.db, {
       publicOnly: true,
@@ -123,6 +132,14 @@ describe("tag visibility and publication-day filtering", () => {
     await storage.db
       .insert(PostTagsTable)
       .values(posts.map((post) => ({ postId: post.id, tagId: tag.id })));
+    for (const post of posts) {
+      if (post.status !== "published") continue;
+      const current = await PostRepo.findPostById(storage.db, post.id);
+      expect(current).not.toBeNull();
+      expect(
+        await PostRepo.beginPublication(storage.db, current!),
+      ).not.toBeNull();
+    }
 
     const rows = await TagRepo.getPublishedPostsByTagId(storage.db, tag.id);
     expect(rows.map((post) => post.slug).sort()).toEqual([

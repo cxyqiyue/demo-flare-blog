@@ -12,7 +12,7 @@ export function SocialLinks({
   links: SocialLink[];
   className?: string;
 }) {
-  const visibleLinks = links.filter((link) => link.url);
+  const visibleLinks = links.filter((link) => link.url.trim());
   if (!visibleLinks.length) return null;
 
   return (
@@ -20,7 +20,7 @@ export function SocialLinks({
       {visibleLinks.map((link, index) => {
         const preset =
           link.platform === "custom" ? null : SOCIAL_PLATFORMS[link.platform];
-        const label = preset?.label || link.label?.trim() || link.url;
+        const label = preset?.label || link.label?.trim() || link.url.trim();
         const Icon =
           preset?.icon ??
           (label.toLowerCase() === "telegram"
@@ -33,7 +33,7 @@ export function SocialLinks({
         return (
           <li key={`${link.platform}-${index}`}>
             <a
-              href={resolveSocialHref(link.platform, link.url)}
+              href={resolveSocialHref(link.platform, link.url.trim())}
               target={link.platform === "email" ? undefined : "_blank"}
               rel={link.platform === "email" ? undefined : "noreferrer"}
               aria-label={label}

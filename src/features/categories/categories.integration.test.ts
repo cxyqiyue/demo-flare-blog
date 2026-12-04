@@ -21,7 +21,7 @@ describe("category publication", () => {
         data: {
           title: "分类发布",
           slug: "category-publish",
-          status: "published",
+          status: "draft",
           publishedAt: new Date(),
           categoryId: category.id,
         },
@@ -35,11 +35,21 @@ describe("category publication", () => {
         })
       ).items,
     ).toHaveLength(0);
-    await PostService.startPostProcessWorkflow(context, {
-      id,
-      status: "published",
-      clientToday: new Date().toISOString().slice(0, 10),
-    });
+    const published = unwrap(
+      await PostService.updatePost(context, {
+        id,
+        data: { status: "published" },
+      }),
+    );
+    expect(published.status).toBe("published");
+    const publication = unwrap(
+      await PostService.startPostProcessWorkflow(context, {
+        id,
+        status: published.status,
+        clientToday: new Date().toISOString().slice(0, 10),
+      }),
+    );
+    expect(publication.id).toBe(id);
     expect(
       (
         await PostRepo.getPostsCursor(context.db, {
@@ -62,11 +72,14 @@ describe("category publication", () => {
         })
       ).items,
     ).toHaveLength(1);
-    await PostService.startPostProcessWorkflow(context, {
-      id,
-      status: "published",
-      clientToday: new Date().toISOString().slice(0, 10),
-    });
+    const republished = unwrap(
+      await PostService.startPostProcessWorkflow(context, {
+        id,
+        status: published.status,
+        clientToday: new Date().toISOString().slice(0, 10),
+      }),
+    );
+    expect(republished.id).toBe(id);
     expect(
       (
         await PostRepo.getPostsCursor(context.db, {

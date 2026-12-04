@@ -6,10 +6,12 @@ import {
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import {
   Activity,
+  ArrowUpRight,
   Database,
   Eye,
   FileText,
   MessageSquare,
+  Plus,
   RefreshCw,
   Users,
 } from "lucide-react";
@@ -35,9 +37,12 @@ import type {
   DashboardResponse,
 } from "@/features/dashboard/dashboard.schema";
 import { dashboardStatsQuery } from "@/features/dashboard/queries";
+import { createEmptyPostFn } from "@/features/posts/api/posts.admin.api";
+import { POSTS_KEYS } from "@/features/posts/queries";
 import {
   FlareAdminHeader,
   FlareAdminPanel,
+  FlareAdminState,
 } from "@/features/theme/themes/flare/components/admin/page";
 import { useVersionCheck } from "@/features/version/hooks/use-version-check";
 import { isFlare, isFuwari } from "@/lib/theme-mode";
@@ -70,7 +75,10 @@ function DashboardOverview() {
   const { range = "24h" }: { range?: DashboardRange } = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   const queryClient = useQueryClient();
-  const { data, isFetching } = useSuspenseQuery(dashboardStatsQuery);
+  const { data, isFetching, isRefetchError, refetch } =
+    useSuspenseQuery(dashboardStatsQuery);
+  const { session } = Route.useRouteContext();
+  const isSuper = session.user.isSuperAdmin === true;
   const { stats, activities, trafficByRange } = data;
 
   // 检查版本更新
@@ -81,6 +89,18 @@ function DashboardOverview() {
     onSuccess: () => {
       queryClient.invalidateQueries(dashboardStatsQuery);
       toast.success(m.admin_overview_refresh_success());
+    },
+  });
+
+  const createPost = useMutation({
+    mutationFn: () => createEmptyPostFn(),
+    onSuccess: (post) => {
+      void queryClient.invalidateQueries({ queryKey: POSTS_KEYS.adminLists });
+      void queryClient.invalidateQueries({ queryKey: POSTS_KEYS.counts });
+      void navigate({
+        to: "/admin/posts/edit/$id",
+        params: { id: String(post.id) },
+      });
     },
   });
 
@@ -101,10 +121,15 @@ function DashboardOverview() {
 
   if (isFlare) {
     return (
-      <div className="space-y-5 pb-12">
+      <div className="flare-admin-page">
         <FlareAdminHeader
           title={m.admin_overview_heading()}
-          description={lastUpdatedTime || m.admin_overview_status()}
+          description={m.admin_overview_status()}
+          status={
+            lastUpdatedTime
+              ? m.admin_overview_last_updated({ time: lastUpdatedTime })
+              : undefined
+          }
           actions={
             <>
               <select
@@ -141,31 +166,137 @@ function DashboardOverview() {
             </>
           }
         />
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {isRefetchError ? (
+          <FlareAdminState
+            error
+            title={m.error_title()}
+            description={m.error_desc()}
+            action={
+              <Button
+                variant="outline"
+                disabled={isFetching}
+                onClick={() => void refetch()}
+              >
+                {m.error_retry()}
+              </Button>
+            }
+          />
+        ) : null}
+        <FlareAdminPanel>
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-4">
+            <div>
+              <h2 className="text-base font-semibold">
+                {m.admin_workspace_quick_actions()}
+              </h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                {m.admin_workspace_quick_actions_desc()}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                onClick={() => createPost.mutate()}
+                disabled={createPost.isPending}
+              >
+                <Plus size={16} />
+                {createPost.isPending
+                  ? m.admin_posts_creating()
+                  : m.admin_posts_create()}
+              </Button>
+              <Link
+                to="/admin/posts"
+                search={{ status: "DRAFT" }}
+                className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-border px-3 text-sm hover:bg-muted"
+              >
+                {m.admin_overview_stat_drafts()}
+                <ArrowUpRight size={15} />
+              </Link>
+              <Link
+                to="/admin/navigation"
+                className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-border px-3 text-sm hover:bg-muted"
+              >
+                {m.admin_sidebar_navigation()}
+                <ArrowUpRight size={15} />
+              </Link>
+            </div>
+          </div>
+        </FlareAdminPanel>
+        <div
+          className={
+            isSuper
+              ? "grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
+              : "grid gap-4 sm:grid-cols-2"
+          }
+        >
           {[
             {
               label: m.admin_overview_stat_pending_comments(),
               value: stats.pendingComments,
+              superOnly: true,
+              target: "comments",
             },
             {
               label: m.admin_overview_stat_published_posts(),
               value: stats.publishedPosts,
+              target: "published",
             },
             {
               label: m.admin_overview_stat_media_storage(),
               value: formatBytes(stats.mediaSize),
+              superOnly: true,
+              target: "media",
             },
-            { label: m.admin_overview_stat_drafts(), value: stats.drafts },
-          ].map((stat) => (
-            <FlareAdminPanel key={stat.label}>
-              <p className="text-sm text-muted-foreground">{stat.label}</p>
-              <p className="mt-3 text-3xl font-semibold tabular-nums">
-                {stat.value}
-              </p>
-            </FlareAdminPanel>
-          ))}
+            {
+              label: m.admin_overview_stat_drafts(),
+              value: stats.drafts,
+              target: "drafts",
+            },
+          ]
+            .filter((stat) => isSuper || !stat.superOnly)
+            .map((stat) => {
+              const content = (
+                <FlareAdminPanel>
+                  <p className="text-sm text-muted-foreground">{stat.label}</p>
+                  <p className="mt-3 text-3xl font-semibold tabular-nums">
+                    {stat.value}
+                  </p>
+                </FlareAdminPanel>
+              );
+              if (stat.target === "comments")
+                return (
+                  <Link
+                    key={stat.label}
+                    to="/admin/comments"
+                    search={{ status: "pending" }}
+                    className="rounded-2xl transition-colors hover:text-primary"
+                  >
+                    {content}
+                  </Link>
+                );
+              if (stat.target === "media")
+                return (
+                  <Link
+                    key={stat.label}
+                    to="/admin/media"
+                    className="rounded-2xl transition-colors hover:text-primary"
+                  >
+                    {content}
+                  </Link>
+                );
+              return (
+                <Link
+                  key={stat.label}
+                  to="/admin/posts"
+                  search={{
+                    status: stat.target === "drafts" ? "DRAFT" : "PUBLISHED",
+                  }}
+                  className="rounded-2xl transition-colors hover:text-primary"
+                >
+                  {content}
+                </Link>
+              );
+            })}
         </div>
-        <CloudflareUsageDashboard />
+        {isSuper ? <CloudflareUsageDashboard /> : null}
         <FlareAdminPanel>
           <h2 className="mb-5 text-lg font-semibold">
             {m.admin_overview_traffic_title()}

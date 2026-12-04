@@ -203,9 +203,9 @@ function MomentsPage() {
   );
 
   const onDeleteMoment = useCallback(
-    async (id: number): Promise<boolean> => {
+    async (id: number, saveToken?: string): Promise<boolean> => {
       try {
-        const result = await deleteMomentFn({ data: { id } });
+        const result = await deleteMomentFn({ data: { id, saveToken } });
         if (result.error) {
           toast.error(m.moments_delete_error());
           return false;
@@ -230,10 +230,11 @@ function MomentsPage() {
       content: JSONContent,
       images: string[],
       videoUrl?: string | null,
+      saveToken?: string,
     ): Promise<boolean> => {
       try {
         const result = await updateMomentFn({
-          data: { id, content, images, videoUrl },
+          data: { id, content, images, videoUrl, saveToken },
         });
         if (result.error) {
           toast.error(m.moments_update_error());

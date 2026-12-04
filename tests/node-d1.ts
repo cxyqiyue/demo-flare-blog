@@ -34,6 +34,7 @@ export function createNodeD1() {
       };
     };
     return {
+      executeBatch: execute,
       bind: (...params: unknown[]) => prepare(query, params),
       all: async () => execute(),
       run: async () => execute(),
@@ -49,8 +50,7 @@ export function createNodeD1() {
     batch: async (statements: ReturnType<typeof prepare>[]) => {
       sqlite.exec("BEGIN");
       try {
-        const results = [];
-        for (const statement of statements) results.push(await statement.all());
+        const results = statements.map((statement) => statement.executeBatch());
         sqlite.exec("COMMIT");
         return results;
       } catch (error) {

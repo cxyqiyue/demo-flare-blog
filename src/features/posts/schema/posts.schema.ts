@@ -22,6 +22,9 @@ export const PostSelectSchema = createSelectSchema(PostsTable, {
 })
   .omit({
     publicContentJson: true,
+    publicSnapshotJson: true,
+    publicSlug: true,
+    saveToken: true,
     // 三个字段均属敏感：publicContentJson 是预览快照；
     // passwordHash/passwordCipher 绝不进入公开 schema。
     passwordHash: true,
@@ -40,6 +43,7 @@ export const PostSelectSchema = createSelectSchema(PostsTable, {
 
 /** 管理端专用：在 select 基础上追加解密后的明文访问密码 */
 export const PostAdminSelectSchema = PostSelectSchema.extend({
+  saveToken: z.string(),
   password: z.string().nullable(),
   categoryId: z.number().nullable().optional(),
 });
@@ -53,6 +57,9 @@ export const PostUpdateSchema = createUpdateSchema(PostsTable, {
     createdAt: true,
     publicContentJson: true,
     publicationGeneration: true,
+    publicSnapshotJson: true,
+    publicSlug: true,
+    saveToken: true,
     passwordHash: true,
     passwordCipher: true,
   })
@@ -200,13 +207,15 @@ export const FindPostByIdInputSchema = z.object({ id: z.number() });
 
 export const UpdatePostInputSchema = z.object({
   id: z.number(),
+  saveToken: z.string().min(1).optional(),
   data: PostUpdateSchema,
 });
 
-export const DeletePostInputSchema = z.object({ id: z.number() });
+export const DeletePostInputSchema = z.object({ id: z.number(), saveToken: z.string().min(1).optional() });
 
 export const BatchUpdatePostsStatusInputSchema = z.object({
   ids: z.array(z.number().int().positive()).min(1).max(200),
+  saveTokens: z.record(z.string(), z.string().min(1)).optional(),
   status: z.enum(POST_STATUSES),
 });
 
@@ -215,6 +224,7 @@ export const PreviewSummaryInputSchema = PostSelectSchema.pick({
 });
 
 export const StartPostProcessInputSchema = z.object({
+  saveToken: z.string().min(1).optional(),
   id: z.number(),
   status: z.enum(POST_STATUSES),
   clientToday: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
@@ -242,8 +252,9 @@ export type StartPostProcessInput = z.infer<typeof StartPostProcessInputSchema>;
 export type GenerateArticleInput = z.infer<typeof GenerateArticleInputSchema>;
 export type PostListItem = Omit<
   Post,
-  "contentJson" | "publicContentJson" | "passwordHash" | "passwordCipher"
+  "contentJson" | "publicContentJson" | "publicSnapshotJson" | "publicSlug" | "saveToken" | "passwordHash" | "passwordCipher"
 > & {
+  saveToken?: string;
   tags?: Array<Tag>;
   coverImage?: string | null;
   /** 作者昵称（由 authorId 关联 user 表实时派生） */

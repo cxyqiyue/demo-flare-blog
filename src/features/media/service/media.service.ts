@@ -12,8 +12,6 @@ import { uploadToConfiguredApiKeyProvider } from "@/features/image-hosting/image
 import { enforceImageModeration } from "@/features/image-hosting/moderation/moderation.service";
 import {
   copyS3Object,
-  deleteS3Object,
-  deleteS3Objects,
   listAllS3Keys,
   listS3Objects,
   resolveValidatedS3Config,
@@ -35,6 +33,7 @@ import {
 import { isPrivateTaskStorageKey } from "@/features/import-export/private-storage";
 import * as MediaRepo from "@/features/media/data/media.data";
 import * as Storage from "@/features/media/data/media.storage";
+import * as MediaReferences from "@/features/media/data/media-references.data";
 import type {
   CreateMediaFolderInput,
   DeleteExternalFilesInput,
@@ -67,14 +66,34 @@ import { getDb } from "@/lib/db";
 import { err, ok, type Result } from "@/lib/errors";
 import { m } from "@/paraglide/messages";
 import {
+  executeMediaCleanup,
+  mediaProviderIdentity,
+  reserveMediaCleanup,
+} from "./media-cleanup.service";
+import {
   applyMediaNoStoreHeaders,
   filterReadableMediaItems,
   getCurrentMediaAccessPosts,
-  getCurrentPostMediaKeys,
+  mediaOwnOrigins,
   mediaViewer,
 } from "./post-media-access.service";
 
 const DEFAULT_DIRECTORY_LIMIT = 50;
+
+function getAllMediaReferenceKeys(
+  context: DbContext,
+  keys: readonly string[],
+  provider = "r2",
+  aliases: readonly MediaRepo.Media[] = [],
+) {
+  return MediaReferences.getMediaReferenceKeys(
+    context.db,
+    keys,
+    provider,
+    mediaOwnOrigins(context.env),
+    aliases,
+  );
+}
 
 function normalizeNativeProvider(provider: string): string {
   return provider === "r2-native" ? "r2" : provider;
@@ -126,6 +145,7 @@ export async function upload(
   try {
     const mediaRecord = await MediaRepo.insertMedia(context.db, {
       provider: "r2",
+      providerIdentity: await mediaProviderIdentity(context.env, "r2"),
       key: uploaded.key,
       url: uploaded.url,
       fileName: uploaded.fileName,
@@ -138,25 +158,12 @@ export async function upload(
   } catch (error) {
     console.error(
       JSON.stringify({
-        message: "media db insert failed, rolling back r2 upload",
+        message: "media db insert failed; uploaded bytes retained",
         key: uploaded.key,
         error: error instanceof Error ? error.message : String(error),
       }),
     );
-    context.executionCtx.waitUntil(
-      Storage.deleteFromR2(context.env, uploaded.key).catch((rollbackError) =>
-        console.error(
-          JSON.stringify({
-            message: "r2 rollback delete failed",
-            key: uploaded.key,
-            error:
-              rollbackError instanceof Error
-                ? rollbackError.message
-                : String(rollbackError),
-          }),
-        ),
-      ),
-    );
+    // No proven upload version survives this failed commit; retain the remote copy.
     return err({ reason: "MEDIA_RECORD_CREATE_FAILED" });
   }
 }
@@ -333,6 +340,11 @@ export async function uploadToProvider(
   try {
     await MediaRepo.insertMedia(context.db, {
       provider,
+      providerIdentity: await mediaProviderIdentity(
+        context.env,
+        normalizeNativeProvider(provider),
+        configForModeration,
+      ),
       key,
       url,
       fileName: data_.fileName ?? file.name,
@@ -344,22 +356,8 @@ export async function uploadToProvider(
   } catch (e) {
     // D1 记录写入失败：尽力清理远端对象，并向调用方返回失败，
     // 避免「返回成功但媒体库无记录 / 无法受访问控制保护」的不一致状态。
-    context.executionCtx.waitUntil(
-      deleteUploadedMediaBestEffortForService(context, provider, key).catch(
-        (rollbackError) =>
-          console.error(
-            JSON.stringify({
-              message: "provider upload rollback failed",
-              provider,
-              key,
-              error:
-                rollbackError instanceof Error
-                  ? rollbackError.message
-                  : String(rollbackError),
-            }),
-          ),
-      ),
-    );
+    // No captured upload-version/ownership proof is available after a failed commit.
+    // Keep the remote bytes for review instead of deleting a possible competing object.
     console.error(
       JSON.stringify({
         message: "media db insert failed after provider upload",
@@ -381,102 +379,36 @@ export async function uploadToProvider(
   return ok({ url: accessUrl });
 }
 
-/** 尽力删除刚上传到外部渠道的远端对象（用于 D1 记录写入失败后的回滚）。 */
-async function deleteUploadedMediaBestEffortForService(
-  context: DbContext & { executionCtx: ExecutionContext },
-  provider: string,
-  key: string,
-): Promise<void> {
-  const config = await ConfigService.getSystemConfig(context);
-  const ih = config?.imageHosting;
-  try {
-    switch (provider) {
-      case "r2":
-      case "r2-native":
-        await Storage.deleteFromR2(context.env, key);
-        break;
-      case "telegram": {
-        const { messageId } = TelegramChannelApi.parseTelegramKey(key);
-        if (/^\d+$/.test(messageId) && ih?.telegram?.botToken) {
-          await TelegramChannelApi.deleteTelegramMessage(
-            ih.telegram as TelegramChannel,
-            messageId,
-          );
-        }
-        break;
-      }
-      case "discord": {
-        const dcConfig = resolveDiscordConfig(config);
-        if (dcConfig) {
-          await DiscordChannelApi.deleteDiscordMessage(dcConfig, key);
-        }
-        break;
-      }
-      case "s3": {
-        const cfg = resolveS3ConfigForMedia(config);
-        if (cfg) {
-          await deleteS3Objects(cfg, [key]);
-        }
-        break;
-      }
-      case "huggingface":
-        if (ih?.huggingface?.token && ih?.huggingface?.repo) {
-          await HuggingFaceChannelApi.deleteHuggingFaceFiles(
-            ih.huggingface as HuggingFaceChannel,
-            [key],
-          );
-        }
-        break;
-      case "webdav":
-        if (ih?.webdav?.baseUrl) {
-          await WebDavChannelApi.deleteWebDavPaths(ih.webdav as WebDAVChannel, [
-            key,
-          ]);
-        }
-        break;
-      default:
-        // api-key 图床（imgbb/ffsky）无远程删除能力；记录未写入不影响安全。
-        break;
-    }
-  } catch (error) {
-    console.error(
-      JSON.stringify({
-        message: "provider upload rollback delete failed",
-        provider,
-        key,
-        error: error instanceof Error ? error.message : String(error),
-      }),
-    );
-  }
-}
-
 export async function deleteImage(
   context: DbContext & { executionCtx: ExecutionContext },
   key: string,
 ) {
-  // Back-end guard: a key can be referenced by the live editor body or the
-  // last published snapshot even when post_media is stale/missing.
-  const linkedCurrent = await getCurrentPostMediaKeys(context, [key]);
-  if (linkedCurrent.length > 0) return err({ reason: "MEDIA_IN_USE" });
-
   const record = await MediaRepo.getMediaByKey(context.db, key);
   if (record && normalizeNativeProvider(record.provider) !== "r2")
     return err({ reason: "UNSUPPORTED_PROVIDER" });
   try {
-    await Storage.deleteFromR2(context.env, key);
+    const reserved = await reserveMediaCleanup(context, {
+      provider: "r2",
+      key,
+      url: record?.url ?? "/images/" + key,
+      media: record,
+    });
+    return reserved.error
+      ? reserved
+      : executeMediaCleanup(context, reserved.data);
   } catch {
     return err({ reason: "MEDIA_DELETE_FAILED" });
   }
-  await MediaRepo.deleteMediaByKeys(context.db, [key], "r2");
-
-  return ok({ success: true });
 }
 
 export async function getMediaList(
   context: DbContext,
   data: GetMediaListInput,
 ) {
-  const result = await MediaRepo.getMediaList(context.db, data);
+  const result = await MediaRepo.getMediaList(context.db, {
+    ...data,
+    ownOrigins: mediaOwnOrigins(context.env),
+  });
   return {
     ...result,
     items: await filterReadableMediaItems(context, result.items),
@@ -486,7 +418,7 @@ export async function getMediaList(
 export async function isMediaInUse(context: DbContext, key: string) {
   const record = await MediaRepo.getMediaByKey(context.db, key);
   return (
-    (await getCurrentPostMediaKeys(context, [key], record?.provider ?? "r2"))
+    (await getAllMediaReferenceKeys(context, [key], record?.provider ?? "r2"))
       .length > 0
   );
 }
@@ -523,7 +455,7 @@ export async function getLinkedMediaKeys(
   context: DbContext,
   keys: Array<string>,
 ) {
-  return await getCurrentPostMediaKeys(context, keys);
+  return await getAllMediaReferenceKeys(context, keys);
 }
 
 export async function getTotalMediaSize(context: DbContext) {
@@ -541,7 +473,7 @@ type MediaPathStorage = {
     target: string,
     parentVersion?: string,
   ) => Promise<Result<{ version?: string }, { reason: string }>>;
-  remove: (source: string, version?: string) => Promise<boolean>;
+  remoteIdentity: string | null;
   url: (key: string) => string;
 };
 
@@ -551,14 +483,17 @@ async function resolveMediaPathStorage(
 ): Promise<Result<MediaPathStorage, { reason: string }>> {
   if (provider === "r2")
     return ok({
-      copy: async (source, target) =>
-        (await Storage.copyObject(context.env, source, target))
-          ? ok({})
-          : err({ reason: "MEDIA_COPY_FAILED" }),
-      remove: async (source) => {
-        await Storage.deleteFromR2(context.env, source);
-        return true;
+      copy: async (source, target) => {
+        const result = await Storage.copyObjectWithVersion(
+          context.env,
+          source,
+          target,
+        );
+        return result.success
+          ? ok({ version: result.version })
+          : err({ reason: "MEDIA_COPY_FAILED" });
       },
+      remoteIdentity: await mediaProviderIdentity(context.env, provider),
       url: (key) => "/images/" + key,
     });
   const config = await ConfigService.getSystemConfig(context);
@@ -574,8 +509,11 @@ async function resolveMediaPathStorage(
             ? ok({ version: result.data.sourceEtag })
             : err({ reason: "S3_COPY_FAILED" });
       },
-      remove: async (source, version) =>
-        !!version && !(await deleteS3Object(cfg, source, version)).error,
+      remoteIdentity: await mediaProviderIdentity(
+        context.env,
+        provider,
+        config,
+      ),
       url: (key) => buildS3PublicUrl(cfg, key),
     });
   }
@@ -602,15 +540,11 @@ async function resolveMediaPathStorage(
             ? ok({ version: result.data.commitOid })
             : err({ reason: "HUGGINGFACE_COPY_FAILED" });
       },
-      remove: async (source, version) =>
-        !!version &&
-        !(
-          await HuggingFaceChannelApi.deleteHuggingFaceFiles(
-            cfg,
-            [source],
-            version,
-          )
-        ).error,
+      remoteIdentity: await mediaProviderIdentity(
+        context.env,
+        provider,
+        config,
+      ),
       url: (key) =>
         HuggingFaceChannelApi.buildHfResolveUrl(cfg.repo!.trim(), key),
     });
@@ -631,19 +565,11 @@ async function resolveMediaPathStorage(
             ? ok({ version: result.data.sourceEtag })
             : err({ reason: "WEBDAV_COPY_FAILED" });
       },
-      remove: async (source, version) => {
-        if (!version) return false;
-        const result = await WebDavChannelApi.deleteWebDavPaths(
-          cfg,
-          [source],
-          version,
-        );
-        return (
-          !result.error &&
-          result.data.deleted === 1 &&
-          result.data.failed.length === 0
-        );
-      },
+      remoteIdentity: await mediaProviderIdentity(
+        context.env,
+        provider,
+        config,
+      ),
       url: (key) => WebDavChannelApi.buildWebDavPublicUrl(cfg, key),
     });
   }
@@ -674,7 +600,7 @@ async function changeMediaPath(
     )
       return err({ reason: "MEDIA_NOT_FOUND" });
     if (sourceKey === targetKey) return ok({ success: true });
-    if ((await getCurrentPostMediaKeys(context, [sourceKey], provider)).length)
+    if ((await getAllMediaReferenceKeys(context, [sourceKey], provider)).length)
       return err({ reason: "MEDIA_IN_USE" });
     // The key is globally unique in D1, including records for other providers.
     if (await MediaRepo.getMediaByKey(context.db, targetKey))
@@ -687,8 +613,20 @@ async function changeMediaPath(
     const copied = await storage.copy(sourceKey, targetKey);
     if (copied.error) return copied;
     // A post may have been saved while the upstream copy was in flight.
-    if ((await getCurrentPostMediaKeys(context, [sourceKey], provider)).length)
+    if ((await getAllMediaReferenceKeys(context, [sourceKey], provider)).length)
       return err({ reason: "MEDIA_IN_USE" });
+    const reserved = await reserveMediaCleanup(context, {
+      provider,
+      key: sourceKey,
+      url: media?.url ?? storage.url(sourceKey),
+      media,
+      operation: "move",
+      targetKey,
+      targetUrl: storage.url(targetKey),
+      version: copied.data.version,
+      expectedRemoteIdentity: storage.remoteIdentity,
+    });
+    if (reserved.error) return reserved;
     if (media) {
       const committed = await MediaRepo.updateMediaPathIfUnchanged(
         context.db,
@@ -706,28 +644,9 @@ async function changeMediaPath(
     ) {
       return err({ reason: "MEDIA_CHANGED" });
     }
-    // A new row at the old key belongs to a different operation. Preserve it.
-    try {
-      if (
-        (
-          await getCurrentPostMediaKeys(
-            context,
-            [sourceKey],
-            provider,
-            media ? [media] : [],
-          )
-        ).length ||
-        (await MediaRepo.getMediaByKey(context.db, sourceKey)) ||
-        !(await storage.remove(sourceKey, copied.data.version))
-      ) {
-        return ok({
-          success: true,
-          cleanupError: "MEDIA_SOURCE_DELETE_FAILED",
-        });
-      }
-    } catch {
-      return ok({ success: true, cleanupError: "MEDIA_SOURCE_DELETE_FAILED" });
-    }
+    const cleanup = await executeMediaCleanup(context, reserved.data);
+    if (cleanup.error)
+      return ok({ success: true, cleanupError: cleanup.error.reason });
     return ok({ success: true });
   } catch (error) {
     console.error(
@@ -859,7 +778,7 @@ async function enrichDirectoryFiles(
   const mediaByKey = new Map(
     (await MediaRepo.getMediaByKeys(context.db, keys)).map((m) => [m.key, m]),
   );
-  const linkedKeys = new Set(await getCurrentPostMediaKeys(context, keys));
+  const linkedKeys = new Set(await getAllMediaReferenceKeys(context, keys));
 
   const files = keys.map((key) => {
     const rec = mediaByKey.get(key);
@@ -1007,7 +926,7 @@ export async function renameFolder(
     keys = [...new Set([...keys, ...records.map((record) => record.key)])];
     if (keys.some((key) => !key.startsWith(folderKey)))
       return err({ reason: "MEDIA_INVALID_FOLDER_NAME" });
-    if ((await getCurrentPostMediaKeys(context, keys, provider)).length)
+    if ((await getAllMediaReferenceKeys(context, keys, provider)).length)
       return err({ reason: "MEDIA_IN_USE" });
     const targetFor = (key: string) => newKey + key.slice(folderKey.length);
     for (const key of keys) {
@@ -1036,7 +955,7 @@ export async function renameFolder(
       if (copied.error) return copied;
       copies.push({ key, version: copied.data.version });
     }
-    if ((await getCurrentPostMediaKeys(context, keys, provider)).length)
+    if ((await getAllMediaReferenceKeys(context, keys, provider)).length)
       return err({ reason: "MEDIA_IN_USE" });
     const tracked = new Set(records.map((record) => record.key));
     for (const key of keys.filter((key) => !tracked.has(key))) {
@@ -1045,6 +964,24 @@ export async function renameFolder(
         (await MediaRepo.getMediaByKey(context.db, targetFor(key)))
       )
         return err({ reason: "MEDIA_CHANGED" });
+    }
+    const reservations = [];
+    for (const copy of copies) {
+      const media = records.find((row) => row.key === copy.key);
+      const reserved = await reserveMediaCleanup(context, {
+        provider,
+        key: copy.key,
+        url: media?.url ?? storage.url(copy.key),
+        media,
+        operation: "move",
+        targetKey: targetFor(copy.key),
+        targetUrl: storage.url(targetFor(copy.key)),
+        expectedRemoteIdentity: storage.remoteIdentity,
+        version:
+          provider === "huggingface" ? copies.at(-1)?.version : copy.version,
+      });
+      if (reserved.error) return reserved;
+      reservations.push(reserved.data);
     }
     if (
       !(await MediaRepo.updateMediaPathsIfUnchanged(
@@ -1060,54 +997,48 @@ export async function renameFolder(
     )
       return err({ reason: "MEDIA_CHANGED" });
     let cleanupError: string | undefined;
-    try {
-      if (provider === "huggingface" && copies.length) {
-        // Chained copies contain the same source snapshot. Never rebase cleanup
-        // or recursively remove a prefix containing unknown concurrent files.
-        const config = resolveHuggingFaceConfig(
-          await ConfigService.getSystemConfig(context),
-        );
-        const version = copies.at(-1)?.version;
-        if (
-          !config ||
-          !version ||
-          copies.length > 50 ||
-          (await MediaRepo.getMediaByKeys(context.db, keys)).length ||
-          (await getCurrentPostMediaKeys(context, keys, provider, records))
-            .length ||
-          (
+    if (provider === "huggingface" && reservations.length > 1) {
+      const cleanupConfig = await ConfigService.getSystemConfig(context);
+      const cfg = resolveHuggingFaceConfig(cleanupConfig);
+      const version = reservations[0].version;
+      const scope = await mediaProviderIdentity(
+        context.env,
+        provider,
+        cleanupConfig,
+      );
+      let removed = false;
+      try {
+        removed =
+          !!cfg &&
+          !!version &&
+          reservations.length <= 50 &&
+          reservations.every(
+            (r) => r.version === version && r.remoteIdentity === scope,
+          ) &&
+          !(await MediaRepo.getMediaByKeys(context.db, keys)).length &&
+          !(
             await HuggingFaceChannelApi.deleteHuggingFaceFiles(
-              config,
+              cfg,
               keys,
               version,
             )
-          ).error
-        )
-          cleanupError = "MEDIA_SOURCE_DELETE_FAILED";
-      } else {
-        for (const copy of copies) {
-          try {
-            if (
-              (
-                await getCurrentPostMediaKeys(
-                  context,
-                  [copy.key],
-                  provider,
-                  records,
-                )
-              ).length ||
-              (await MediaRepo.getMediaByKey(context.db, copy.key)) ||
-              !(await storage.remove(copy.key, copy.version))
-            )
-              cleanupError = "MEDIA_SOURCE_DELETE_FAILED";
-          } catch {
-            cleanupError = "MEDIA_SOURCE_DELETE_FAILED";
-          }
-        }
+          ).error;
+      } catch {
+        removed = false;
       }
-    } catch {
-      cleanupError = "MEDIA_SOURCE_DELETE_FAILED";
-    }
+      for (const reservation of reservations)
+        await MediaReferences.recordMediaDeletionAttempt(
+          context.db,
+          reservation,
+          removed ? "done" : "blocked",
+          removed ? null : "MEDIA_SOURCE_DELETE_FAILED",
+        );
+      if (!removed) cleanupError = "MEDIA_SOURCE_DELETE_FAILED";
+    } else
+      for (const reservation of reservations) {
+        const cleanup = await executeMediaCleanup(context, reservation);
+        if (cleanup.error) cleanupError = cleanup.error.reason;
+      }
     // Do not recursively DELETE a WebDAV collection: a concurrently uploaded
     // child was never part of this operation. Its empty containers may remain.
     return ok({ key: newKey, ...(cleanupError ? { cleanupError } : {}) });
@@ -1142,43 +1073,56 @@ export async function deleteFolders(
         failedFolderKeys.add(folder);
         continue;
       }
-      let allKeys: string[];
+      // Capture the same provider/config/prefix for both complete listings.
+      let listKeys: () => Promise<Result<string[], { reason: string }>>;
+      let collectionAbsent: (() => Promise<boolean>) | undefined;
       if (provider === "r2")
-        allKeys = await Storage.listAllKeys(context.env, folderKey);
+        listKeys = async () =>
+          ok(await Storage.listAllKeys(context.env, folderKey));
       else if (provider === "s3") {
         const cfg = resolveS3ConfigForMedia(config);
         if (!cfg) return err({ reason: "S3_NOT_CONFIGURED" });
-        const result = await listAllS3Keys(cfg, folderKey);
-        if (result.error) {
-          failedFolderKeys.add(folder);
-          continue;
-        }
-        allKeys = result.data;
+        listKeys = () => listAllS3Keys(cfg, folderKey);
       } else if (provider === "huggingface") {
         const cfg = resolveHuggingFaceConfig(config);
         if (!cfg) return err({ reason: "PROVIDER_NOT_CONFIGURED" });
-        const result = await HuggingFaceChannelApi.listAllHuggingFacePaths(
-          cfg,
-          normalizeFolderPath(folderKey),
-        );
-        if (result.error) {
-          failedFolderKeys.add(folder);
-          continue;
-        }
-        allKeys = result.data;
+        listKeys = () =>
+          HuggingFaceChannelApi.listAllHuggingFacePaths(
+            cfg,
+            normalizeFolderPath(folderKey),
+          );
       } else {
         const cfg = resolveWebDAVConfig(config);
         if (!cfg) return err({ reason: "PROVIDER_NOT_CONFIGURED" });
-        const result = await WebDavChannelApi.listAllWebDavFilePaths(
-          cfg,
-          normalizeFolderPath(folderKey),
-        );
-        if (result.error) {
-          failedFolderKeys.add(folder);
-          continue;
-        }
-        allKeys = result.data;
+        listKeys = () =>
+          WebDavChannelApi.listAllWebDavFilePaths(
+            cfg,
+            normalizeFolderPath(folderKey),
+          );
+        collectionAbsent = async () => {
+          // File enumeration does not prove a WebDAV collection is absent.
+          // Never recursively DELETE it: a new child was not reserved by us.
+          const response = await fetch(
+            `${WebDavChannelApi.buildWebDavUrl(cfg, folderKey)}/`,
+            {
+              method: "HEAD",
+              redirect: "error",
+              headers: cfg.username
+                ? {
+                    Authorization: `Basic ${btoa(`${cfg.username}:${cfg.password || ""}`)}`,
+                  }
+                : {},
+            },
+          );
+          return response.status === 404;
+        };
       }
+      const listed = await listKeys();
+      if (listed.error) {
+        failedFolderKeys.add(folder);
+        continue;
+      }
+      const allKeys = listed.data;
       const fileKeys = allKeys.filter((key) => !key.endsWith("/"));
       let skipped = 0;
       if (provider === "r2") {
@@ -1205,43 +1149,35 @@ export async function deleteFolders(
       let markersDeleted = true;
       for (const marker of allKeys.filter((key) => key.endsWith("/"))) {
         try {
-          if (provider === "r2")
-            await Storage.deleteFromR2(context.env, marker);
-          else if (provider === "s3") {
-            const cfg = resolveS3ConfigForMedia(config);
-            if (!cfg || (await deleteS3Objects(cfg, [marker])).error)
+          if (provider === "r2") {
+            if ((await deleteImage(context, marker)).error)
               markersDeleted = false;
+          } else if (provider === "s3") {
+            const result = await deleteExternalFiles(context, {
+              providerId: provider,
+              keys: [marker],
+            });
+            if (result.deleted !== 1) markersDeleted = false;
           }
         } catch {
           markersDeleted = false;
         }
       }
-      if (!markersDeleted) failedFolderKeys.add(folder);
-      if (markersDeleted && provider === "webdav") {
-        const cfg = resolveWebDAVConfig(config);
-        if (!cfg) {
-          failedFolderKeys.add(folder);
-          continue;
-        }
-        // WebDAV collections survive deleting their children. Confirm emptiness
-        // again before removing the collection so a new child is not swept up.
-        const remaining = await WebDavChannelApi.listAllWebDavFilePaths(
-          cfg,
-          normalizeFolderPath(folderKey),
-        );
-        if (remaining.error || remaining.data.length > 0) {
-          failedFolderKeys.add(folder);
-          continue;
-        }
-        const removed = await WebDavChannelApi.deleteWebDavPaths(cfg, [
-          normalizeFolderPath(folderKey),
-        ]);
-        if (removed.error) {
-          failedFolderKeys.add(folder);
-          continue;
-        }
+      if (!markersDeleted) {
+        failedFolderKeys.add(folder);
+        continue;
       }
-      if (markersDeleted) deletedFolderKeys.push(folder);
+      // Re-list every page, but never delete anything discovered after reservation.
+      const remaining = await listKeys();
+      if (
+        remaining.error ||
+        remaining.data.length > 0 ||
+        (collectionAbsent && !(await collectionAbsent()))
+      ) {
+        failedFolderKeys.add(folder);
+        continue;
+      }
+      deletedFolderKeys.push(folder);
     } catch (error) {
       failedFolderKeys.add(folder);
       console.error("Media folder delete failed", provider, folder, error);
@@ -1874,73 +1810,63 @@ export async function deleteExternalFiles(
   skippedKeys: string[];
   failedKeys: string[];
 }> {
-  const provider = data.providerId;
+  const provider = normalizeNativeProvider(data.providerId);
   const requested = [...new Set(data.keys)];
-  const protectedKeys = new Set(
-    await getCurrentPostMediaKeys(context, requested, provider),
-  );
-  const records = new Map(
-    (await MediaRepo.getMediaByKeys(context.db, requested)).map((record) => [
-      record.key,
-      record,
-    ]),
-  );
-  const deletedKeys: string[] = [];
-  const skippedKeys: string[] = [];
-  const failedKeys: string[] = [];
-  const config = await ConfigService.getSystemConfig(context);
-  const remoteDelete = async (key: string): Promise<boolean> => {
-    if (provider === "s3") {
-      const cfg = resolveS3ConfigForMedia(config);
-      return !!cfg && !(await deleteS3Objects(cfg, [key])).error;
-    }
-    if (provider === "huggingface") {
-      const cfg = resolveHuggingFaceConfig(config);
-      return (
-        !!cfg &&
-        !(await HuggingFaceChannelApi.deleteHuggingFaceFiles(cfg, [key])).error
-      );
-    }
-    if (provider === "webdav") {
-      const cfg = resolveWebDAVConfig(config);
-      return (
-        !!cfg && !(await WebDavChannelApi.deleteWebDavPaths(cfg, [key])).error
-      );
-    }
-    if (provider === "discord") {
-      const cfg = resolveDiscordConfig(config);
-      return (
-        !!cfg && !(await DiscordChannelApi.deleteDiscordMessage(cfg, key)).error
-      );
-    }
-    if (provider === "telegram") {
-      const { messageId } = TelegramChannelApi.parseTelegramKey(key);
-      // Synthetic legacy keys have no remote object to delete.
-      if (!/^\d+$/.test(messageId)) return true;
-      const cfg = resolveTelegramConfig(config);
-      return (
-        !!cfg &&
-        !(await TelegramChannelApi.deleteTelegramMessage(cfg, messageId)).error
-      );
-    }
-    return false;
-  };
+  const deletedKeys: string[] = [],
+    skippedKeys: string[] = [],
+    failedKeys: string[] = [];
   for (const key of requested) {
-    const record = records.get(key);
-    if (protectedKeys.has(key) || (record && record.provider !== provider)) {
-      skippedKeys.push(key);
-      continue;
-    }
     try {
-      if (!(await remoteDelete(key))) {
+      const record = await MediaRepo.getMediaByKey(context.db, key);
+      if (record && normalizeNativeProvider(record.provider) !== provider) {
+        skippedKeys.push(key);
+        continue;
+      }
+      if ((await getAllMediaReferenceKeys(context, [key], provider)).length) {
+        skippedKeys.push(key);
+        continue;
+      }
+      // A retry uses its saved URL even when the last metadata reconciliation already succeeded.
+      const previous = await MediaReferences.getMediaDeletion(
+        context.db,
+        provider,
+        key,
+      );
+      const config = await ConfigService.getSystemConfig(context);
+      let url = record?.url ?? previous?.url;
+      if (!url && provider === "s3") {
+        const cfg = resolveS3ConfigForMedia(config);
+        if (cfg) url = buildS3PublicUrl(cfg, key);
+      }
+      if (!url && provider === "huggingface") {
+        const cfg = resolveHuggingFaceConfig(config);
+        if (cfg)
+          url = HuggingFaceChannelApi.buildHfResolveUrl(cfg.repo!.trim(), key);
+      }
+      if (!url && provider === "webdav") {
+        const cfg = resolveWebDAVConfig(config);
+        if (cfg) url = WebDavChannelApi.buildWebDavPublicUrl(cfg, key);
+      }
+      if (!url) {
         failedKeys.push(key);
         continue;
       }
-      // A successful remote removal is reconciled before reporting this key.
-      await MediaRepo.deleteMediaByKeys(context.db, [key], provider);
-      deletedKeys.push(key);
-    } catch (error) {
-      console.error("Media delete failed", provider, key, error);
+      const reserved = await reserveMediaCleanup(context, {
+        provider,
+        key,
+        url,
+        media: record,
+      });
+      if (reserved.error) {
+        (reserved.error.reason === "MEDIA_IN_USE"
+          ? skippedKeys
+          : failedKeys
+        ).push(key);
+        continue;
+      }
+      const result = await executeMediaCleanup(context, reserved.data);
+      (result.error ? failedKeys : deletedKeys).push(key);
+    } catch {
       failedKeys.push(key);
     }
   }
@@ -1951,6 +1877,21 @@ export async function deleteExternalFiles(
     skippedKeys,
     failedKeys,
   };
+}
+
+/** Explicit retries never acquire a new target or a new remote version. */
+export async function retryMediaCleanup(
+  context: DbContext & { executionCtx: ExecutionContext },
+  input: { providerId: string; key: string },
+) {
+  const reservation = await MediaReferences.getMediaDeletion(
+    context.db,
+    input.providerId,
+    input.key,
+  );
+  return reservation
+    ? executeMediaCleanup(context, reservation)
+    : err({ reason: "MEDIA_CLEANUP_NOT_FOUND" });
 }
 
 export async function createExternalFolder(

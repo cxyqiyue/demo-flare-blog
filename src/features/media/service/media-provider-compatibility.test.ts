@@ -8,6 +8,7 @@ import { ok } from "@/lib/errors";
 import { createNodeD1 } from "../../../../tests/node-d1";
 import * as MediaRepo from "../data/media.data";
 import * as Storage from "../data/media.storage";
+import * as References from "../data/media-references.data";
 import * as MediaService from "./media.service";
 
 vi.mock("@/lib/env/server.env", () => ({ serverEnv: (env: Env) => env }));
@@ -18,6 +19,7 @@ vi.mock("@/features/image-hosting/moderation/moderation.service", () => ({
   enforceImageModeration: vi.fn(async () => ok({})),
 }));
 vi.mock("./post-media-access.service", () => ({
+  mediaOwnOrigins: () => [],
   getCurrentPostMediaKeys: vi.fn(async () => []),
   getCurrentMediaAccessPosts: vi.fn(async () => []),
   applyMediaNoStoreHeaders: vi.fn(),
@@ -25,13 +27,51 @@ vi.mock("./post-media-access.service", () => ({
   mediaViewer: vi.fn(),
 }));
 
+const nativeDelete = vi.fn(async (_key: string | string[]) => {});
 let storage: ReturnType<typeof createNodeD1>;
 function context() {
   return {
     db: storage.db,
-    env: {} as Env,
+    env: {
+      R2: {
+        head: vi.fn(async () => ({ version: "native-v1" })),
+        delete: nativeDelete,
+      },
+    } as unknown as Env,
     executionCtx: { waitUntil: vi.fn() },
   } as unknown as Parameters<typeof MediaService.uploadToProvider>[0];
+}
+function nativeObjects(
+  afterCopy: () => Promise<void> = async () => {},
+  sourceVersion: string | null = "native-v1",
+) {
+  const sourceBytes = new Uint8Array([0, 1, 127, 128, 254, 255]);
+  const objects = new Map<string, Uint8Array>([
+    ["old/file.png", sourceBytes.slice()],
+  ]);
+  const ctx = context();
+  ctx.env.R2 = {
+    get: vi.fn(async (key: string) => {
+      const bytes = objects.get(key);
+      return bytes
+        ? { body: bytes.slice(), version: sourceVersion ?? undefined }
+        : null;
+    }),
+    put: vi.fn(async (key: string, body: Uint8Array) => {
+      if (objects.has(key)) return null;
+      objects.set(key, body.slice());
+      await afterCopy();
+      return { version: "destination-v1" };
+    }),
+    head: vi.fn(async (key: string) =>
+      objects.has(key) ? { version: "native-v1" } : null,
+    ),
+    delete: nativeDelete,
+  } as unknown as R2Bucket;
+  nativeDelete.mockImplementation(async (key) => {
+    for (const item of Array.isArray(key) ? key : [key]) objects.delete(item);
+  });
+  return { ctx, objects, sourceBytes };
 }
 function seed(provider: string, key: string) {
   return MediaRepo.insertMedia(storage.db, {
@@ -45,6 +85,7 @@ function seed(provider: string, key: string) {
 }
 beforeEach(() => {
   storage = createNodeD1();
+  nativeDelete.mockReset().mockResolvedValue(undefined);
   vi.mocked(ConfigService.getSystemConfig).mockResolvedValue(DEFAULT_CONFIG);
 });
 afterEach(() => {
@@ -68,7 +109,10 @@ describe("native media provider compatibility with real D1 adapter", () => {
         })
       ).error,
     ).toBeNull();
-    vi.spyOn(Storage, "copyObject").mockResolvedValue(true);
+    vi.spyOn(Storage, "copyObjectWithVersion").mockResolvedValue({
+      success: true,
+      version: "native-v1",
+    });
     vi.spyOn(Storage, "deleteFromR2").mockResolvedValue(undefined);
     expect(
       (
@@ -88,10 +132,117 @@ describe("native media provider compatibility with real D1 adapter", () => {
     expect(
       await MediaRepo.getMediaByKey(storage.db, "old/file.png"),
     ).toBeUndefined();
-    expect(Storage.deleteFromR2).toHaveBeenCalledWith(
-      expect.anything(),
-      "old/file.png",
-    );
+    expect(nativeDelete).toHaveBeenCalledWith("old/file.png");
+  });
+  it("keeps copied bytes when a post saves a reference while the copy is in flight", async () => {
+    await seed("r2", "old/file.png");
+    const { ctx, objects, sourceBytes } = nativeObjects(async () => {
+      await storage.binding
+        .prepare(
+          "INSERT INTO posts(title,slug,summary) VALUES('Post','post','/images/old/file.png')",
+        )
+        .run();
+    });
+    const result = await MediaService.moveMediaFile(ctx, {
+      key: "old/file.png",
+      targetFolder: "new",
+    });
+    expect(result.error?.reason).toBe("MEDIA_IN_USE");
+    expect(
+      await MediaRepo.getMediaByKey(storage.db, "old/file.png"),
+    ).toBeDefined();
+    expect(objects.get("old/file.png")).toEqual(sourceBytes);
+    expect(objects.get("new/file.png")).toEqual(sourceBytes);
+    expect(nativeDelete).not.toHaveBeenCalled();
+  });
+  it("keeps source and destination when the source row changes before the path CAS", async () => {
+    await seed("r2", "old/file.png");
+    const { ctx, objects, sourceBytes } = nativeObjects(async () => {
+      await MediaRepo.updateMediaName(
+        storage.db,
+        "old/file.png",
+        "Competing name",
+      );
+    });
+    const result = await MediaService.moveMediaFile(ctx, {
+      key: "old/file.png",
+      targetFolder: "new",
+    });
+    expect(result.error?.reason).toBe("MEDIA_CHANGED");
+    expect(
+      await MediaRepo.getMediaByKey(storage.db, "old/file.png"),
+    ).toMatchObject({ fileName: "Competing name" });
+    expect(
+      await MediaRepo.getMediaByKey(storage.db, "new/file.png"),
+    ).toBeUndefined();
+    expect(objects.get("old/file.png")).toEqual(sourceBytes);
+    expect(objects.get("new/file.png")).toEqual(sourceBytes);
+    expect(nativeDelete).not.toHaveBeenCalled();
+  });
+  it("commits a move with a durable blocked cleanup when the copy has no source version", async () => {
+    await seed("r2", "old/file.png");
+    const { ctx, objects, sourceBytes } = nativeObjects(undefined, null);
+    const result = await MediaService.moveMediaFile(ctx, {
+      key: "old/file.png",
+      targetFolder: "new",
+    });
+    expect(result.data).toMatchObject({
+      success: true,
+      cleanupError: "MEDIA_REMOTE_VERSION_UNPROVEN",
+    });
+    expect(
+      await MediaRepo.getMediaByKey(storage.db, "new/file.png"),
+    ).toBeDefined();
+    expect(
+      await References.getMediaDeletion(storage.db, "r2", "old/file.png"),
+    ).toMatchObject({ operation: "move", state: "blocked", version: null });
+    expect(objects.get("old/file.png")).toEqual(sourceBytes);
+    expect(objects.get("new/file.png")).toEqual(sourceBytes);
+    expect(ctx.env.R2.head).not.toHaveBeenCalled();
+    expect(nativeDelete).not.toHaveBeenCalled();
+  });
+  it("preserves a destination copy and its moved record when old-source cleanup fails", async () => {
+    await seed("r2", "old/file.png");
+    const { ctx, objects, sourceBytes } = nativeObjects();
+    nativeDelete.mockRejectedValueOnce(new Error("fixture delete failure"));
+    const result = await MediaService.moveMediaFile(ctx, {
+      key: "old/file.png",
+      targetFolder: "new",
+    });
+    expect(result.data).toMatchObject({
+      success: true,
+      cleanupError: "MEDIA_REMOTE_DELETE_FAILED",
+    });
+    expect(
+      await MediaRepo.getMediaByKey(storage.db, "new/file.png"),
+    ).toBeDefined();
+    expect(
+      await References.getMediaDeletion(storage.db, "r2", "old/file.png"),
+    ).toMatchObject({
+      state: "blocked",
+      version: "native-v1",
+      targetKey: "new/file.png",
+    });
+    expect(objects.get("old/file.png")).toEqual(sourceBytes);
+    expect(objects.get("new/file.png")).toEqual(sourceBytes);
+    expect(nativeDelete).toHaveBeenCalledExactlyOnceWith("old/file.png");
+  });
+  it("rejects scope changes during a copy before metadata is moved", async () => {
+    await seed("r2", "old/file.png");
+    const { ctx, objects, sourceBytes } = nativeObjects(async () => {
+      ctx.env.DOMAIN = "https://replacement.test";
+    });
+    const result = await MediaService.moveMediaFile(ctx, {
+      key: "old/file.png",
+      targetFolder: "new",
+    });
+    expect(result.error?.reason).toBe("MEDIA_PROVIDER_CHANGED");
+    expect(
+      await MediaRepo.getMediaByKey(storage.db, "old/file.png"),
+    ).toBeDefined();
+    expect(objects.get("old/file.png")).toEqual(sourceBytes);
+    expect(objects.get("new/file.png")).toEqual(sourceBytes);
+    expect(nativeDelete).not.toHaveBeenCalled();
   });
   it("lists, prefixes and deletes both native spellings without including other providers", async () => {
     await seed("r2", "same/old.png");

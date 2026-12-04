@@ -168,6 +168,13 @@ vi.mock(
   () => ({ FuwariCommentSection: () => null }),
 );
 
+vi.mock("@/features/moments/api/moments.admin.api", () => ({
+  getMomentForEditFn: vi.fn(async () => ({
+    data: { ...moment, saveToken: "edit-baseline" },
+    error: null,
+  })),
+}));
+
 import { MomentCard as DefaultCard } from "@/features/theme/themes/default/pages/moments/moment-card";
 import { MomentComposer as DefaultComposer } from "@/features/theme/themes/default/pages/moments/moment-composer";
 import { MomentCard as FlareCard } from "@/features/theme/themes/flare/pages/moments/moment-card";
@@ -369,6 +376,7 @@ describe.each([
       doc(expectedText),
       [],
       expectedVideo,
+      ...(_theme === "Flare" ? ["edit-baseline"] : []),
     );
     await waitFor(() =>
       expect(screen.queryByLabelText("moments_video_input_label")).toBeNull(),
@@ -396,10 +404,17 @@ describe.each([
     fireEvent.click(
       screen.getByRole("button", { name: "comments_editor_cancel" }),
     );
+    if (_theme === "Flare") {
+      const edit = view.container
+        .querySelector("svg.lucide-pencil")
+        ?.closest("button");
+      expect(edit?.disabled).toBe(true);
+      await complete(pending);
+    }
     openEdit(view.container);
     await ready("rich");
     typeBody("rich", "new session");
-    await complete(pending);
+    if (_theme !== "Flare") await complete(pending);
     expect(body("rich").value).toBe("new session");
     expect(screen.getByLabelText("moments_video_input_label")).toBeTruthy();
   });

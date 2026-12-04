@@ -1,5 +1,5 @@
 import { queryOptions } from "@tanstack/react-query";
-import { getSystemConfigFn } from "../api/config.api";
+import { getSystemSettingsFn } from "../api/config.api";
 import { getSiteConfigFn, getSiteDomainFn } from "../api/site.api";
 
 export const CONFIG_KEYS = {
@@ -13,7 +13,7 @@ export const CONFIG_KEYS = {
 
 export const systemConfigQuery = queryOptions({
   queryKey: CONFIG_KEYS.system,
-  queryFn: () => getSystemConfigFn(),
+  queryFn: () => getSystemSettingsFn(),
 });
 
 export const siteConfigQuery = queryOptions({

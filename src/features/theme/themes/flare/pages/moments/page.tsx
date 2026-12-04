@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { MomentsPageProps } from "@/features/theme/contract/pages";
 import { Pagination } from "@/features/theme/themes/flare/components/pagination";
 import { m } from "@/paraglide/messages";
+import { PageHeading } from "../../components/page-heading";
 import { MomentCard } from "./moment-card";
 import { MomentComposer } from "./moment-composer";
 
@@ -25,23 +26,23 @@ export function MomentsPage({
   const [composerOpen, setComposerOpen] = useState(false);
 
   return (
-    <div className="flare-enter flex w-full flex-col gap-4">
+    <div className="flare-enter flare-moments-page flex w-full flex-col gap-4">
       <section className="min-w-0 space-y-4 md:space-y-5">
-        <header className="space-y-2 px-5 pb-5 pt-6 md:px-8 md:pt-8">
-          <h1 className="text-3xl font-bold tracking-tight text-foreground md:text-[2.5rem]">
-            {m.moments_title()}
-          </h1>
-          <p className="max-w-2xl text-sm leading-7 text-muted-foreground md:text-[15px]">
-            {m.moments_desc()}
-          </p>
-        </header>
+        <div className="flare-surface flare-collection-header">
+          <PageHeading
+            title={m.moments_title()}
+            description={m.moments_desc()}
+          />
+        </div>
 
         {isAdmin ? (
-          <div className="border-t border-border/50 px-5 py-4 md:px-8">
+          <div className="flare-surface px-5 py-4 md:px-8">
             <button
               type="button"
               onClick={() => setComposerOpen((v) => !v)}
-              className="flare-chip"
+              className="flare-chip min-h-11"
+              aria-expanded={composerOpen}
+              aria-controls="flare-moment-composer"
             >
               {composerOpen ? (
                 <ChevronUp size={14} />
@@ -51,7 +52,7 @@ export function MomentsPage({
               {m.moments_composer_title()}
             </button>
             {composerOpen ? (
-              <div className="mt-4">
+              <div id="flare-moment-composer" className="mt-4">
                 <MomentComposer onCreate={onCreateMoment} />
               </div>
             ) : null}
