@@ -8,6 +8,10 @@ Each Post and Moment has its own opaque `saveToken`. An editorial mutation compa
 
 Pinning, analytics, and render-cache/derived-public maintenance do not rotate an editorial token merely to record presentation or derived state. A delayed public update still checks its publication generation and expected source state. Publishing A then saving B preserves A's complete public projection until another publication action; [ADR 0002](0002-separate-public-content-snapshots.md) defines that projection and legacy provenance.
 
+Revision insertion binds the same application clock used by the automatic-revision interval check, at the schema's existing second precision. Trailing automatic snapshots recheck the quiet window after a save-token conflict as well as after a rate-limit wait; each attempt uses distinct durable step names. Author/generation/token guards, the two-minute interval, and the revision retention cap remain in force.
+
+Public search derives taxonomy only from the publication snapshot. A legacy null snapshot does not authorize indexing editable Tags or body text. The serialized search index uses a whole-index format marker under the existing storage keys: old raw JSON/gzip remains loadable, but search rebuilds it from authoritative public rows before computing hits. Updating one document cannot attest the rest of a legacy index. Current hits still pass live publication/access checks and public-tag equality; hiding a draft tag in the response would not undo a match that already disclosed its membership.
+
 New HTTP Post update/delete/publication/restore/taxonomy actions and Moment update/delete require the token from a management read. Validation rejects a missing token before service execution. A conflict maps to HTTP 409, including `POST_SAVE_CONFLICT` and `MOMENT_SAVE_CONFLICT`. Clients keep their local draft, read current state, compare, and reconcile. Replacing a token and blindly resending an old draft defeats this contract.
 
 Existing MCP tool names and normal results, and existing Server Function shapes, remain available with optional token inputs. When no token is supplied, services capture the current token at execution start and still guard against an intervening write/owner change. This compatibility path cannot detect an edit that committed between a legacy client's earlier read and its new request. Supplied stale tokens are always rejected. Updated browser flows send tokens and preserve local edits on conflict.
@@ -52,6 +56,8 @@ The media-library cleanup service has narrower remote guarantees than the databa
 - Missing/weak versions or changed provider identity do not become unconditional versioned-object deletes. Application reservations do not make arbitrary out-of-band storage writes safe.
 
 A complete staged-upload commit/cancel protocol and atomic same-key replacement are not introduced by these reservations.
+
+Folder cleanup re-lists every page for the same provider, configuration, and prefix after guarded child deletion. A failed recheck or remaining/new child reports an incomplete folder while retaining the successful child results; newly discovered children are not deleted by that operation. WebDAV file enumeration alone cannot prove a collection is gone, so completion additionally requires a read-only HEAD 404. Existing or unproven collections remain rather than using recursive collection DELETE, which could remove a concurrent upload.
 
 ## HTTP Agent keys, scopes, and pairing
 

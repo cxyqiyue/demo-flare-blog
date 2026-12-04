@@ -183,19 +183,18 @@ describe("atomic post editor saves", () => {
     await expectUnchanged(f);
   });
 
-  it("rolls back category and tags when a tag foreign key fails in the batch", async () => {
+  it("rejects an invalid-tag guard without changing content, category, or tags", async () => {
     const f = await fixture();
-    await expect(
-      PostService.updatePost(adminContext, {
-        id: f.postId,
-        data: {
-          title: "Must roll back",
-          contentJson: body("Must roll back body"),
-          categoryId: f.requestedCategory.id,
-          tagIds: [f.requestedTag.id, 999_999_999],
-        },
-      }),
-    ).rejects.toThrow();
+    const result = await PostService.updatePost(adminContext, {
+      id: f.postId,
+      data: {
+        title: "Must roll back",
+        contentJson: body("Must roll back body"),
+        categoryId: f.requestedCategory.id,
+        tagIds: [f.requestedTag.id, 999_999_999],
+      },
+    });
+    expect(result.error?.reason).toBe("POST_SAVE_CONFLICT");
     await expectUnchanged(f);
   });
 

@@ -54,6 +54,7 @@ describe("search index native gzip persistence", () => {
       });
     }
     const store = await import("./store");
+    store.markOramaIndexRebuilt(db);
     await store.persistOramaDb(env, db);
     const compressed = values.get("search:index:v3");
     expect(compressed).toBeInstanceOf(Uint8Array);
@@ -62,7 +63,10 @@ describe("search index native gzip persistence", () => {
       0x1f, 0x8b,
     ]);
     expect(JSON.parse(gunzipSync(compressed as Uint8Array).toString())).toEqual(
-      save(db),
+      {
+        formatVersion: 4,
+        index: save(db),
+      },
     );
 
     // A fresh module must take the actual native decompression/load path.
@@ -70,6 +74,7 @@ describe("search index native gzip persistence", () => {
     const coldStore = await import("./store");
     const reloaded = await coldStore.getOramaDb(env);
     expect(count(reloaded)).toBe(256);
+    expect(coldStore.isOramaIndexCurrent(reloaded)).toBe(true);
     const result = await search(reloaded, {
       term: "backpressure",
       properties: ["title"],
@@ -95,8 +100,9 @@ describe("search index native gzip persistence", () => {
       new TextEncoder().encode(JSON.stringify(save(db))),
     );
     values.set("search:index:meta:v3", JSON.stringify({ version: "legacy" }));
-    const { getOramaDb } = await import("./store");
+    const { getOramaDb, isOramaIndexCurrent } = await import("./store");
     const reloaded = await getOramaDb(env);
+    expect(isOramaIndexCurrent(reloaded)).toBe(false);
     expect(count(reloaded)).toBe(1);
     expect((await search(reloaded, { term: "legacy" })).hits[0].id).toBe(
       "legacy",

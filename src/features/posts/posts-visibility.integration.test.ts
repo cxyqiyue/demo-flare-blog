@@ -437,13 +437,16 @@ describe("Posts visibility integration", () => {
       publishedAt: new Date(now - 60_000),
     });
     const tag = unwrap(
-      await TagService.createTag(owner, { name: "NavigationAccess" }),
+      await TagService.createTag(superAdmin, { name: "NavigationAccess" }),
     );
     for (const post of [previous, source, next]) {
-      await TagService.setPostTags(owner, {
-        postId: post.id,
-        tagIds: [tag.id],
-      });
+      const tagged = unwrap(
+        await TagService.setPostTags(superAdmin, {
+          postId: post.id,
+          tagIds: [tag.id],
+        }),
+      );
+      expect(tagged.tags.map((entry) => entry.id)).toEqual([tag.id]);
       unwrap(
         await PostService.startPostProcessWorkflow(owner, {
           id: post.id,

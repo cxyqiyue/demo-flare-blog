@@ -1073,43 +1073,56 @@ export async function deleteFolders(
         failedFolderKeys.add(folder);
         continue;
       }
-      let allKeys: string[];
+      // Capture the same provider/config/prefix for both complete listings.
+      let listKeys: () => Promise<Result<string[], { reason: string }>>;
+      let collectionAbsent: (() => Promise<boolean>) | undefined;
       if (provider === "r2")
-        allKeys = await Storage.listAllKeys(context.env, folderKey);
+        listKeys = async () =>
+          ok(await Storage.listAllKeys(context.env, folderKey));
       else if (provider === "s3") {
         const cfg = resolveS3ConfigForMedia(config);
         if (!cfg) return err({ reason: "S3_NOT_CONFIGURED" });
-        const result = await listAllS3Keys(cfg, folderKey);
-        if (result.error) {
-          failedFolderKeys.add(folder);
-          continue;
-        }
-        allKeys = result.data;
+        listKeys = () => listAllS3Keys(cfg, folderKey);
       } else if (provider === "huggingface") {
         const cfg = resolveHuggingFaceConfig(config);
         if (!cfg) return err({ reason: "PROVIDER_NOT_CONFIGURED" });
-        const result = await HuggingFaceChannelApi.listAllHuggingFacePaths(
-          cfg,
-          normalizeFolderPath(folderKey),
-        );
-        if (result.error) {
-          failedFolderKeys.add(folder);
-          continue;
-        }
-        allKeys = result.data;
+        listKeys = () =>
+          HuggingFaceChannelApi.listAllHuggingFacePaths(
+            cfg,
+            normalizeFolderPath(folderKey),
+          );
       } else {
         const cfg = resolveWebDAVConfig(config);
         if (!cfg) return err({ reason: "PROVIDER_NOT_CONFIGURED" });
-        const result = await WebDavChannelApi.listAllWebDavFilePaths(
-          cfg,
-          normalizeFolderPath(folderKey),
-        );
-        if (result.error) {
-          failedFolderKeys.add(folder);
-          continue;
-        }
-        allKeys = result.data;
+        listKeys = () =>
+          WebDavChannelApi.listAllWebDavFilePaths(
+            cfg,
+            normalizeFolderPath(folderKey),
+          );
+        collectionAbsent = async () => {
+          // File enumeration does not prove a WebDAV collection is absent.
+          // Never recursively DELETE it: a new child was not reserved by us.
+          const response = await fetch(
+            `${WebDavChannelApi.buildWebDavUrl(cfg, folderKey)}/`,
+            {
+              method: "HEAD",
+              redirect: "error",
+              headers: cfg.username
+                ? {
+                    Authorization: `Basic ${btoa(`${cfg.username}:${cfg.password || ""}`)}`,
+                  }
+                : {},
+            },
+          );
+          return response.status === 404;
+        };
       }
+      const listed = await listKeys();
+      if (listed.error) {
+        failedFolderKeys.add(folder);
+        continue;
+      }
+      const allKeys = listed.data;
       const fileKeys = allKeys.filter((key) => !key.endsWith("/"));
       let skipped = 0;
       if (provider === "r2") {
@@ -1150,8 +1163,21 @@ export async function deleteFolders(
           markersDeleted = false;
         }
       }
-      if (!markersDeleted) failedFolderKeys.add(folder);
-      if (markersDeleted) deletedFolderKeys.push(folder);
+      if (!markersDeleted) {
+        failedFolderKeys.add(folder);
+        continue;
+      }
+      // Re-list every page, but never delete anything discovered after reservation.
+      const remaining = await listKeys();
+      if (
+        remaining.error ||
+        remaining.data.length > 0 ||
+        (collectionAbsent && !(await collectionAbsent()))
+      ) {
+        failedFolderKeys.add(folder);
+        continue;
+      }
+      deletedFolderKeys.push(folder);
     } catch (error) {
       failedFolderKeys.add(folder);
       console.error("Media folder delete failed", provider, folder, error);

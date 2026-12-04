@@ -10,10 +10,27 @@ import { SearchIndexShardsTable } from "@/lib/db/schema";
 const KV_KEY = "search:index:v3";
 const KV_META_KEY = "search:index:meta:v3";
 
+// This describes the whole index's source semantics, not a post's generation.
+// Only a full rebuild may attest that every document uses public snapshots.
+const INDEX_FORMAT_VERSION = 4;
+const currentFormatDbs = new WeakSet<MyOramaDB>();
+type StoredIndex = {
+  formatVersion: number;
+  index: RawData;
+};
+
+export function isOramaIndexCurrent(db: MyOramaDB) {
+  return currentFormatDbs.has(db);
+}
+
+export function markOramaIndexRebuilt(db: MyOramaDB) {
+  currentFormatDbs.add(db);
+}
+
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
 
-async function compressRaw(raw: RawData): Promise<Uint8Array> {
+async function compressRaw(raw: StoredIndex): Promise<Uint8Array> {
   // Prefer built-in compression to avoid extra deps; fall back to plain bytes if unsupported
   const json = JSON.stringify(raw);
   const encoded = textEncoder.encode(json);
@@ -31,7 +48,7 @@ async function compressRaw(raw: RawData): Promise<Uint8Array> {
 
 async function decompressToRaw(
   buffer: ArrayBuffer | Uint8Array,
-): Promise<RawData> {
+): Promise<RawData | StoredIndex> {
   const bytes = new Uint8Array(buffer);
   // Attempt gzip first; if it fails, treat as plain JSON string (back-compat)
   const tryGzip = async () => {
@@ -44,14 +61,14 @@ async function decompressToRaw(
       new Blob([bytes]).stream().pipeThrough(stream),
     ).arrayBuffer();
     const json = textDecoder.decode(decompressed);
-    return JSON.parse(json) as RawData;
+    return JSON.parse(json) as RawData | StoredIndex;
   };
 
   try {
     return await tryGzip();
   } catch {
     const json = textDecoder.decode(bytes);
-    return JSON.parse(json) as RawData;
+    return JSON.parse(json) as RawData | StoredIndex;
   }
 }
 
@@ -157,13 +174,17 @@ function enqueueFlush(env: Env, db: MyOramaDB) {
 
 async function flushToBackend(env: Env, db: MyOramaDB) {
   const raw = save(db);
-  const compressed = await compressRaw(raw);
+  const compressed = await compressRaw({
+    formatVersion: isOramaIndexCurrent(db) ? INDEX_FORMAT_VERSION : 0,
+    index: raw,
+  });
 
   const newVersion = Date.now().toString();
   const meta = {
     version: newVersion,
     updatedAt: new Date().toISOString(),
     sizeInBytes: compressed.byteLength,
+    formatVersion: isOramaIndexCurrent(db) ? INDEX_FORMAT_VERSION : 0,
   };
 
   // KV 写入通过写入保护层：可用则写（快捷读取），否则跳过
@@ -214,9 +235,14 @@ async function loadFromBackend(env: Env): Promise<MyOramaDB | null> {
   if (!buf) return null;
 
   try {
-    const raw = await decompressToRaw(buf);
+    const stored = await decompressToRaw(buf);
+    const wrapped = "formatVersion" in stored && "index" in stored;
     const db = await createMyDb();
-    await load(db, raw);
+    await load(db, wrapped ? stored.index : stored);
+    if (wrapped && stored.formatVersion === INDEX_FORMAT_VERSION) {
+      markOramaIndexRebuilt(db);
+    }
+    // Legacy raw JSON/gzip stays readable, but cannot be served until rebuilt.
     return db;
   } catch (error) {
     console.error(
