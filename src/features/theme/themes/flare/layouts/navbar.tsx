@@ -1,6 +1,6 @@
 import { Link, useLocation, useRouteContext } from "@tanstack/react-router";
 import { LogOut, Menu, Search, UserIcon, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { ThemeToggle } from "@/components/common/theme-toggle";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { NavOption, UserInfo } from "@/features/theme/contract/layouts";
@@ -25,6 +25,10 @@ export function Navbar({
 }: NavbarProps) {
   const { siteConfig } = useRouteContext({ from: "__root__" });
   const pathname = useLocation({ select: (l) => l.pathname });
+  const locationKey = useLocation({ select: (l) => l.href });
+  const menuId = useId();
+  const menuRef = useRef<HTMLDivElement>(null);
+  const desktopNavRef = useRef<HTMLElement>(null);
   const [scrolled, setScrolled] = useState(false);
   const [open, setOpen] = useState(false);
   const headerRef = useRef<HTMLElement>(null);
@@ -50,13 +54,19 @@ export function Navbar({
   }, [bannerHeightVh, pathname]);
 
   useEffect(() => {
+    if (menuRef.current?.contains(document.activeElement))
+      menuButtonRef.current?.focus();
     setOpen(false);
-  }, [pathname]);
+  }, [locationKey]);
 
   useEffect(() => {
     if (!open) return;
+    menuRef.current
+      ?.querySelector<HTMLElement>("a[href], button:not([disabled])")
+      ?.focus();
     const dismiss = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
+        event.preventDefault();
         setOpen(false);
         menuButtonRef.current?.focus();
       }
@@ -64,15 +74,28 @@ export function Navbar({
     const outside = (event: PointerEvent) => {
       if (!headerRef.current?.contains(event.target as Node)) setOpen(false);
     };
+    const outsideFocus = (event: FocusEvent) => {
+      if (!headerRef.current?.contains(event.target as Node)) setOpen(false);
+    };
     const wide = () => {
-      if (window.innerWidth >= 1200) setOpen(false);
+      if (window.innerWidth < 1200) return;
+      const hadMenuFocus = menuRef.current?.contains(document.activeElement);
+      setOpen(false);
+      if (hadMenuFocus) {
+        const target =
+          desktopNavRef.current?.querySelector<HTMLElement>("a[href]") ??
+          headerRef.current?.querySelector<HTMLElement>("a[href]");
+        target?.focus();
+      }
     };
     window.addEventListener("keydown", dismiss);
     document.addEventListener("pointerdown", outside);
+    document.addEventListener("focusin", outsideFocus);
     window.addEventListener("resize", wide);
     return () => {
       window.removeEventListener("keydown", dismiss);
       document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("focusin", outsideFocus);
       window.removeEventListener("resize", wide);
     };
   }, [open]);
@@ -87,7 +110,7 @@ export function Navbar({
   const onBanner = !scrolled;
 
   const iconButton = cn(
-    "inline-flex h-9 w-9 items-center justify-center rounded-full transition-colors",
+    "inline-flex h-11 w-11 items-center justify-center rounded-full transition-colors",
     onBanner
       ? "text-white/85 hover:bg-white/15 hover:text-white"
       : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
@@ -114,7 +137,7 @@ export function Navbar({
       >
         <Link
           to="/"
-          className="flex min-w-0 items-center gap-2.5 rounded-full px-2 py-1"
+          className="flare-nav-brand flex min-h-11 min-w-0 items-center gap-2.5 rounded-full px-2 py-1"
         >
           {avatar ? (
             <img
@@ -139,7 +162,8 @@ export function Navbar({
         </Link>
 
         <nav
-          className="hidden items-center gap-1 min-[1200px]:flex"
+          ref={desktopNavRef}
+          className="flare-nav-desktop hidden items-center gap-1 min-[1200px]:flex"
           aria-label={m.main_navigation()}
         >
           {navOptions.map((option) => (
@@ -163,8 +187,8 @@ export function Navbar({
           <Link to="/search" className={iconButton} aria-label={m.nav_search()}>
             <Search size={17} strokeWidth={1.9} />
           </Link>
-          <ThemeToggle className="inline-flex h-9 w-9 items-center justify-center" />
-          <LanguageSwitcher className="h-9 w-9" />
+          <ThemeToggle className="inline-flex h-11 w-11 items-center justify-center" />
+          <LanguageSwitcher className="h-11 w-11" />
 
           <div className="hidden items-center pl-1 md:flex">
             {isLoading ? (
@@ -173,7 +197,7 @@ export function Navbar({
               <Link
                 to="/profile"
                 className={cn(
-                  "h-8 w-8 overflow-hidden rounded-full ring-1 transition",
+                  "h-11 w-11 overflow-hidden rounded-full ring-1 transition",
                   onBanner
                     ? "ring-white/40 hover:ring-white/70"
                     : "ring-border/60 hover:ring-border",
@@ -204,7 +228,7 @@ export function Navbar({
               <Link
                 to="/login"
                 className={cn(
-                  "rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors",
+                  "inline-flex min-h-11 items-center rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors",
                   onBanner
                     ? "bg-white text-black hover:bg-white/90"
                     : "bg-foreground text-background hover:opacity-90",
@@ -222,7 +246,7 @@ export function Navbar({
             onClick={() => setOpen((v) => !v)}
             aria-label={open ? m.common_close() : m.common_open_menu()}
             aria-expanded={open}
-            aria-controls="flare-navigation-menu"
+            aria-controls={menuId}
           >
             {open ? <X size={18} /> : <Menu size={18} />}
           </button>
@@ -231,16 +255,29 @@ export function Navbar({
 
       {open ? (
         <div
-          id="flare-navigation-menu"
+          ref={menuRef}
+          id={menuId}
           className="flare-nav-plate mt-2 max-h-[calc(100dvh-6rem)] overflow-y-auto overscroll-contain rounded-2xl border border-border/70 min-[1200px]:hidden"
         >
-          <nav className="flex flex-col p-2">
+          <nav
+            className="flex flex-col p-2"
+            aria-label={m.main_navigation()}
+            onClick={(event) => {
+              if (
+                !(event.target instanceof Element) ||
+                !event.target.closest("a[href]")
+              )
+                return;
+              setOpen(false);
+              menuButtonRef.current?.focus();
+            }}
+          >
             {navOptions.map((option) => (
               <Link
                 key={option.id}
                 to={option.to}
                 activeOptions={{ exact: option.to === "/" }}
-                className="rounded-xl px-3 py-2.5 text-sm font-medium text-foreground/85 transition-colors hover:bg-muted/60 hover:text-foreground"
+                className="min-h-11 rounded-xl px-3 py-2.5 text-sm font-medium text-foreground/85 transition-colors hover:bg-muted/60 hover:text-foreground"
                 activeProps={{ className: "bg-muted/70 text-foreground" }}
               >
                 {option.label}
@@ -255,7 +292,7 @@ export function Navbar({
               <>
                 <Link
                   to="/profile"
-                  className="flex items-center gap-2 rounded-xl px-3 py-2.5 text-sm text-foreground/85 transition-colors hover:bg-muted/60 hover:text-foreground"
+                  className="flex min-h-11 items-center gap-2 rounded-xl px-3 py-2.5 text-sm text-foreground/85 transition-colors hover:bg-muted/60 hover:text-foreground"
                 >
                   <UserIcon size={16} />
                   {m.profile_title()}
@@ -265,8 +302,9 @@ export function Navbar({
                   onClick={async () => {
                     await logout();
                     setOpen(false);
+                    menuButtonRef.current?.focus();
                   }}
-                  className="flex items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm text-destructive transition-colors hover:bg-destructive/10"
+                  className="flex min-h-11 items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm text-destructive transition-colors hover:bg-destructive/10"
                 >
                   <LogOut size={16} />
                   {m.profile_logout()}
@@ -275,7 +313,7 @@ export function Navbar({
             ) : (
               <Link
                 to="/login"
-                className="rounded-xl px-3 py-2.5 text-sm text-foreground/85 transition-colors hover:bg-muted/60 hover:text-foreground"
+                className="min-h-11 rounded-xl px-3 py-2.5 text-sm text-foreground/85 transition-colors hover:bg-muted/60 hover:text-foreground"
               >
                 {m.nav_login()}
               </Link>

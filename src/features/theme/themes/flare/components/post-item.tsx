@@ -29,6 +29,18 @@ export const PostItem = memo(
             className="flare-tile-lead"
           />
           <div className="flex flex-1 flex-col gap-3 p-5">
+            {post.category || post.tags?.length ? (
+              <div className="order-0 flex min-w-0 flex-wrap gap-x-3 gap-y-1 text-xs font-medium text-muted-foreground">
+                {post.category ? (
+                  <span className="break-words">{post.category.name}</span>
+                ) : null}
+                {post.tags?.slice(0, 3).map((tag) => (
+                  <span key={tag.id} className="break-words">
+                    #{tag.name}
+                  </span>
+                ))}
+              </div>
+            ) : null}
             <div className="order-3 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-xs text-muted-foreground">
               <time
                 dateTime={post.publishedAt?.toISOString()}

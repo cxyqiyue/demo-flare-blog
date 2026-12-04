@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { AdminPagination } from "@/components/admin/admin-pagination";
 import { Button } from "@/components/ui/button";
 import ConfirmationModal from "@/components/ui/confirmation-modal";
+import { FlareAdminState } from "@/features/theme/themes/flare/components/admin/page";
 import { isFlare, isFuwari } from "@/lib/theme-mode";
 import { formatDate } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
@@ -29,6 +30,8 @@ export const UserManagementTable = ({
     data: response,
     isLoading,
     isError,
+    isFetching,
+    refetch,
   } = useQuery(
     adminUsersQuery({
       limit: PAGE_SIZE,
@@ -41,6 +44,25 @@ export const UserManagementTable = ({
     return <FuwariUserManagementTable search={search} page={page} />;
   }
 
+  if (isFlare && isLoading)
+    return <FlareAdminState busy title={m.media_grid_loading()} />;
+  if (isFlare && !response)
+    return (
+      <FlareAdminState
+        error
+        title={m.users_admin_load_fail()}
+        action={
+          <Button
+            variant="outline"
+            disabled={isFetching}
+            onClick={() => void refetch()}
+          >
+            {m.error_retry()}
+          </Button>
+        }
+      />
+    );
+
   if (isLoading) {
     return (
       <div className="py-24 flex items-center justify-center">
@@ -49,7 +71,7 @@ export const UserManagementTable = ({
     );
   }
 
-  if (isError || !response) {
+  if ((!isFlare && isError) || !response) {
     return (
       <div className="py-24 flex flex-col items-center justify-center text-muted-foreground font-serif italic gap-4 border-t border-border">
         <ShieldAlert size={40} strokeWidth={1} className="opacity-30" />
@@ -59,11 +81,43 @@ export const UserManagementTable = ({
   }
 
   if (response.items.length === 0) {
-    return <>
-      <div className="py-24 text-center text-muted-foreground"><p>{m.users_empty()}</p></div>
-      <AdminPagination currentPage={page} totalPages={Math.ceil(response.total / PAGE_SIZE)} totalItems={response.total} itemsPerPage={PAGE_SIZE} currentPageItemCount={0}
-        onPageChange={(nextPage) => navigate({ search: ((prev: Record<string, unknown>) => ({ ...prev, page: nextPage })) as never })} />
-    </>;
+    return (
+      <>
+        {isFlare ? (
+          <FlareAdminState
+            title={m.users_empty()}
+            action={
+              <Button
+                variant="outline"
+                disabled={isFetching}
+                onClick={() => void refetch()}
+              >
+                {m.error_retry()}
+              </Button>
+            }
+          />
+        ) : (
+          <div className="py-24 text-center text-muted-foreground">
+            <p>{m.users_empty()}</p>
+          </div>
+        )}
+        <AdminPagination
+          currentPage={page}
+          totalPages={Math.ceil(response.total / PAGE_SIZE)}
+          totalItems={response.total}
+          itemsPerPage={PAGE_SIZE}
+          currentPageItemCount={0}
+          onPageChange={(nextPage) =>
+            navigate({
+              search: ((prev: Record<string, unknown>) => ({
+                ...prev,
+                page: nextPage,
+              })) as never,
+            })
+          }
+        />
+      </>
+    );
   }
 
   const totalPages = Math.ceil(response.total / PAGE_SIZE);
@@ -71,7 +125,25 @@ export const UserManagementTable = ({
   if (isFlare) {
     return (
       <div className="space-y-5">
-        <div className="space-y-3">
+        <div className="flare-admin-batch-bar text-sm text-muted-foreground">
+          {m.admin_items_count({ count: response.total })}
+        </div>
+        {isError ? (
+          <FlareAdminState
+            error
+            title={m.users_admin_load_fail()}
+            action={
+              <Button
+                variant="outline"
+                disabled={isFetching}
+                onClick={() => void refetch()}
+              >
+                {m.error_retry()}
+              </Button>
+            }
+          />
+        ) : null}
+        <div className="flare-admin-list">
           {response.items.map((item) => (
             <UserRow key={item.id} item={item} actor={response.currentUser} />
           ))}
@@ -191,12 +263,12 @@ const UserRow = ({
       ref={menuRef}
       className={
         isFlare
-          ? "rounded-xl border border-border/60 p-4 sm:p-5"
+          ? "flare-admin-list-row"
           : "group transition-all duration-500 hover:bg-muted/10"
       }
     >
       {isFlare ? (
-        <div className="space-y-4">
+        <div className="grid min-w-0 gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(12rem,0.8fr)_auto] xl:items-center">
           <div className="flex min-w-0 items-start gap-3">
             <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/10 text-primary">
               {item.image ? (
@@ -223,7 +295,7 @@ const UserRow = ({
               </p>
             </div>
           </div>
-          <div className="flex flex-wrap gap-2 text-xs">
+          <div className="flex flex-wrap gap-2 text-xs xl:max-w-80">
             <span className="rounded-lg bg-muted px-2 py-1">
               {item.isSuperAdmin
                 ? m.users_role_super()
@@ -243,7 +315,7 @@ const UserRow = ({
               {formatDate(item.createdAt)}
             </span>
           </div>
-          <div className="flex flex-wrap justify-end gap-2 border-t border-border/50 pt-3">
+          <div className="flex flex-wrap justify-end gap-2 border-t border-border/50 pt-3 xl:border-0 xl:pt-0">
             {canManage ? (
               <>
                 <Button
@@ -740,11 +812,28 @@ function FuwariUserManagementTable({
   }
 
   if (response.items.length === 0) {
-    return <>
-      <div className="py-24 text-center text-muted-foreground"><p>{m.users_empty()}</p></div>
-      <AdminPagination currentPage={page} totalPages={Math.ceil(response.total / PAGE_SIZE)} totalItems={response.total} itemsPerPage={PAGE_SIZE} currentPageItemCount={0}
-        onPageChange={(nextPage) => navigate({ search: ((prev: Record<string, unknown>) => ({ ...prev, page: nextPage })) as never })} />
-    </>;
+    return (
+      <>
+        <div className="py-24 text-center text-muted-foreground">
+          <p>{m.users_empty()}</p>
+        </div>
+        <AdminPagination
+          currentPage={page}
+          totalPages={Math.ceil(response.total / PAGE_SIZE)}
+          totalItems={response.total}
+          itemsPerPage={PAGE_SIZE}
+          currentPageItemCount={0}
+          onPageChange={(nextPage) =>
+            navigate({
+              search: ((prev: Record<string, unknown>) => ({
+                ...prev,
+                page: nextPage,
+              })) as never,
+            })
+          }
+        />
+      </>
+    );
   }
 
   const totalPages = Math.ceil(response.total / PAGE_SIZE);

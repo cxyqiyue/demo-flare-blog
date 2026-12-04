@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { SearchPageProps } from "@/features/theme/contract/pages";
 import { m } from "@/paraglide/messages";
 import { CollapsibleChips } from "../../components/collapsible-chips";
+import { PageHeading } from "../../components/page-heading";
 
 export function SearchPage({
   query,
@@ -41,14 +42,17 @@ export function SearchPage({
     <div className="flare-enter flex w-full flex-col gap-4">
       <section className="flare-surface overflow-hidden">
         <div className="space-y-5 p-5 md:p-8">
-          <div className="flex items-center justify-between gap-3">
-            <button type="button" onClick={onBack} className="flare-chip">
+          <PageHeading title={m.search_title()} />
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={onBack}
+              className="flare-chip min-h-11"
+            >
               <ArrowLeft size={14} />
               <span>{m.search_back()}</span>
             </button>
-            <span className="rounded-full bg-muted/60 px-2.5 py-0.5 font-mono text-xs tabular-nums text-muted-foreground">
-              {visibleResults.length}
-            </span>
+            <span className="flare-count">{visibleResults.length}</span>
           </div>
 
           <div className="space-y-2">
@@ -96,7 +100,7 @@ export function SearchPage({
                     onQueryChange("");
                     inputRef.current?.focus();
                   }}
-                  className="absolute right-2 top-1/2 flex size-9 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+                  className="absolute right-2 top-1/2 flex size-11 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
                 >
                   <X size={16} aria-hidden="true" />
                 </button>

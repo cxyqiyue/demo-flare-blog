@@ -88,7 +88,7 @@ describe("friend link information layout contracts", () => {
     expect(lastCells).toHaveLength(2);
     for (const cell of lastCells)
       expect(cell.classList.contains("border-b")).toBe(true);
-    const heading = [...root.querySelectorAll("h3")].find(
+    const heading = [...root.querySelectorAll("h2, h3")].find(
       (element) => element.textContent === "friend_links_join_title",
     );
     expect(heading).toBeDefined();

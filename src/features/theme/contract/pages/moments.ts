@@ -24,9 +24,10 @@ export interface MomentsPageProps {
     content: JSONContent,
     images: string[],
     videoUrl?: string | null,
+    saveToken?: string,
   ) => Promise<boolean>;
-  /** 删除动态（管理员），返回是否成功 */
-  onDeleteMoment: (id: number) => Promise<boolean>;
+  /** 删除动态（管理员），返回是否成功；token 来自受保护的当前版本读取 */
+  onDeleteMoment: (id: number, saveToken?: string) => Promise<boolean>;
   /** 当前页码（从 1 开始） */
   page: number;
   /** 每页数量 */

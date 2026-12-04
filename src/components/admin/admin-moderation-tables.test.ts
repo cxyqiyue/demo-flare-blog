@@ -6,7 +6,7 @@ import {
   render,
   screen,
 } from "@testing-library/react";
-import { createElement, type ComponentType, type ReactNode } from "react";
+import { type ComponentType, createElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
@@ -76,7 +76,24 @@ vi.mock(
     ExpandableContent: () => null,
   }),
 );
-vi.mock("@/components/ui/confirmation-modal", () => ({ default: () => null }));
+vi.mock("@/components/ui/confirmation-modal", () => ({
+  default: ({
+    isOpen,
+    onConfirm,
+    isLoading,
+  }: {
+    isOpen: boolean;
+    onConfirm: () => void;
+    isLoading: boolean;
+  }) =>
+    isOpen
+      ? createElement(
+          "button",
+          { onClick: onConfirm, disabled: isLoading },
+          "Confirm batch",
+        )
+      : null,
+}));
 
 import { CommentModerationTable } from "@/features/comments/components/admin/comment-moderation-table";
 import { FriendLinkModerationTable } from "@/features/friend-links/components/admin/friend-link-moderation-table";
@@ -148,6 +165,10 @@ describe.each(tables)("$name moderation table", ({ Component, prefix }) => {
       name: `${prefix}_batch_approve`,
     });
     fireEvent.click(approve);
+    if (prefix === "comments") {
+      expect(state.action).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Confirm batch" }));
+    }
     expect(approve.hasAttribute("disabled")).toBe(true);
     for (const checkbox of screen.getAllByRole("checkbox"))
       expect(checkbox.hasAttribute("disabled")).toBe(true);

@@ -2,13 +2,14 @@ import { useLocation, useRouteContext } from "@tanstack/react-router";
 import type { PublicLayoutProps } from "@/features/theme/contract/layouts";
 import { cn } from "@/lib/utils";
 import { BackToTop } from "../components/back-to-top";
+import { FirstScreen } from "./first-screen";
 import { Footer } from "./footer";
 import { IndexWidgets, LatestMoments } from "./index-widgets";
 import { Navbar } from "./navbar";
 
 const BANNER_HEIGHT_HOME = 78;
-const BANNER_HEIGHT_PAGE = 44;
-const BANNER_HEIGHT_FOCUSED = 24;
+const BANNER_HEIGHT_PAGE = 30;
+const BANNER_HEIGHT_FOCUSED = 18;
 
 function isFocusedPath(pathname: string) {
   return (
@@ -36,28 +37,18 @@ export function PublicLayout({
   const { siteConfig } = useRouteContext({ from: "__root__" });
   const pathname = useLocation({ select: (l) => l.pathname });
   const isHome = pathname === "/";
-  const isAuthPage = pathname === "/login" || pathname === "/register";
-  const isPost = pathname.startsWith("/post/");
   const focused = isFocusedPath(pathname);
-  const bannerHeightVh = isAuthPage
-    ? 12
-    : isHome
-      ? BANNER_HEIGHT_HOME
-      : focused
-        ? BANNER_HEIGHT_FOCUSED
-        : BANNER_HEIGHT_PAGE;
+  const bannerHeightVh = isHome
+    ? BANNER_HEIGHT_HOME
+    : focused
+      ? BANNER_HEIGHT_FOCUSED
+      : BANNER_HEIGHT_PAGE;
   const bannerImage =
     siteConfig.theme?.flare?.homeBg || siteConfig.theme?.fuwari?.homeBg || "";
-
   const showWidgets = !focused && !pathname.startsWith("/navigation");
-  const isReadingPage =
-    isPost ||
-    pathname === "/about" ||
-    pathname.startsWith("/submit-friend-link");
+  const isReadingPage = pathname.startsWith("/post/") || pathname === "/about";
   const pageInsetClass =
     "mx-auto w-full max-w-[var(--flare-page-width)] px-4 md:px-6";
-
-  const bodyOverlap = isHome ? "-1.5rem" : "2.5rem";
 
   return (
     <div
@@ -70,7 +61,6 @@ export function PublicLayout({
           <img src={bannerImage} alt="" decoding="async" />
         </div>
       ) : null}
-
       <div className="fixed inset-x-0 top-0 z-50 pointer-events-none">
         <div
           className={cn("pointer-events-auto", pageInsetClass, "pt-2 md:pt-3")}
@@ -84,48 +74,44 @@ export function PublicLayout({
           />
         </div>
       </div>
-
-      <section
-        className="flare-banner"
-        style={{ height: `${bannerHeightVh}svh` }}
-        aria-hidden="true"
-      >
-        {bannerImage ? (
-          <img
-            src={bannerImage}
-            alt=""
-            className="flare-banner-image"
-            fetchPriority={isHome ? "high" : "auto"}
-          />
-        ) : (
-          <div className="h-full w-full bg-[linear-gradient(180deg,hsl(222_24%_32%),hsl(222_28%_18%))]" />
-        )}
-        <div className="flare-banner-overlay" />
-      </section>
-
+      <div className="flare-intro">
+        <div className="flare-banner" aria-hidden="true">
+          {bannerImage ? (
+            <img
+              src={bannerImage}
+              alt=""
+              className="flare-banner-image"
+              fetchPriority={isHome ? "high" : "auto"}
+            />
+          ) : (
+            <div className="flare-banner-fallback" />
+          )}
+          <div className="flare-banner-overlay" />
+        </div>
+        {isHome ? <FirstScreen siteConfig={siteConfig} /> : null}
+      </div>
       <div
         id="flare-content"
         className={cn("flare-body", pageInsetClass, "pb-10 md:pb-14")}
-        style={{
-          marginTop: isAuthPage
-            ? "calc(12svh + 3rem)"
-            : `calc(${bannerHeightVh}svh - ${bodyOverlap})`,
-        }}
       >
         <div
           className="flare-layout"
           data-sidebar={false}
           data-reading={isReadingPage}
         >
+          <main
+            id="flare-main"
+            tabIndex={-1}
+            className="flare-main"
+            data-shell-region="main"
+          >
+            {children}
+          </main>
           {isHome ? (
             <div className="flare-home-before">
               <IndexWidgets />
             </div>
           ) : null}
-          <main className="flare-main" data-shell-region="main">
-            {children}
-          </main>
-
           {isHome ? (
             <div className="flare-home-after">
               <LatestMoments />
@@ -136,7 +122,6 @@ export function PublicLayout({
             </div>
           ) : null}
         </div>
-
         <BackToTop />
         <div className="relative z-45 mt-8 md:mt-10" data-shell-region="footer">
           <Footer navOptions={navOptions} />

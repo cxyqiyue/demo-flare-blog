@@ -8,16 +8,16 @@ import {
   Share2,
   Trash2,
 } from "lucide-react";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ZoomableContentImage } from "@/components/content/zoomable-content-image";
 import { Button } from "@/components/ui/button";
 import ConfirmationModal from "@/components/ui/confirmation-modal";
-import { buildMomentEditorContent } from "@/features/moments/utils/moment-images";
 import { collectImageUrls } from "@/features/moments/components/moment-editor-config";
 import { MomentVideo } from "@/features/moments/components/moment-video";
 import type { MomentWithStats } from "@/features/moments/moments.schema";
 import { MomentVideoUrlSchema } from "@/features/moments/moments.schema";
+import { buildMomentEditorContent } from "@/features/moments/utils/moment-images";
 import { cn, formatDate } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
 import { renderCommentReact } from "../../components/comments/view/comment-render";
@@ -36,12 +36,13 @@ interface MomentCardProps {
   isSuperAdmin: boolean;
   currentUserId?: string | null;
   onToggleLike: (momentId: number) => Promise<boolean>;
-  onDelete: (id: number) => Promise<boolean>;
+  onDelete: (id: number, saveToken: string) => Promise<boolean>;
   onUpdate: (
     id: number,
     content: JSONContent,
     images: string[],
-    videoUrl?: string | null,
+    videoUrl: string | null,
+    saveToken: string,
   ) => Promise<boolean>;
 }
 
@@ -76,6 +77,17 @@ export function MomentCard({
   const [deleting, setDeleting] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [editToken, setEditToken] = useState<string>();
+  const [deleteToken, setDeleteToken] = useState<string>();
+  const [preparingAction, setPreparingAction] = useState<
+    "edit" | "delete" | null
+  >(null);
+  const baselineRequestRef = useRef(0);
+  const baselinePendingRef = useRef(false);
+  const [editContent, setEditContent] = useState(() =>
+    buildMomentEditorContent(moment.content, moment.images),
+  );
+  const commentsId = "moment-comments-" + moment.id;
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [videoUrl, setVideoUrl] = useState(moment.videoUrl ?? "");
   useEffect(() => {
@@ -85,7 +97,89 @@ export function MomentCard({
 
   // 超管可管理所有动态；普通管理员仅可管理自己发布的动态
   const canManage =
-    isAdmin && (isSuperAdmin || moment.authorUserId === currentUserId);
+    isAdmin &&
+    (isSuperAdmin ||
+      Boolean(currentUserId && moment.authorUserId === currentUserId));
+
+  const managementRef = useRef({
+    canManage,
+    isSuperAdmin,
+    currentUserId,
+    momentId: moment.id,
+  });
+  managementRef.current = {
+    canManage,
+    isSuperAdmin,
+    currentUserId,
+    momentId: moment.id,
+  };
+
+  useEffect(() => {
+    baselineRequestRef.current += 1;
+    baselinePendingRef.current = false;
+    setPreparingAction(null);
+    setEditing(false);
+    setShowDeleteModal(false);
+    setEditToken(undefined);
+    setDeleteToken(undefined);
+    return () => {
+      baselineRequestRef.current += 1;
+      baselinePendingRef.current = false;
+    };
+  }, [canManage, currentUserId, isSuperAdmin, moment.id, moment.authorUserId]);
+
+  const prepareManagement = async (action: "edit" | "delete") => {
+    if (!canManage || baselinePendingRef.current || deleting || isSubmitting)
+      return;
+    baselinePendingRef.current = true;
+    const request = ++baselineRequestRef.current;
+    setPreparingAction(action);
+    try {
+      const { getMomentForEditFn } = await import(
+        "@/features/moments/api/moments.admin.api"
+      );
+      const result = await getMomentForEditFn({ data: { id: moment.id } });
+      const current = managementRef.current;
+      if (
+        request !== baselineRequestRef.current ||
+        !current.canManage ||
+        current.currentUserId !== currentUserId ||
+        current.momentId !== moment.id
+      )
+        return;
+      const baseline = result.data;
+      if (
+        result.error ||
+        !baseline ||
+        baseline.id !== moment.id ||
+        !baseline.saveToken?.trim() ||
+        (!current.isSuperAdmin &&
+          baseline.authorUserId !== current.currentUserId)
+      ) {
+        toast.error(m.error_retry_failed());
+        return;
+      }
+      if (action === "edit") {
+        setVideoUrl(baseline.videoUrl ?? "");
+        setEditContent(
+          buildMomentEditorContent(baseline.content, baseline.images),
+        );
+        setEditToken(baseline.saveToken);
+        setEditing(true);
+      } else {
+        setDeleteToken(baseline.saveToken);
+        setShowDeleteModal(true);
+      }
+    } catch {
+      if (request === baselineRequestRef.current)
+        toast.error(m.error_retry_failed());
+    } finally {
+      if (request === baselineRequestRef.current) {
+        baselinePendingRef.current = false;
+        setPreparingAction(null);
+      }
+    }
+  };
 
   const isLiked = moment.isLiked;
 
@@ -100,17 +194,19 @@ export function MomentCard({
   };
 
   const handleConfirmDelete = async () => {
+    if (deleting || !canManage || !deleteToken) return;
     setDeleting(true);
     try {
-      await onDelete(moment.id);
+      if (await onDelete(moment.id, deleteToken)) setShowDeleteModal(false);
+    } catch {
+      toast.error(m.error_retry_failed());
     } finally {
       setDeleting(false);
-      setShowDeleteModal(false);
     }
   };
 
   const handleEditSubmit = async (content: JSONContent): Promise<boolean> => {
-    if (isSubmitting) return false;
+    if (isSubmitting || !canManage || !editToken) return false;
     const parsed = MomentVideoUrlSchema.safeParse(videoUrl.trim() || null);
     if (!parsed.success) {
       toast.error(m.moments_video_invalid_url());
@@ -119,7 +215,16 @@ export function MomentCard({
     const images = collectImageUrls(content);
     setIsSubmitting(true);
     try {
-      return await onUpdate(moment.id, content, images, parsed.data);
+      return await onUpdate(
+        moment.id,
+        content,
+        images,
+        parsed.data ?? null,
+        editToken,
+      );
+    } catch {
+      toast.error(m.error_retry_failed());
+      return false;
     } finally {
       setIsSubmitting(false);
     }
@@ -168,24 +273,38 @@ export function MomentCard({
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() => {
-                  setVideoUrl(moment.videoUrl ?? "");
-                  setEditing(true);
-                }}
+                onClick={() => void prepareManagement("edit")}
+                disabled={Boolean(preparingAction) || isSubmitting || deleting}
+                aria-busy={preparingAction === "edit"}
                 aria-label={m.announcements_actions_edit()}
-                className="h-8 w-8 p-0 text-muted-foreground hover:text-foreground"
+                className="h-11 w-11 p-0 text-muted-foreground hover:text-foreground"
               >
-                <Pencil size={14} />
+                {preparingAction === "edit" ? (
+                  <Loader2 size={14} className="animate-spin" />
+                ) : (
+                  <Pencil size={14} />
+                )}
               </Button>
             )}
             <Button
               variant="ghost"
               size="sm"
-              onClick={() => setShowDeleteModal(true)}
+              onClick={() => void prepareManagement("delete")}
+              disabled={
+                Boolean(preparingAction) ||
+                isSubmitting ||
+                deleting ||
+                showDeleteModal
+              }
+              aria-busy={preparingAction === "delete"}
               aria-label={m.announcements_actions_delete()}
-              className="h-8 w-8 p-0 text-muted-foreground hover:text-destructive"
+              className="h-11 w-11 p-0 text-muted-foreground hover:text-destructive"
             >
-              <Trash2 size={14} />
+              {preparingAction === "delete" ? (
+                <Loader2 size={14} className="animate-spin" />
+              ) : (
+                <Trash2 size={14} />
+              )}
             </Button>
           </div>
         )}
@@ -194,16 +313,19 @@ export function MomentCard({
       {/* Content / Editor */}
       {editing ? (
         <div className="px-5 md:px-6 pt-4">
-          <Suspense fallback={null}>
+          <Suspense
+            fallback={
+              <p role="status" className="py-4 text-sm text-muted-foreground">
+                {m.posts_loading()}
+              </p>
+            }
+          >
             <MomentEditor
               onSubmit={handleEditSubmit}
               onSaved={() => setEditing(false)}
               draftKey={videoUrl}
               isSubmitting={isSubmitting}
-              initialContent={buildMomentEditorContent(
-                moment.content,
-                moment.images,
-              )}
+              initialContent={editContent}
               allowEmpty={Boolean(videoUrl.trim())}
               onCancel={() => setEditing(false)}
             />
@@ -237,8 +359,9 @@ export function MomentCard({
       {/* Images */}
       {moment.images.length > 0 && !editing && (
         <div
+          data-single={moment.images.length === 1}
           className={cn(
-            "px-5 md:px-6 pt-4 grid gap-2",
+            "flare-moment-media px-5 md:px-6 pt-4 grid gap-2",
             moment.images.length === 1
               ? "grid-cols-1 justify-items-center"
               : moment.images.length === 2
@@ -267,7 +390,13 @@ export function MomentCard({
             type="button"
             onClick={handleToggleLike}
             disabled={liking}
-            className="flare-chip disabled:opacity-50"
+            aria-pressed={isLiked}
+            aria-label={
+              isLiked
+                ? m.flare_moment_unlike({ count: moment.likeCount })
+                : m.flare_moment_like({ count: moment.likeCount })
+            }
+            className="flare-chip min-h-11 disabled:opacity-50"
           >
             {liking ? (
               <Loader2 size={14} className="animate-spin" />
@@ -283,7 +412,10 @@ export function MomentCard({
           <button
             type="button"
             onClick={() => setCommentsOpen((open) => !open)}
-            className="flare-chip"
+            className="flare-chip min-h-11"
+            aria-label={m.flare_moment_comments({ count: moment.commentCount })}
+            aria-expanded={commentsOpen}
+            aria-controls={commentsId}
             data-active={commentsOpen}
           >
             <MessageCircle size={14} />
@@ -291,7 +423,7 @@ export function MomentCard({
           </button>
           <button
             type="button"
-            className="flare-chip ml-auto"
+            className="flare-chip min-h-11 ml-auto"
             onClick={async () => {
               const url = new URL(window.location.href);
               url.search = "";
@@ -324,11 +456,15 @@ export function MomentCard({
       )}
 
       {/* Comments */}
-      {commentsOpen && !editing && (
-        <div className="border-t border-border/30 px-5 md:px-6 py-5 bg-background/20">
+      <div
+        id={commentsId}
+        hidden={!commentsOpen || editing}
+        className="border-t border-border/30 px-5 md:px-6 py-5 bg-background/20"
+      >
+        {commentsOpen && !editing ? (
           <CommentSection momentId={moment.id} />
-        </div>
-      )}
+        ) : null}
+      </div>
 
       <ConfirmationModal
         isOpen={showDeleteModal}

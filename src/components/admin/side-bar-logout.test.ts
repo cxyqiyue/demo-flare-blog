@@ -8,10 +8,14 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { createElement, type ReactNode } from "react";
+import { createElement, type ReactNode, useCallback, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ logout: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  logout: vi.fn(),
+  theme: "fuwari",
+  isSuperAdmin: true,
+}));
 vi.mock("@/features/auth/hooks/use-logout", () => ({
   useLogout: () => ({ logout: mocks.logout }),
 }));
@@ -19,11 +23,23 @@ vi.mock("@/features/auth/queries", () => ({ sessionQuery: {} }));
 vi.mock("@tanstack/react-query", () => ({
   useQuery: () => ({
     data: {
-      user: { id: "admin", name: "Admin", role: "admin", isSuperAdmin: true },
+      user: {
+        id: "admin",
+        name: "Admin",
+        role: "admin",
+        isSuperAdmin: mocks.isSuperAdmin,
+      },
     },
   }),
 }));
-vi.mock("@/lib/theme-mode", () => ({ isFlare: false, isFuwari: true }));
+vi.mock("@/lib/theme-mode", () => ({
+  get isFlare() {
+    return mocks.theme === "flare";
+  },
+  get isFuwari() {
+    return mocks.theme === "fuwari";
+  },
+}));
 vi.mock("@/components/common/theme-toggle", () => ({
   ThemeToggle: () => null,
 }));
@@ -57,7 +73,24 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
-beforeEach(() => mocks.logout.mockReset());
+beforeEach(() => {
+  mocks.logout.mockReset();
+  mocks.theme = "fuwari";
+  mocks.isSuperAdmin = true;
+  Object.defineProperty(HTMLDialogElement.prototype, "showModal", {
+    configurable: true,
+    value: vi.fn(function (this: HTMLDialogElement) {
+      this.open = true;
+      this.querySelector<HTMLElement>("a, button")?.focus();
+    }),
+  });
+  Object.defineProperty(HTMLDialogElement.prototype, "close", {
+    configurable: true,
+    value: vi.fn(function (this: HTMLDialogElement) {
+      this.open = false;
+    }),
+  });
+});
 afterEach(() => {
   cleanup();
   document.body.style.overflow = "";
@@ -141,5 +174,115 @@ describe("Fuwari SideBar logout through the real confirmation modal", () => {
       screen.getByRole("dialog", { name: "admin_sidebar_logout_title" }),
     ).toBeTruthy();
     expect(mocks.logout).not.toHaveBeenCalled();
+  });
+});
+
+function FlareHarness() {
+  const [open, setOpen] = useState(false);
+  const close = useCallback(() => setOpen(false), []);
+  return createElement(
+    "div",
+    null,
+    createElement(
+      "button",
+      { onClick: () => setOpen(true) },
+      "open navigation",
+    ),
+    createElement(SideBar, {
+      isMobileSidebarOpen: open,
+      closeMobileSidebar: close,
+    }),
+  );
+}
+
+describe("Flare sidebar mobile and desktop boundaries", () => {
+  it("uses a modal drawer, closes on Escape/navigation/backdrop, restores focus and retains the desktop rail", () => {
+    mocks.theme = "flare";
+    const { container } = render(createElement(FlareHarness));
+    const opener = screen.getByRole("button", { name: "open navigation" });
+    const drawer = container.querySelector("dialog") as HTMLDialogElement;
+    expect(container.querySelector("aside")).toBeTruthy();
+    expect(drawer.open).toBe(false);
+    opener.focus();
+    fireEvent.click(opener);
+    expect(drawer.open).toBe(true);
+    expect(HTMLDialogElement.prototype.showModal).toHaveBeenCalledOnce();
+    expect(document.body.style.overflow).toBe("hidden");
+    fireEvent(drawer, new Event("cancel", { bubbles: true }));
+    expect(drawer.open).toBe(false);
+    expect(document.body.style.overflow).toBe("");
+    expect(document.activeElement).toBe(opener);
+    fireEvent.click(opener);
+    fireEvent.click(
+      within(drawer).getByRole("link", { name: "admin_sidebar_posts" }),
+    );
+    expect(drawer.open).toBe(false);
+    fireEvent.click(opener);
+    fireEvent.click(drawer);
+    expect(drawer.open).toBe(false);
+  });
+
+  it("filters super-admin links in both navigation copies and keeps connections available", () => {
+    mocks.theme = "flare";
+    mocks.isSuperAdmin = false;
+    const { container, rerender } = render(createElement(FlareHarness));
+    expect(
+      container.querySelectorAll('a[href="/admin/connections"]'),
+    ).toHaveLength(2);
+    expect(container.querySelector('a[href="/admin/settings"]')).toBeNull();
+    expect(container.querySelector('a[href="/admin/users"]')).toBeNull();
+    expect(
+      container.querySelector('a[href="/admin/announcements"]'),
+    ).toBeNull();
+    expect(container.querySelector('a[href="/admin/posts"]')).toBeTruthy();
+    mocks.isSuperAdmin = true;
+    rerender(createElement(FlareHarness));
+    expect(
+      container.querySelectorAll('a[href="/admin/settings"]'),
+    ).toHaveLength(2);
+    expect(container.querySelectorAll('a[href="/admin/users"]')).toHaveLength(
+      2,
+    );
+  });
+
+  it("leaves the native modal before presenting logout confirmation and permits retry after rejection", async () => {
+    mocks.theme = "flare";
+    const first = deferred();
+    mocks.logout
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValueOnce(undefined);
+    const { container } = render(createElement(FlareHarness));
+    fireEvent.click(screen.getByRole("button", { name: "open navigation" }));
+    const drawer = container.querySelector("dialog") as HTMLDialogElement;
+    fireEvent.click(within(drawer).getByTitle("admin_sidebar_logout"));
+    expect(drawer.open).toBe(false);
+    const confirmDialog = screen.getByRole("dialog", {
+      name: "admin_sidebar_logout_title",
+    });
+    expect(document.activeElement).toBe(confirmDialog);
+    fireEvent.click(
+      within(confirmDialog).getByRole("button", {
+        name: "admin_sidebar_logout_confirm",
+      }),
+    );
+    expect(mocks.logout).toHaveBeenCalledOnce();
+    expect(confirmDialog.getAttribute("aria-busy")).toBe("true");
+    await act(async () => {
+      first.reject(new Error("offline"));
+      await first.promise.catch(() => {});
+    });
+    expect(confirmDialog.getAttribute("aria-busy")).toBe("false");
+    fireEvent.click(
+      within(confirmDialog).getByRole("button", {
+        name: "admin_sidebar_logout_confirm",
+      }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "admin_sidebar_logout_title" }),
+      ).toBeNull(),
+    );
+    expect(mocks.logout).toHaveBeenCalledTimes(2);
+    expect(document.body.style.overflow).toBe("");
   });
 });

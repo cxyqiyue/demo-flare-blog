@@ -3,9 +3,11 @@ import {
   Link,
   Outlet,
   redirect,
+  useRouterState,
 } from "@tanstack/react-router";
 import { ArrowUpRight, Menu, Settings } from "lucide-react";
 import { useCallback, useState } from "react";
+import { getAdminRouteAccess } from "@/components/admin/admin-route-access";
 import { SideBar } from "@/components/admin/side-bar";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import Toaster from "@/components/ui/toaster";
@@ -18,13 +20,14 @@ import "@theme/styles/index.css";
 import "@/styles/admin.css";
 
 export const Route = createFileRoute("/admin")({
-  beforeLoad: async ({ context }) => {
+  beforeLoad: async ({ context, location }) => {
     const session = await context.queryClient.ensureQueryData(sessionQuery);
 
-    if (!session) {
+    const access = getAdminRouteAccess(session?.user, location.pathname);
+    if (!session || access === "login") {
       throw redirect({ to: "/login" });
     }
-    if (session.user.role !== "admin" && !session.user.isSuperAdmin) {
+    if (access === "home") {
       throw redirect({ to: "/" });
     }
 
@@ -48,10 +51,32 @@ export const Route = createFileRoute("/admin")({
 
 function AdminLayout() {
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+  const { session } = Route.useRouteContext();
+  const isWriting = useRouterState({
+    select: (state) => state.location.pathname.startsWith("/admin/posts/edit/"),
+  });
   const closeMobileSidebar = useCallback(
     () => setIsMobileSidebarOpen(false),
     [],
   );
+
+  if (session.user.role !== "admin" && !session.user.isSuperAdmin) {
+    return (
+      <main className="min-h-dvh bg-background p-4 text-foreground sm:p-8">
+        <div className="mx-auto max-w-4xl space-y-5">
+          <Link
+            to="/"
+            className="inline-flex min-h-10 items-center gap-2 text-sm text-muted-foreground hover:text-foreground"
+          >
+            <ArrowUpRight size={16} />
+            {m.admin_layout_back_to_site()}
+          </Link>
+          <Outlet />
+        </div>
+        <Toaster />
+      </main>
+    );
+  }
 
   if (isFuwari) {
     return (
@@ -109,14 +134,16 @@ function AdminLayout() {
 
   if (isFlare) {
     return (
-      <div className="flare-admin admin-layout flex h-dvh overflow-hidden bg-(--flare-ground) font-sans text-foreground">
+      <div
+        className={`flare-admin admin-layout flex h-dvh overflow-hidden bg-(--flare-ground) font-sans text-foreground${isWriting ? " flare-admin-writing" : ""}`}
+      >
         <SideBar
           isMobileSidebarOpen={isMobileSidebarOpen}
           closeMobileSidebar={closeMobileSidebar}
         />
 
         <main className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <header className="z-30 flex h-16 shrink-0 items-center justify-between gap-4 bg-(--flare-ground)/85 px-4 backdrop-blur-xl sm:px-6 md:px-8">
+          <header className="flare-admin-topbar z-30 flex h-16 shrink-0 items-center justify-between gap-4 bg-(--flare-ground)/85 px-4 backdrop-blur-xl sm:px-6 md:px-8">
             <div className="flex min-w-0 items-center gap-2">
               <button
                 onClick={() => setIsMobileSidebarOpen(true)}
@@ -131,14 +158,16 @@ function AdminLayout() {
             </div>
 
             <div className="flex shrink-0 items-center gap-1.5">
-              <Link
-                to="/admin/settings"
-                className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-border/70 bg-(--flare-surface) text-muted-foreground shadow-[0_1px_2px_rgb(15_23_42/0.05)] transition-colors hover:text-foreground"
-                title={m.admin_layout_settings()}
-                aria-label={m.admin_layout_settings()}
-              >
-                <Settings size={16} strokeWidth={1.75} />
-              </Link>
+              {session.user.isSuperAdmin ? (
+                <Link
+                  to="/admin/settings"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-border/70 bg-(--flare-surface) text-muted-foreground shadow-[0_1px_2px_rgb(15_23_42/0.05)] transition-colors hover:text-foreground"
+                  title={m.admin_layout_settings()}
+                  aria-label={m.admin_layout_settings()}
+                >
+                  <Settings size={16} strokeWidth={1.75} />
+                </Link>
+              ) : null}
               <Link
                 to="/"
                 aria-label={m.admin_layout_back_to_site()}
@@ -152,7 +181,7 @@ function AdminLayout() {
             </div>
           </header>
 
-          <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto px-4 pb-8 pt-1 sm:px-6 md:px-8">
+          <div className="flare-admin-content-scroll custom-scrollbar min-h-0 flex-1 overflow-y-auto px-4 pb-8 pt-1 sm:px-6 md:px-8">
             <div className="flare-enter mx-auto flex w-full max-w-[1400px] flex-col gap-4">
               <Outlet />
             </div>

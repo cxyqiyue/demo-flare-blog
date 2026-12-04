@@ -6,6 +6,7 @@ import { OAuthClientsSection } from "@/features/oauth-clients/components/oauth-c
 import type { ProfilePageProps } from "@/features/theme/contract/pages";
 import { cn } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
+import { PageHeading } from "../../../components/page-heading";
 
 export function ProfilePage({
   user,
@@ -16,20 +17,16 @@ export function ProfilePage({
   logout,
 }: ProfilePageProps) {
   const inputClassName =
-    "h-10 rounded-lg border border-border/60 bg-background/60 px-3 text-base md:text-sm shadow-none focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:border-border";
+    "h-11 rounded-lg border border-border/60 bg-background/60 px-3 text-base md:text-sm shadow-none focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:border-border";
   const sectionClassName = "flare-surface p-5 md:p-7 space-y-5";
 
   return (
-    <div className="flex flex-col w-full space-y-4 md:space-y-6">
+    <div className="flare-profile flare-enter flex flex-col w-full space-y-4 md:space-y-6">
       <section className={sectionClassName}>
-        <div className="space-y-2">
-          <h1 className="text-2xl md:text-3xl font-semibold tracking-tight text-foreground">
-            {m.profile_settings()}
-          </h1>
-          <p className="text-sm md:text-base text-muted-foreground leading-7">
-            {m.profile_settings_desc()}
-          </p>
-        </div>
+        <PageHeading
+          title={m.profile_settings()}
+          description={m.profile_settings_desc()}
+        />
 
         <div className="flex items-center gap-4 sm:gap-5 pt-1">
           <div
@@ -65,9 +62,9 @@ export function ProfilePage({
       </section>
 
       <section className={sectionClassName}>
-        <h3 className="text-lg font-semibold text-foreground">
+        <h2 className="text-lg font-semibold text-foreground">
           {m.profile_basic_info()}
-        </h3>
+        </h2>
         <form onSubmit={profileForm.handleSubmit} className="space-y-5">
           <div className="space-y-2">
             <label
@@ -129,9 +126,9 @@ export function ProfilePage({
 
       {notification.available && (
         <section className={sectionClassName}>
-          <h3 className="text-lg font-semibold text-foreground">
+          <h2 className="text-lg font-semibold text-foreground">
             {m.profile_preferences()}
-          </h3>
+          </h2>
           <div className="flex flex-col items-start gap-4 rounded-xl border border-border/50 bg-background/40 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="space-y-1 min-w-0">
               <span className="text-sm font-medium text-foreground block">
@@ -146,6 +143,7 @@ export function ProfilePage({
               size="sm"
               disabled={notification.isLoading || notification.isPending}
               onClick={notification.toggle}
+              aria-pressed={notification.enabled}
               className={cn(
                 "rounded-full shrink-0",
                 notification.enabled && "border-foreground/30",
@@ -160,9 +158,9 @@ export function ProfilePage({
       )}
 
       <section className={sectionClassName}>
-        <h3 className="text-lg font-semibold text-foreground">
+        <h2 className="text-lg font-semibold text-foreground">
           {m.profile_subscription_title()}
-        </h3>
+        </h2>
         <div className="flex flex-col items-start gap-4 rounded-xl border border-border/50 bg-background/40 p-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="space-y-1 min-w-0">
             <span className="text-sm font-medium text-foreground block">
@@ -179,6 +177,7 @@ export function ProfilePage({
             size="sm"
             disabled={subscription.isLoading || subscription.isPending}
             onClick={subscription.toggle}
+            aria-pressed={subscription.subscribed}
             className={cn(
               "rounded-full shrink-0",
               subscription.subscribed && "border-foreground/30",
@@ -195,9 +194,9 @@ export function ProfilePage({
 
       {passwordForm && (
         <section className={sectionClassName}>
-          <h3 className="text-lg font-semibold text-foreground">
+          <h2 className="text-lg font-semibold text-foreground">
             {m.profile_security_settings()}
-          </h3>
+          </h2>
           <form onSubmit={passwordForm.handleSubmit} className="space-y-5">
             <div className="space-y-2">
               <label

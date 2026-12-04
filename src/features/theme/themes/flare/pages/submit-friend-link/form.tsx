@@ -11,7 +11,7 @@ export function FriendLinkSubmitForm({ form }: FriendLinkSubmitFormProps) {
   const { register, errors, handleSubmit, isSubmitting } = form;
 
   const inputClassName =
-    "h-10 rounded-lg border border-border/60 bg-background/60 px-3 text-base md:text-sm shadow-none focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:border-border";
+    "h-11 rounded-lg border border-border/60 bg-background/60 px-3 text-base md:text-sm shadow-none focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:border-border";
 
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
