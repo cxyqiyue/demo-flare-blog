@@ -52,7 +52,11 @@ export class PostAutoSnapshotWorkflow extends WorkflowEntrypoint<Env, Params> {
               workflowInstanceId: event.instanceId,
               reason: result.error.reason,
             });
-            return { created: false, retryAfterMs: 0 };
+            return {
+              created: false,
+              retryAfterMs: 0,
+              retryAfterConflict: result.error.reason === "POST_SAVE_CONFLICT",
+            };
           }
 
           logPostAutoSnapshot(this.env, "workflow_create_revision_completed", {
@@ -71,9 +75,16 @@ export class PostAutoSnapshotWorkflow extends WorkflowEntrypoint<Env, Params> {
                     (Date.now() - result.data.revision.createdAt.getTime()),
                 )
               : 0;
-          return { created: result.data.created, retryAfterMs };
+          return {
+            created: result.data.created,
+            retryAfterMs,
+            retryAfterConflict: false,
+          };
         },
       );
+      // The winning edit may be inside the enqueue throttle. Give it a fresh
+      // quiet-window read and guarded insert under distinct durable step names.
+      if (result.retryAfterConflict) continue;
       if (!result.retryAfterMs) return;
       await step.sleep(
         `wait for auto snapshot throttle ${attempt}`,
