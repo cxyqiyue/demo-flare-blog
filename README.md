@@ -87,7 +87,7 @@
 - **主题系统** — 可扩展主题契约，完整替换页面与布局（内置 `default` / `fuwari` 两套主题）
 - **Cloudflare 用量概览** — 管理后台首页内嵌用量仪表盘：Workers / D1 / R2 / KV / Queues / Workflows / Workers AI / Durable Objects 八大服务近 30 天用量卡片（对照免费额度，≥70% 黄色、≥90% 红色预警）+ 各服务百分比对比图表；后台设置 → Cloudflare 可按服务配置告警阈值（默认 80%），开启邮件 / Webhook 告警通道并一键测试发送，超阈值时仪表盘醒目提示；需配置具有 Account Analytics 读取权限的 API Token
 - **微信公众号验证** — 后台配置验证文件名和内容
-- **版本更新检查** — 对比 GitHub Release，后台提示新版本
+- **项目自动更新** — 按上游同步、当前构建提交及 GitHub Actions 部署记录核对后台状态；fork 可配置自动同步部署
 - **缓存管理** — KV 缓存 + CDN 缓存清除，后台一键操作
 - **搜索索引维护** — 管理员可手动重建 Orama 搜索索引
 
@@ -157,7 +157,7 @@ src/
 │   ├── friend-links/# 友情链接（申请、审核）
 │   ├── navigation/  # 导航页（搜索引擎、书签管理）
 │   ├── import-export/# Markdown 导入导出
-│   ├── version/     # 版本更新检查
+│   ├── version/     # 自动更新状态
 │   ├── theme/       # 主题系统（契约、注册表、各主题实现）
 │   ├── ai/          # AI 集成（Workers AI / Agnes AI / OpenAI·Claude·Gemini 兼容）
 │   ├── mcp/         # MCP Server（23 个工具、4 个提示词模板）
@@ -249,7 +249,7 @@ src/
 | `CLOUDFLARE_ZONE_ID` | Zone ID，用于部署后自动 Purge CDN 与自动维护 DNS 记录（可选） |
 | `CLOUDFLARE_PURGE_API_TOKEN` | Purge Token，同上（可选） |
 | `CDN_DOMAIN` | 独立 CDN 域名，purge 时优先使用；同时设置了 `DOMAIN`（非 workers.dev）时，部署会自动维护一条**仅 DNS（灰云）** 的 CNAME：DOMAIN → CDN_DOMAIN，需 Deploy Token 具备 Zone → DNS → Edit 权限（失败仅告警，不阻断部署） |
-| `GH_TOKEN` | GitHub API Token，用于版本更新检查；建议创建 [Fine-grained PAT](https://github.com/settings/personal-access-tokens/new) 避免限流 |
+| `GH_TOKEN` | 可选 GitHub API 只读令牌，用于核验提交和 Actions 记录、减少限流；建议使用 [Fine-grained PAT](https://github.com/settings/personal-access-tokens/new) 并仅授予所需仓库的 Contents / Actions 读取权限 |
 | `PAGEVIEW_SALT` | 浏览量匿名化 salt，`openssl rand -hex 16` 生成 |
 | `TURNSTILE_SECRET_KEY` | （旧版，可留空）Turnstile Secret Key 已改为在后台「人机验证」设置中配置 |
 | `UMAMI_SRC` | Umami 埋点代理 URL |
@@ -413,9 +413,11 @@ bun dev
 
 ## 维护与更新
 
-### 检查版本更新
+### 自动更新状态
 
-后台「设置 → 维护」中点击「检查更新」，会请求本项目源仓库 [cxyqiyue/demo-flare-blog](https://github.com/cxyqiyue/demo-flare-blog) 的 GitHub Release，与当前部署版本比较；检测到新版本时，提示条上的「查看」按钮会跳转到对应 Release 页面。
+后台「设置 → 维护 → 项目自动更新」会自动读取本次构建仓库、当前站点提交、仓库和上游 `main` 提交，以及 GitHub Actions 的同步 / 部署记录。页面每分钟刷新，服务端状态缓存最多 10 分钟；「刷新状态」立即重新读取。相同版本号不再被当作代码已更新的证据，也不再反复提示手动安装 Release。
+
+GitHub Actions 构建只嵌入经过校验的 `GITHUB_REPOSITORY` 和 `GITHUB_SHA`，不嵌入令牌。缺少来源（例如部分本地 / Dashboard 构建）、权限不足、API 限流或记录缺失时会显示待配置 / 未验证 / 暂不可核验，不会宣称已经启用或已经最新。现有 `GH_TOKEN` secret 会作为可选的 Worker 运行时 `GITHUB_TOKEN` 用于只读查询；若需要绿色的完整核验，令牌需有该仓库 Contents / Actions 读取权限。公开 API 无凭证仍可显示部分记录，但不会确认自动更新配置。**不要把下面的同步专用写令牌填入 `GH_TOKEN` 或 Worker。**
 
 ### 本次安全与恢复更新的兼容说明
 
@@ -425,15 +427,30 @@ bun dev
 
 备份为**未加密的普通 ZIP**，可能包含私密文章和评论邮箱，请妥善保管。当前归档上限为压缩后 20 MiB、展开后合计 32 MiB、单文件 10 MiB、4000 个条目；较大站点请分批导出。导入进度写入数据库，已完成条目可重放；终态后的私有归档清理失败可通过再次查询任务进度重试。
 
-### 同步更新你的 Fork
+### 自动同步上游与部署
 
-本项目更新检测的目标是源仓库（非你的 Fork），提示不会直接改动你的仓库。有新版本时按如下步骤手动同步，你的 Fork 的 Actions 会自动重新部署：
+此发行版固定从 [cxyqiyue/demo-flare-blog](https://github.com/cxyqiyue/demo-flare-blog) 的 `main` 同步。源仓库本身会跳过同步，绝不会根据 fork 网络中的 parent 元数据导入 `du2333/flare-stack-blog`。现有旧 fork 需要**先手动合并一次此功能的上游代码**（GitHub 的 Sync fork 或普通 merge），使 `upstream-sync.yml` 和同步脚本出现在默认分支，然后完成以下一次性设置：
 
-1. 打开你 Fork 仓库首页，点击 **Sync fork → Update branch**。
-2. 你的仓库 Actions 会自动检测到更新并重新部署（若配置了 Dashboard 构建则自动触发）。
-3. 本项目的个性化配置全部通过环境变量 / 后台设置维护，直接同步上游代码通常不会产生冲突。
+1. 将默认分支保持为 `main`，先按部署章节配好 Cloudflare Secrets / Variables，并启用本仓库的 Actions。fork 的计划任务需要仓库所有者首次启用；在 Actions 打开 **Upstream Sync**，必要时点击 **Enable workflow**。
+2. 创建 fine-grained personal access token，Resource owner 选择 fork 所属账户，Repository access **只选择这个 fork**，Repository permissions 仅需 **Contents: Read and write**、**Workflows: Read and write**。组织仓库还可能需要组织审批 / SSO 授权。将其保存为 fork 的 Actions repository secret：`UPSTREAM_SYNC_TOKEN`。设置有效期并在到期前轮换；不要在网页、日志或工单中粘贴令牌。缺少此配置时工作流会明确失败，不会假装同步成功。
+3. 在 Settings → Actions → General 允许工作流运行；工作流显式声明 `contents: write` 和 `actions: write`。仓库 / 组织策略及分支保护也必须允许该令牌直接进行普通 `main` 更新；若必须通过 PR，需由维护者人工处理同步 PR，脚本不会绕过保护。专用令牌只负责 Git 写入，派发部署使用自动的 `GITHUB_TOKEN`，因此专用令牌不需要 Actions 写权限。
+4. 在 Actions → **Upstream Sync** → **Run workflow**，选择 `main` 完成首次验证。检查同步任务日志 / Summary，并确认随后 **deploy to cloudflare workers** 运行成功。只看到派发成功不等于已经部署成功。
 
-> 本项目为自定义改造版本，建议在升级前先阅读更新日志，确认新功能与自定义改动兼容。
+之后每小时第 23 分钟（UTC 调度）会尝试同步，无需每次点 Sync fork。GitHub 可能延迟或丢弃高负载时的计划任务；公开仓库 60 天无活动可能自动暂停计划任务，届时需要在 Actions 重新启用。此功能不承诺实时、永久免维护。可随时从 **Upstream Sync → Run workflow → main** 手动恢复，也可在 Actions 禁用该工作流以暂停自动更新。
+
+同步使用普通 `git merge --no-ff` 和普通 push，保留 fork 的自定义提交。发生冲突、推送竞争、令牌失效、权限不足或分支保护拒绝时会停止并提供处理指引，绝不 reset / force-push 覆盖你的修改。优先通过后台 / 环境变量定制；如果修改了同一段源代码，需要维护者手动解决冲突、正常提交推送，再运行同步任务。
+
+同步提交带 `[skip ci]`，避免 PAT push 和显式派发同时触发重复部署。脚本随后显式派发现有 `deploy.yml`（`GITHUB_TOKEN` 普通 push 本身不会启动下一个工作流）。每次运行都会核对当前 `main` 的**精确 SHA**：已有成功或排队 / 执行中的部署则不重复派发；若此前同步成功但派发失败、部署失败，即使没有新上游提交，下次运行也会再次尝试部署。没有修改现有部署的构建、数据库迁移、生产互斥与缓存清理流程。此功能面向本仓库的 Actions 部署，Cloudflare Dashboard 的独立监听需要自行避免重复构建。
+
+**故障处理**：
+
+- 工作流不存在：先把此功能合并到 fork 的默认 `main`；默认分支不为 `main` 会明确拒绝。
+- 涉及 `.github/workflows` 的推送失败：确认专用令牌有 **Workflows: write**。`GITHUB_TOKEN` 的 Contents / Actions 写权限不能替代工作流文件写权限，脚本不会偷偷排除工作流文件。
+- 合并冲突 / 保护拒绝：查看 Summary，手动处理后普通 push；不会自动丢弃自定义代码或绕过规则。
+- 派发失败 / Cloudflare 部署失败：先修好 Actions 权限或原部署配置，再运行 Upstream Sync；不必制造新提交。
+- 管理页“未验证 / 暂不可核验”：检查构建来源、现有只读 `GH_TOKEN` 的访问权限、GitHub API 限额和最近运行记录；这不证明同步启用了，也不证明站点已更新。
+
+权限与平台行为参考：[GitHub 工作流触发](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)、[Git 工作流文件权限](https://docs.github.com/en/apps/creating-github-apps/setting-up-a-github-app/choosing-permissions-for-a-github-app#choosing-permissions-for-git-access)、[计划任务限制](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)。
 
 ---
 

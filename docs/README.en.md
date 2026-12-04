@@ -86,7 +86,7 @@ Deeply integrated with D1, R2, KV, Workflows, and other Serverless services — 
 - **Theme System** — Extensible theme contracts, complete page and layout replacement (built-in `default` / `fuwari` themes)
 - **Cloudflare Usage Overview** — Usage dashboard embedded on the admin home page: cards for 8 services (Workers / D1 / R2 / KV / Queues / Workflows / Workers AI / Durable Objects) over the last 30 days against free-tier quotas (amber at ≥70%, red at ≥90%) plus a percentage comparison chart; Settings → Cloudflare offers per-service alert thresholds (default 80%), email / Webhook alert channels with one-click test sends, and prominent on-dashboard warnings when thresholds are exceeded; requires an API token with Account Analytics read permission
 - **WeChat Verification** — Configurable verification file name and content in admin settings
-- **Version Update Check** — Compare against GitHub Release, admin panel prompts for new versions
+- **Automatic Update Status** — Shows validated build provenance, upstream and fork commits, and GitHub Actions sync/deploy evidence; never infers success from a release number
 - **Cache Management** — KV cache + CDN cache purge, one-click operation from admin panel
 - **Search Index Maintenance** — Admin can manually rebuild Orama search index
 - **Safe D1 Migration** — Pre/post validation with automatic rollback on failure
@@ -249,7 +249,7 @@ Open **Settings → Secrets and variables → Actions** in your repository and c
 | `CLOUDFLARE_ZONE_ID` | Zone ID; used for automatic CDN purge after deploy and automatic DNS record maintenance (optional) |
 | `CLOUDFLARE_PURGE_API_TOKEN` | Purge Token; same as above (optional) |
 | `CDN_DOMAIN` | Standalone CDN domain, preferred during purge. When `DOMAIN` (non-workers.dev) is also set, deploy auto-maintains a **DNS-only (grey-cloud)** CNAME: DOMAIN → CDN_DOMAIN. Requires the Deploy Token to have Zone → DNS → Edit permission (on failure it only warns and does not block deployment) |
-| `GH_TOKEN` | GitHub API Token for version-update checks; create a [Fine-grained PAT](https://github.com/settings/personal-access-tokens/new) to avoid rate limits |
+| `GH_TOKEN` | Optional read-only GitHub API token for commit and Actions run evidence; a fine-grained token with only Contents / Actions read access helps avoid rate limits |
 | `PAGEVIEW_SALT` | Salt for anonymizing pageview hashes, generated with `openssl rand -hex 16` |
 | `TURNSTILE_SECRET_KEY` | (legacy, can be empty) Turnstile Secret Key is now configured in admin Settings → Challenge |
 | `UMAMI_SRC` | Umami tracking proxy URL |
@@ -413,9 +413,36 @@ The default setup connects to remote D1 / R2 / KV resources. For a fully local s
 
 ## Maintenance & Updates
 
-### Checking for Updates
+### Automatic Update Status
 
-In the admin panel, **Settings → Maintenance**, click **Check for updates**. It queries the GitHub Release of the source repository [cxyqiyue/demo-flare-blog](https://github.com/cxyqiyue/demo-flare-blog) and compares it with the currently deployed version. When a new version is detected, the **View** action in the notification jumps to the corresponding Release page.
+In **Settings → Maintenance → Automatic project updates**, the admin panel shows the validated build repository and commit, the fork and canonical upstream `main` commits, and GitHub Actions sync/deploy run evidence. It refreshes in the background every minute; server results are cached for up to 10 minutes. **Refresh status** requests a fresh check. A release number or version string is not treated as evidence that the deployed code is current.
+
+GitHub Actions builds embed only validated `GITHUB_REPOSITORY` and `GITHUB_SHA`; no token is embedded. Missing build provenance, insufficient API access, rate limits, or missing run records appear as unverified or unavailable. An optional runtime `GH_TOKEN` (mapped to `GITHUB_TOKEN`) can grant read access to the repository's Contents and Actions APIs. Public API access may show partial evidence, but cannot confirm the sync setup. **Never put the sync write token in `GH_TOKEN` or any Worker setting.**
+
+### Automatically Syncing Updates to Your Fork
+
+This release syncs from the fixed source [cxyqiyue/demo-flare-blog](https://github.com/cxyqiyue/demo-flare-blog) on `main`. The source repository itself skips the sync; it never infers another source from GitHub fork-parent metadata. For an existing older fork, first merge this feature into the fork's default branch so `upstream-sync.yml` and the sync script are present, then complete this one-time setup:
+
+1. Keep the default branch as `main`, configure the Cloudflare Actions secrets and variables from the deployment guide, and enable GitHub Actions. The fork owner may need to open **Actions → Upstream Sync** and click **Enable workflow** to enable scheduled runs.
+2. Create a fine-grained personal access token with the fork owner's account as resource owner, access to **only this fork**, and repository permissions **Contents: Read and write** plus **Workflows: Read and write**. Organization repositories may require approval or SSO authorization. Save it as the fork's Actions repository secret `UPSTREAM_SYNC_TOKEN`, set an expiry, and rotate it before it expires. Never paste the token into a page, log, or issue. The workflow fails clearly when this secret is missing.
+3. Allow Actions workflows to run in **Settings → Actions → General**. The workflow grants `contents: write` and `actions: write` to its built-in `GITHUB_TOKEN`; repository policy and branch protection must allow the sync token's normal push to `main`. If updates must go through pull requests, a maintainer must resolve and merge them manually. The sync script never bypasses branch protection. The dedicated token only writes Git and does not need Actions permission; deployment dispatch uses the built-in workflow token.
+4. Run **Actions → Upstream Sync → Run workflow** on `main` once. Check its log and Summary, then confirm that the existing **deploy to cloudflare workers** workflow completes successfully. A successful dispatch alone does not mean deployment finished.
+
+After setup, the workflow attempts a sync hourly at minute 23 UTC. GitHub may delay or drop scheduled runs under load; schedules in public repositories may be disabled after 60 days without repository activity. Re-enable them in Actions if needed. This is not real-time or permanently maintenance-free. Run **Upstream Sync → Run workflow → main** to recover manually, or disable the workflow in Actions to pause automatic updates.
+
+Sync uses a normal `git merge --no-ff` and push, preserving custom fork commits. A conflict, competing push, expired token, missing permission, or branch-protection rejection stops the run and provides recovery guidance; the workflow never resets or force-pushes over your changes. Prefer environment variables and admin settings for personalization. If a customization edits the same source lines, resolve the conflict manually, commit and push normally, then run sync again.
+
+Sync commits include `[skip ci]` so the token push does not start a duplicate deployment alongside the explicit `deploy.yml` dispatch. The script checks the exact current `main` SHA: a successful or queued/running deployment for that SHA is not dispatched twice. If sync succeeded but dispatch or deployment failed, the next hourly or manual run retries deployment even when upstream has not changed. The existing build, database migration, production concurrency, and cache-purge protections are unchanged. If using a separate Cloudflare Dashboard build trigger, prevent duplicate builds independently.
+
+**Troubleshooting:**
+
+- Workflow missing: merge this feature into the fork's default `main` first; a default branch other than `main` is rejected.
+- Push fails on `.github/workflows`: check that `UPSTREAM_SYNC_TOKEN` has **Workflows: write**. Built-in `GITHUB_TOKEN` Contents/Actions permissions cannot replace permission to update workflow files; the script does not omit upstream workflow changes.
+- Merge conflict or branch protection rejection: follow the Summary, resolve manually, and push normally; the workflow does not discard custom code or bypass rules.
+- Dispatch or Cloudflare deployment fails: fix Actions permissions or the existing deployment setup, then run Upstream Sync again without creating a dummy commit.
+- The admin page says unverified or unavailable: check build provenance, optional read-only `GH_TOKEN` access, API limits, and recent runs. This does not prove that sync is enabled or the site is up to date.
+
+See [GitHub workflow triggers](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow), [permissions for Git access](https://docs.github.com/en/apps/creating-github-apps/setting-up-a-github-app/choosing-permissions-for-a-github-app#choosing-permissions-for-git-access), and [schedule limitations](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule).
 
 ### Compatibility Notes for the Security and Recovery Update
 
@@ -424,16 +451,6 @@ Queued email now requires a version and an explicit purpose. After deployment, o
 Native backups use format 2.0 and preserve editable content separately from its public snapshot, along with comments, individual visit events, and media references that have reliable mappings. Authors map only to existing accounts with a uniquely matching verified email; unmatched authors produce Posts accessible only to super-admin. Legacy Posts without an independent public snapshot are restored as drafts. Editable content is never substituted for the public body, and visit events are never fabricated from aggregate counts. Password credentials, accounts, roles, and service secrets are not restored from archives.
 
 Backups are **ordinary, unencrypted ZIP files** and may contain private Posts and commenter email addresses. Store them securely. Current limits are 20 MiB compressed, 32 MiB total expanded, 10 MiB per file, and 4000 entries; export larger sites in batches. Import progress is stored in the database and completed entries can be replayed safely. Querying task progress retries private-archive cleanup after a terminal task if cleanup previously failed.
-
-### Syncing Updates to Your Fork
-
-The update check targets the source repository (not your fork); the notification does not modify your repository. When a new version is available, sync manually as follows and your fork's Actions will redeploy automatically:
-
-1. Open your fork's homepage and click **Sync fork → Update branch**.
-2. Your repository's Actions will detect the update and redeploy automatically (or the Dashboard build triggers).
-3. All personalization here lives in environment variables / the admin Settings, so syncing upstream usually won't cause merge conflicts.
-
-> Since this is a customized fork, review the changelog before upgrading to confirm new features are compatible with your local changes.
 
 ---
 

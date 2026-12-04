@@ -8,7 +8,9 @@ export const VERSION_KEYS = {
 };
 
 export const updateCheckQuery = queryOptions({
-  queryKey: VERSION_KEYS.updateCheck,
+  queryKey: [...VERSION_KEYS.updateCheck, __BUILD_REPOSITORY__, __BUILD_SHA__],
   queryFn: () => checkUpdateFn(),
-  staleTime: 1000 * 60 * 10, // 10 minutes
+  staleTime: 60_000,
+  refetchInterval: 60_000,
+  refetchOnWindowFocus: true,
 });

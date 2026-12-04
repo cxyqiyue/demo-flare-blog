@@ -1,0 +1,60 @@
+name: Upstream Sync
+
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    # Never merge into the canonical source, even if its schedule is enabled.
+    if: github.repository != 'cxyqiyue/demo-flare-blog'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # Only the presence flag reaches the script; the PAT stays in checkout.
+      UPSTREAM_SYNC_TOKEN_CONFIGURED: ${{ secrets.UPSTREAM_SYNC_TOKEN != '' }}
+    steps:
+      - name: Check sync prerequisites
+        shell: bash
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          if [[ "$UPSTREAM_SYNC_TOKEN_CONFIGURED" != "true" ]]; then
+            message='Add the repository Actions secret UPSTREAM_SYNC_TOKEN: a fine-grained PAT limited to this fork with Contents (write) and Workflows (write). Keep it only in GitHub Actions; then re-run this workflow.'
+            echo "::error::$message"
+            printf '### Upstream sync blocked\n\n%s\n' "$message" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          if [[ "$DEFAULT_BRANCH" != "main" ]]; then
+            message='Automatic sync requires the default branch to be main because deploy.yml only deploys main. Set this fork default branch to main, then re-run this workflow.'
+            echo "::error::$message"
+            printf '### Upstream sync blocked\n\n%s\n' "$message" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+      - name: Checkout fork main
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+          token: ${{ secrets.UPSTREAM_SYNC_TOKEN || github.token }}
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Merge upstream and recover deployment
+        env:
+          # Dispatch uses the workflow token, never the dedicated checkout PAT.
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/upstream-sync.ts
