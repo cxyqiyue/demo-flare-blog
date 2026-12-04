@@ -90,6 +90,7 @@ describe("ReadingProgress presentation", () => {
     );
     const bar = screen.getByRole("progressbar");
     expect(bar.parentElement).toBe(document.body);
+    expect(bar.hasAttribute("data-reading-progress")).toBe(true);
     expect(screen.getByTestId("animated-wrapper").contains(bar)).toBe(false);
     expect(view.container.contains(bar)).toBe(false);
     for (const token of [

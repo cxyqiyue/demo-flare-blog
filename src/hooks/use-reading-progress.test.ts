@@ -194,19 +194,26 @@ describe("useReadingProgress", () => {
     expect(body.measure).toHaveBeenCalledTimes(6);
   });
 
-  it("handles short and empty article rectangles without returning NaN", () => {
-    const body = article(601, 400);
+  it("hides an empty article and resumes measuring when content appears", () => {
+    const body = article(601, 0);
     const { result } = renderHook(() => useReadingProgress(body.ref));
     flushFrame();
+    expect(result.current).toBeNull();
+
+    body.geometry.height = 400;
+    resize(body.element);
+    flushFrame();
     expect(result.current).toBe(0);
+
     body.geometry.top = 600;
     scroll();
     flushFrame();
     expect(result.current).toBe(1);
+
     body.geometry.height = 0;
     resize(body.element);
     flushFrame();
-    expect(result.current).toBe(0);
+    expect(result.current).toBeNull();
   });
 
   it("keeps a missing article ref unmeasured", () => {
