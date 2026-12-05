@@ -1,10 +1,10 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { ClientOnly, Link } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { ArrowRight } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { relatedPostsQuery } from "@/features/posts/queries";
-import { formatDate } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
+import { PostDate } from "../../../components/post-date";
 import { config } from "../../../config";
 
 interface RelatedPostsProps {
@@ -35,11 +35,7 @@ export function RelatedPosts({ slug }: RelatedPostsProps) {
             className="group flex flex-col h-full flare-surface-soft p-4 hover:bg-muted/30 transition-colors"
           >
             <div className="flex items-center gap-2 text-xs text-muted-foreground/70">
-              <span>
-                <ClientOnly fallback="-">
-                  {formatDate(post.publishedAt)}
-                </ClientOnly>
-              </span>
+              <PostDate date={post.publishedAt} />
               <span className="opacity-30">/</span>
               <span>{m.read_time({ count: post.readTimeInMinutes })}</span>
             </div>

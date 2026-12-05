@@ -13,11 +13,18 @@ vi.mock("@/paraglide/messages", () => ({
 vi.mock("@tanstack/react-router", () => ({
   Link: ({
     children,
+    to,
     params,
   }: {
     children: ReactNode;
-    params: { slug: string };
-  }) => createElement("a", { href: "/post/" + params.slug }, children),
+    to: string;
+    params?: { slug: string };
+  }) =>
+    createElement(
+      "a",
+      { href: to.replace("$slug", params?.slug ?? "") },
+      children,
+    ),
 }));
 vi.mock("./flare/components/collapsible-chips", () => ({
   CollapsibleChips: ({ children }: { children: ReactNode }) => children,

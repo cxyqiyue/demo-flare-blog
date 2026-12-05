@@ -38,9 +38,12 @@ function Lightbox({
       classNames={{
         overlay: "z-200 bg-black/90 p-0 backdrop-blur-xl sm:p-0",
         header: "items-start border-0 p-6 sm:p-8",
-        title: "text-xs font-mono font-medium leading-normal tracking-widest uppercase",
-        description: "text-[10px] font-mono leading-normal text-white/70 tracking-wider",
-        closeButton: "size-12 rounded-full border-2 border-white bg-white text-black shadow-[0_4px_24px_rgba(0,0,0,0.65)] ring-4 ring-black/40 transition-transform hover:scale-105 hover:bg-zinc-100 hover:text-black focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white/70",
+        title:
+          "text-xs font-mono font-medium leading-normal tracking-widest uppercase",
+        description:
+          "text-[10px] font-mono leading-normal text-white/70 tracking-wider",
+        closeButton:
+          "size-12 rounded-full border-2 border-white bg-white text-black shadow-[0_4px_24px_rgba(0,0,0,0.65)] ring-4 ring-black/40 transition-transform hover:scale-105 hover:bg-zinc-100 hover:text-black focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white/70",
         content: "flex-1 overflow-hidden p-0 pb-0 sm:p-0",
       }}
     >
@@ -63,7 +66,12 @@ function Lightbox({
   );
 }
 
-export default function ZoomableImage({
+export default function ZoomableImage(props: ZoomableImageProps) {
+  if (!props.src) return null;
+  return <SourceImage key={props.src} {...props} src={props.src} />;
+}
+
+function SourceImage({
   className = "",
   alt = "",
   src,
@@ -73,38 +81,71 @@ export default function ZoomableImage({
   onLoad,
   onError,
   ...props
-}: ZoomableImageProps) {
+}: ZoomableImageProps & { src: string }) {
   const [isOpen, setIsOpen] = useState(false);
   const [isLoaded, setIsLoaded] = useState(false);
+  const [hasError, setHasError] = useState(false);
   const imgRef = useRef<HTMLImageElement>(null);
+  const imageWidth =
+    width && Number.isFinite(width) && width > 0 ? width : undefined;
+  const imageHeight =
+    height && Number.isFinite(height) && height > 0 ? height : undefined;
+  const isPortrait = Boolean(
+    imageWidth && imageHeight && imageHeight > imageWidth,
+  );
+  const imageStyle = {
+    aspectRatio:
+      imageWidth && imageHeight ? `${imageWidth} / ${imageHeight}` : undefined,
+    maxWidth:
+      isPortrait && imageWidth && imageHeight
+        ? `${(imageWidth / imageHeight) * 70}vh`
+        : undefined,
+  };
 
-  // Handle images already loaded before SSR hydration.
+  // Handle cached images that finished before hydration, including failed loads.
   useEffect(() => {
-    if (imgRef.current?.complete) setIsLoaded(true);
+    const image = imgRef.current;
+    if (!image?.complete) return;
+    setIsLoaded(true);
+    setHasError(image.naturalWidth === 0);
   }, []);
 
-  const isPortrait = !!(width && height && height > width);
-
-  if (!src) return null;
+  if (hasError) {
+    return (
+      <div
+        role="img"
+        aria-label={
+          alt
+            ? `${alt}: ${m.flare_image_load_failed()}`
+            : m.flare_image_load_failed()
+        }
+        className="mx-auto flex min-h-32 w-full items-center justify-center rounded-sm bg-muted/30 p-6 text-center text-sm text-muted-foreground"
+        style={imageStyle}
+      >
+        <span aria-hidden="true">{m.flare_image_load_failed()}</span>
+      </div>
+    );
+  }
 
   return (
     <>
       <button
         type="button"
-        aria-label={alt ? m.common_view_full_image() + ": " + alt : m.common_view_full_image()}
+        aria-label={
+          alt
+            ? m.common_view_full_image() + ": " + alt
+            : m.common_view_full_image()
+        }
         aria-haspopup="dialog"
         aria-expanded={isOpen}
         className={cn(
           "relative group cursor-zoom-in block overflow-hidden border-0 bg-muted/20 p-0 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
           isPortrait
-            ? "flex items-center justify-center w-full max-h-[70vh]"
+            ? "mx-auto flex items-center justify-center w-full max-h-[70vh]"
             : "w-full max-h-[80vh]",
           !isLoaded && "animate-pulse",
         )}
-        style={{
-          aspectRatio:
-            !isPortrait && width && height ? width + " / " + height : "auto",
-        }}
+        style={imageStyle}
         onClick={() => setIsOpen(true)}
       >
         <img
@@ -112,6 +153,8 @@ export default function ZoomableImage({
           ref={imgRef}
           src={src}
           alt={alt}
+          width={imageWidth}
+          height={imageHeight}
           loading="lazy"
           decoding="async"
           onLoad={(event) => {
@@ -120,6 +163,8 @@ export default function ZoomableImage({
           }}
           onError={(event) => {
             setIsLoaded(true);
+            setHasError(true);
+            setIsOpen(false);
             onError?.(event);
           }}
           className={cn(
@@ -131,7 +176,10 @@ export default function ZoomableImage({
         />
 
         {showHint && (
-          <span aria-hidden="true" className="absolute inset-0 bg-black/0 group-hover:bg-black/2 transition-colors flex items-center justify-center opacity-0 group-hover:opacity-100 pointer-events-none">
+          <span
+            aria-hidden="true"
+            className="absolute inset-0 bg-black/0 group-hover:bg-black/2 transition-colors flex items-center justify-center opacity-0 group-hover:opacity-100 pointer-events-none"
+          >
             <span className="bg-background/80 backdrop-blur-sm px-3 py-1.5 rounded-full border border-border/20 transform scale-95 group-hover:scale-100 transition-all duration-500">
               <span className="text-[10px] font-mono uppercase tracking-widest text-foreground/70">
                 {m.common_view_full_image()}

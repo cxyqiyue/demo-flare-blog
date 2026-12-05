@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Pencil, Share2, Sparkles } from "lucide-react";
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useRef } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { sessionQuery } from "@/features/auth/queries";
@@ -10,10 +10,10 @@ import type { PostPageProps } from "@/features/theme/contract/pages";
 import { ReadingProgress } from "@/features/theme/reading-progress";
 import { ContentRenderer } from "@/features/theme/themes/flare/components/content/content-renderer";
 import { authClient } from "@/lib/auth/auth.client";
-import { formatDate } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
 import { CollapsibleChips } from "../../components/collapsible-chips";
 import { CommentSection } from "../../components/comments/view/comment-section";
+import { PostDate } from "../../components/post-date";
 import {
   PostNavigation,
   PostNavigationSkeleton,
@@ -61,16 +61,11 @@ export function PostPage({ post, hideAdminEdit }: PostPageProps) {
                   ) : null}
                   <span className="flex items-center gap-1.5">
                     {m.post_published_at()}:{" "}
-                    <ClientOnly fallback={<span>-</span>}>
-                      {formatDate(post.publishedAt)}
-                    </ClientOnly>
+                    <PostDate date={post.publishedAt} />
                   </span>
                   <span className="opacity-30">/</span>
                   <span className="flex items-center gap-1.5">
-                    {m.post_last_updated()}:{" "}
-                    <ClientOnly fallback={<span>-</span>}>
-                      {formatDate(post.updatedAt)}
-                    </ClientOnly>
+                    {m.post_last_updated()}: <PostDate date={post.updatedAt} />
                   </span>
                   <span className="opacity-30">/</span>
                   <span>{m.read_time({ count: post.readTimeInMinutes })}</span>
@@ -227,17 +222,4 @@ export function PostPage({ post, hideAdminEdit }: PostPageProps) {
       <PostGateShell post={post} />
     </div>
   );
-}
-function ClientOnly({
-  children,
-  fallback,
-}: {
-  children: React.ReactNode;
-  fallback: React.ReactNode;
-}) {
-  const [isMounted, setIsMounted] = useState(false);
-  useEffect(() => {
-    setIsMounted(true);
-  }, []);
-  return <>{isMounted ? children : fallback}</>;
 }

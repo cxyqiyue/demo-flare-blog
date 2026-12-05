@@ -90,6 +90,25 @@
   isolation: isolate;
 }
 
+.flare-skip-link {
+  position: fixed;
+  z-index: 60;
+  top: 0.75rem;
+  left: 0.75rem;
+  transform: translateY(-180%);
+  border-radius: 9999px;
+  background: hsl(var(--primary));
+  color: hsl(var(--primary-foreground));
+  padding: 0.75rem 1rem;
+  font-weight: 600;
+}
+
+.flare-skip-link:focus-visible {
+  transform: translateY(0);
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+
 /* ── Floating navigation ───────────────────────────────────────────────────
    The bar floats over the banner without a plate of its own; its entries sit
    on translucent glass pills. Once the page has scrolled past the intro the

@@ -1,18 +1,22 @@
 import { Link } from "@tanstack/react-router";
-import { ArrowDown, RotateCw, X } from "lucide-react";
+import { ArrowDown, FolderOpen, Hash, RotateCw, X } from "lucide-react";
 import { useMemo } from "react";
 import type { PostsPageProps } from "@/features/theme/contract/pages";
 import { m } from "@/paraglide/messages";
 import { CollapsibleChips } from "../../components/collapsible-chips";
 import { PageHeading } from "../../components/page-heading";
 import { PostCover } from "../../components/post-cover";
+import { PostDate } from "../../components/post-date";
 
 export function PostsPage({
   posts,
+  tags,
+  categories,
   selectedTag,
   selectedCategory,
   onTagClick,
   onCategoryClick,
+  onClearFilters,
   hasNextPage,
   isFetchingNextPage,
   isFetchNextPageError,
@@ -36,6 +40,12 @@ export function PostsPage({
     }
     return [...groups.entries()];
   }, [posts]);
+  const availableCategories = (categories ?? []).filter(
+    (category) => category.postCount > 0,
+  );
+  const hasFilters = Boolean(selectedCategory || selectedTag);
+  const hasCategoryChoices =
+    availableCategories.length > 0 && !!onCategoryClick;
 
   return (
     <div className="flare-enter flare-archive flex w-full flex-col gap-4">
@@ -43,38 +53,108 @@ export function PostsPage({
         <PageHeading
           title={m.nav_posts()}
           description={m.flare_posts_description()}
-          actions={<span className="flare-count">{posts.length}</span>}
+          actions={
+            <span className="flare-count">
+              {m.flare_posts_loaded_count({ count: posts.length })}
+            </span>
+          }
         />
       </div>
-      {selectedCategory || selectedTag ? (
-        <div className="text-sm" aria-label={m.search_filter_current()}>
-          <CollapsibleChips>
-            {selectedCategory ? (
-              <button
-                type="button"
-                className="flare-chip min-h-10"
-                onClick={() => onCategoryClick?.(undefined)}
-                aria-label={m.search_filter_clear_category({
-                  name: selectedCategory,
-                })}
-              >
-                {selectedCategory}
-                <X size={14} />
-              </button>
-            ) : null}
-            {selectedTag ? (
-              <button
-                type="button"
-                className="flare-chip min-h-10"
-                onClick={() => onTagClick(undefined)}
-                aria-label={m.search_filter_clear_tag({ name: selectedTag })}
-              >
-                #{selectedTag}
-                <X size={14} />
-              </button>
-            ) : null}
-          </CollapsibleChips>
-        </div>
+      {hasCategoryChoices || tags.length > 0 || hasFilters ? (
+        <section
+          className="flare-surface space-y-4 p-4 sm:p-6"
+          aria-label={m.flare_posts_filters()}
+        >
+          {hasCategoryChoices ? (
+            <div role="group" aria-label={m.categories_title()}>
+              <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold">
+                <FolderOpen size={16} aria-hidden="true" />
+                {m.categories_title()}
+              </h2>
+              <CollapsibleChips>
+                {availableCategories.map((category) => (
+                  <button
+                    key={category.id}
+                    type="button"
+                    className="flare-chip min-h-11 aria-pressed:border-primary/40 aria-pressed:bg-primary/10 aria-pressed:text-primary"
+                    aria-pressed={selectedCategory === category.name}
+                    onClick={() => onCategoryClick?.(category.name)}
+                  >
+                    {category.name}
+                    <span className="text-xs tabular-nums opacity-70">
+                      {category.postCount}
+                    </span>
+                  </button>
+                ))}
+              </CollapsibleChips>
+            </div>
+          ) : null}
+          {tags.length > 0 ? (
+            <div role="group" aria-label={m.tags_title()}>
+              <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold">
+                <Hash size={16} aria-hidden="true" />
+                {m.tags_title()}
+              </h2>
+              <CollapsibleChips>
+                {tags.map((tag) => (
+                  <button
+                    key={tag.id}
+                    type="button"
+                    className="flare-chip min-h-11 aria-pressed:border-primary/40 aria-pressed:bg-primary/10 aria-pressed:text-primary"
+                    aria-pressed={selectedTag === tag.name}
+                    onClick={() => onTagClick(tag.name)}
+                  >
+                    #{tag.name}
+                  </button>
+                ))}
+              </CollapsibleChips>
+            </div>
+          ) : null}
+          {hasFilters ? (
+            <div role="group" aria-label={m.search_filter_current()}>
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-sm">
+                <h2 className="font-semibold">{m.search_filter_current()}</h2>
+                {onClearFilters ? (
+                  <button
+                    type="button"
+                    className="flare-chip min-h-11"
+                    onClick={onClearFilters}
+                  >
+                    {m.flare_posts_clear_filters()}
+                  </button>
+                ) : null}
+              </div>
+              <CollapsibleChips>
+                {selectedCategory ? (
+                  <button
+                    type="button"
+                    className="flare-chip min-h-11"
+                    onClick={() => onCategoryClick?.(undefined)}
+                    aria-label={m.search_filter_clear_category({
+                      name: selectedCategory,
+                    })}
+                  >
+                    {selectedCategory}
+                    <X size={14} aria-hidden="true" />
+                  </button>
+                ) : null}
+                {selectedTag ? (
+                  <button
+                    type="button"
+                    className="flare-chip min-h-11"
+                    onClick={() => onTagClick(undefined)}
+                    aria-label={m.search_filter_clear_tag({
+                      name: selectedTag,
+                    })}
+                  >
+                    #{selectedTag}
+                    <X size={14} aria-hidden="true" />
+                  </button>
+                ) : null}
+              </CollapsibleChips>
+            </div>
+          ) : null}
+        </section>
       ) : null}
       <section className="flare-surface p-4 sm:p-6 md:p-8">
         {posts.length === 0 ? (
@@ -108,17 +188,10 @@ export function PostsPage({
                           <h3 className="line-clamp-2 break-words text-base font-semibold leading-7 transition-colors group-hover:text-primary">
                             {post.title}
                           </h3>
-                          <time
+                          <PostDate
+                            date={post.publishedAt}
                             className="mt-2 block text-sm tabular-nums text-muted-foreground"
-                            dateTime={post.publishedAt?.toISOString()}
-                          >
-                            {post.publishedAt
-                              ? post.publishedAt
-                                  .toISOString()
-                                  .slice(0, 10)
-                                  .replaceAll("-", "/")
-                              : "—"}
-                          </time>
+                          />
                         </div>
                       </Link>
                     </li>

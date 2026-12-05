@@ -1,6 +1,7 @@
 import { useLocation, useRouteContext } from "@tanstack/react-router";
 import type { PublicLayoutProps } from "@/features/theme/contract/layouts";
 import { cn } from "@/lib/utils";
+import { m } from "@/paraglide/messages";
 import { BackToTop } from "../components/back-to-top";
 import { FirstScreen } from "./first-screen";
 import { Footer } from "./footer";
@@ -61,8 +62,18 @@ export function PublicLayout({
           <img src={bannerImage} alt="" decoding="async" />
         </div>
       ) : null}
+      <a
+        href="#flare-main"
+        className="flare-skip-link"
+        onClick={() =>
+          document.getElementById("flare-main")?.focus({ preventScroll: true })
+        }
+      >
+        {m.flare_skip_to_content()}
+      </a>
       <div className="fixed inset-x-0 top-0 z-50 pointer-events-none">
         <div
+          data-flare-navbar
           className={cn("pointer-events-auto", pageInsetClass, "pt-2 md:pt-3")}
         >
           <Navbar

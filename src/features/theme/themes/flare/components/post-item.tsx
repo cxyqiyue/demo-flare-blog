@@ -1,11 +1,11 @@
-import { ClientOnly, Link } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { Eye, Pin, User } from "lucide-react";
 import { memo } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { PostItem as PostItemType } from "@/features/posts/schema/posts.schema";
-import { formatDate } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
 import { PostCover } from "./post-cover";
+import { PostDate } from "./post-date";
 
 interface PostItemProps {
   post: PostItemType;
@@ -42,14 +42,10 @@ export const PostItem = memo(
               </div>
             ) : null}
             <div className="order-3 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-xs text-muted-foreground">
-              <time
-                dateTime={post.publishedAt?.toISOString()}
+              <PostDate
+                date={post.publishedAt}
                 className="whitespace-nowrap tabular-nums"
-              >
-                <ClientOnly fallback="-">
-                  {formatDate(post.publishedAt)}
-                </ClientOnly>
-              </time>
+              />
               {post.author ? (
                 <>
                   <span className="text-border">·</span>
