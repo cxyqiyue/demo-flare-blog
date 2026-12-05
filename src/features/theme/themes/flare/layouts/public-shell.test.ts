@@ -113,6 +113,22 @@ afterEach(() => {
 });
 
 describe("Flare public identity and route shells", () => {
+  it.each([
+    "/",
+    "/posts",
+    "/search",
+    "/post/example",
+    "/about",
+  ])("offers a keyboard skip link before navigation on %s", (pathname) => {
+    probe.location = { pathname, href: pathname };
+    const view = render(shell());
+    const skip = screen.getByRole("link", { name: "flare_skip_to_content" });
+    expect(skip.getAttribute("href")).toBe("#flare-main");
+    expect(view.container.querySelector("a")).toBe(skip);
+    fireEvent.click(skip);
+    expect(document.activeElement).toBe(screen.getByRole("main"));
+  });
+
   it("exposes one real home h1 outside the decorative scenery and focuses the reading target", () => {
     render(shell());
     const heading = screen.getByRole("heading", { level: 1 });

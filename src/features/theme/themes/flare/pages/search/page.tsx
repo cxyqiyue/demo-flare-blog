@@ -52,7 +52,9 @@ export function SearchPage({
               <ArrowLeft size={14} />
               <span>{m.search_back()}</span>
             </button>
-            <span className="flare-count">{visibleResults.length}</span>
+            {hasQuery ? (
+              <span className="flare-count">{visibleResults.length}</span>
+            ) : null}
           </div>
 
           <div className="space-y-2">
@@ -130,6 +132,16 @@ export function SearchPage({
           className="border-t border-border/50"
           aria-busy={hasQuery && isSearching}
         >
+          {!hasQuery ? (
+            <div className="space-y-4 px-5 py-10 md:px-8">
+              <p className="text-sm leading-6 text-muted-foreground">
+                {m.flare_search_intro()}
+              </p>
+              <Link to="/posts" className="flare-chip inline-flex min-h-11">
+                {m.flare_search_browse_posts()}
+              </Link>
+            </div>
+          ) : null}
           {hasQuery && !isSearching && isError ? (
             <div
               role="alert"

@@ -13,53 +13,82 @@ import { CollapsibleChips } from "../components/collapsible-chips";
 export function IndexWidgets() {
   const categories = useQuery(categoriesQueryOptions);
   const tags = useQuery(tagsQueryOptions);
+  const visibleCategories = (categories.data ?? []).filter(
+    (category) => category.postCount > 0,
+  );
+  const showCategories =
+    visibleCategories.length > 0 || categories.isPending || categories.isError;
   return (
     <aside
       className="flare-index-widgets"
       aria-label={`${m.categories_title()}、${m.tags_title()}`}
     >
-      <section
-        className="flare-surface flare-index-card"
-        aria-label={m.categories_title()}
-      >
-        <h2>
-          <FolderOpen size={16} />
-          {m.categories_title()}
-        </h2>
-        {categories.data?.length ? (
-          <CollapsibleChips>
-            {categories.data.map((category) => (
-              <Link
-                key={category.id}
-                to="/posts"
-                search={{ categoryName: category.name }}
-                className="flare-chip"
+      {showCategories ? (
+        <section
+          className="flare-surface flare-index-card"
+          aria-label={m.categories_title()}
+        >
+          <h2>
+            <FolderOpen size={16} aria-hidden="true" />
+            {m.categories_title()}
+          </h2>
+          {categories.isError ? (
+            <div className="flare-recovery" role="alert">
+              <p>{m.flare_categories_load_failed()}</p>
+              <button
+                type="button"
+                className="flare-chip min-h-11 disabled:opacity-50"
+                onClick={() => void categories.refetch()}
+                disabled={categories.isFetching}
               >
-                {category.name}
-                <span className="text-xs tabular-nums opacity-70">
-                  {category.postCount}
-                </span>
-              </Link>
-            ))}
-          </CollapsibleChips>
-        ) : (
-          <span className="text-sm text-muted-foreground">
-            {categories.isPending
-              ? m.posts_loading()
-              : categories.isError
-                ? m.categories_load_failed()
-                : m.categories_empty()}
-          </span>
-        )}
-      </section>
+                {categories.isFetching ? m.error_retrying() : m.error_retry()}
+              </button>
+            </div>
+          ) : null}
+          {visibleCategories.length > 0 ? (
+            <CollapsibleChips>
+              {visibleCategories.map((category) => (
+                <Link
+                  key={category.id}
+                  to="/posts"
+                  search={{ categoryName: category.name }}
+                  className="flare-chip"
+                >
+                  {category.name}
+                  <span className="text-xs tabular-nums opacity-70">
+                    {category.postCount}
+                  </span>
+                </Link>
+              ))}
+            </CollapsibleChips>
+          ) : categories.isPending && !categories.isError ? (
+            <span role="status" className="text-sm text-muted-foreground">
+              {m.posts_loading()}
+            </span>
+          ) : null}
+        </section>
+      ) : null}
       <section
         className="flare-surface flare-index-card"
         aria-label={m.tags_title()}
       >
         <h2>
-          <Hash size={16} />
+          <Hash size={16} aria-hidden="true" />
           {m.tags_title()}
         </h2>
+        {tags.isError ? (
+          <div className="flare-recovery" role="alert">
+            <p>{m.flare_tags_load_failed()}</p>
+            <button
+              type="button"
+              className="flare-chip min-h-11 disabled:opacity-50"
+              onClick={() => void tags.refetch()}
+              disabled={tags.isFetching}
+            >
+              {tags.isFetching ? m.error_retrying() : m.error_retry()}
+            </button>
+          </div>
+        ) : null}
         {tags.data?.length ? (
           <CollapsibleChips>
             {tags.data.map((tag) => (
@@ -73,15 +102,11 @@ export function IndexWidgets() {
               </Link>
             ))}
           </CollapsibleChips>
-        ) : (
-          <span className="text-sm text-muted-foreground">
-            {tags.isPending
-              ? m.posts_loading()
-              : tags.isError
-                ? m.tags_load_failed()
-                : m.tags_empty()}
+        ) : !tags.isError ? (
+          <span role="status" className="text-sm text-muted-foreground">
+            {tags.isPending ? m.posts_loading() : m.tags_empty()}
           </span>
-        )}
+        ) : null}
       </section>
     </aside>
   );

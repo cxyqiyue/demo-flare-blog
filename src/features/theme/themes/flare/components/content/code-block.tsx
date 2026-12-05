@@ -1,5 +1,5 @@
 import { Check, Copy } from "lucide-react";
-import { memo, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { m } from "@/paraglide/messages";
 
 // Map short codes to display labels
@@ -38,9 +38,26 @@ interface CodeBlockProps {
   highlightedHtml?: string;
 }
 
+type CopyStatus = "success" | "failure" | null;
+
 export const CodeBlock = memo(
   ({ code, language, highlightedHtml }: CodeBlockProps) => {
-    const [copied, setCopied] = useState(false);
+    const [copyStatus, setCopyStatus] = useState<CopyStatus>(null);
+    const mountedRef = useRef(true);
+    const copyRequestRef = useRef(0);
+    const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    useEffect(() => {
+      mountedRef.current = true;
+      return () => {
+        mountedRef.current = false;
+        copyRequestRef.current++;
+        if (feedbackTimerRef.current !== null) {
+          clearTimeout(feedbackTimerRef.current);
+          feedbackTimerRef.current = null;
+        }
+      };
+    }, []);
 
     // Helper to get display label
     const normalizedLanguage = language?.toLowerCase();
@@ -51,13 +68,32 @@ export const CodeBlock = memo(
       : m.common_plain_text();
 
     const handleCopy = async () => {
+      const requestId = ++copyRequestRef.current;
+      if (feedbackTimerRef.current !== null) {
+        clearTimeout(feedbackTimerRef.current);
+        feedbackTimerRef.current = null;
+      }
+      setCopyStatus(null);
+
+      let nextStatus: Exclude<CopyStatus, null>;
       try {
         await navigator.clipboard.writeText(code);
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2000);
+        nextStatus = "success";
       } catch {
-        setCopied(false);
+        nextStatus = "failure";
       }
+
+      if (!mountedRef.current || requestId !== copyRequestRef.current) return;
+      setCopyStatus(nextStatus);
+      feedbackTimerRef.current = setTimeout(
+        () => {
+          feedbackTimerRef.current = null;
+          if (mountedRef.current && requestId === copyRequestRef.current) {
+            setCopyStatus(null);
+          }
+        },
+        nextStatus === "success" ? 2000 : 5000,
+      );
     };
 
     return (
@@ -71,19 +107,29 @@ export const CodeBlock = memo(
               </span>
             </div>
 
+            <div
+              className="min-w-0 flex-1 px-2 text-right text-xs text-muted-foreground"
+              role="status"
+              aria-live="polite"
+            >
+              {copyStatus === "success"
+                ? m.common_copied()
+                : copyStatus === "failure"
+                  ? m.flare_copy_failed()
+                  : null}
+            </div>
+
             <button
+              type="button"
               onClick={handleCopy}
               aria-label={m.common_copy_code()}
-              className="flex items-center gap-2 text-xs font-mono text-muted-foreground hover:text-foreground transition-all duration-300"
+              className="inline-flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
             >
-              {copied ? (
-                <span className="animate-in fade-in slide-in-from-right-1 opacity-70">
-                  {m.common_copied()}
-                </span>
-              ) : null}
-              <div className="p-0.5 opacity-60 group-hover/btn:opacity-100 transition-opacity">
-                {copied ? <Check size={12} /> : <Copy size={12} />}
-              </div>
+              {copyStatus === "success" ? (
+                <Check size={16} aria-hidden="true" />
+              ) : (
+                <Copy size={16} aria-hidden="true" />
+              )}
             </button>
           </div>
 

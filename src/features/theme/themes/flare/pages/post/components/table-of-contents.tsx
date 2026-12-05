@@ -1,10 +1,21 @@
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { scrollToHeadingWithRetry } from "@/features/posts/utils/scroll-to-heading";
 import type { TableOfContentsItem } from "@/features/posts/utils/toc";
 import { useActiveTOC } from "@/hooks/use-active-toc";
 import { cn } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
+import { getFlareHeadingOffset } from "./toc-offset";
+
+function getVisibleNavbarBounds(): DOMRect | null {
+  const navbar = document.querySelector<HTMLElement>("[data-flare-navbar]");
+  if (!navbar) return null;
+
+  const style = window.getComputedStyle(navbar);
+  if (style.display === "none" || style.visibility === "hidden") return null;
+
+  return navbar.getBoundingClientRect();
+}
 
 export default function TableOfContents({
   headers,
@@ -18,7 +29,6 @@ export default function TableOfContents({
   onNavigate?: () => void;
 }) {
   const activeId = useActiveTOC(headers);
-  const [, setIndicatorTop] = useState<number>(0);
   const navRef = useRef<HTMLElement>(null);
   const navigate = useNavigate();
 
@@ -29,17 +39,9 @@ export default function TableOfContents({
       const activeLink = container.querySelector(
         `a[href="#${CSS.escape(activeId)}"]`,
       );
-
       if (activeLink instanceof HTMLElement) {
-        const listRect = container
-          .querySelector(".toc-root")
-          ?.getBoundingClientRect();
         const linkRect = activeLink.getBoundingClientRect();
         const containerRect = container.getBoundingClientRect();
-
-        if (listRect) {
-          setIndicatorTop(linkRect.top - listRect.top);
-        }
 
         // Auto-scroll TOC container
         const linkTop =
@@ -92,7 +94,13 @@ export default function TableOfContents({
                   e.preventDefault();
                   const element = document.getElementById(node.id);
                   if (element) {
-                    scrollToHeadingWithRetry(element, 0);
+                    scrollToHeadingWithRetry(
+                      element,
+                      getFlareHeadingOffset(
+                        getVisibleNavbarBounds(),
+                        window.innerHeight,
+                      ),
+                    );
                     navigate({
                       hash: node.id,
                       replace: true,
@@ -102,7 +110,7 @@ export default function TableOfContents({
                   }
                 }}
                 className={cn(
-                  "block rounded-md px-2 py-1 text-[12px] leading-relaxed transition-colors border-l-2",
+                  "block min-h-11 rounded-md border-l-2 px-2 py-2 text-[12px] leading-relaxed transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
                   activeId === node.id
                     ? "text-foreground border-foreground/60 bg-muted/50 font-medium"
                     : "text-muted-foreground/70 border-transparent hover:text-foreground hover:bg-muted/30 hover:border-border/60",
