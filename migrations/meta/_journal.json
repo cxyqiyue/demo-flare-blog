@@ -281,6 +281,13 @@
       "when": 1796203780291,
       "tag": "0041_media_reference_guards",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "6",
+      "when": 1796203780292,
+      "tag": "0042_article_automation",
+      "breakpoints": true
     }
   ]
 }

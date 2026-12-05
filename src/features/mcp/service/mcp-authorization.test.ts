@@ -1,94 +1,173 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { eq } from "drizzle-orm";
+import { createNodeD1 } from "tests/node-d1";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  type AutomationMode,
+  AutomationStore,
+} from "@/features/agent-api/automation";
+import { KeyInputSchema } from "@/features/agent-api/contracts";
+import { AgentConnectionStore } from "@/features/agent-api/store";
+import { user } from "@/lib/db/schema";
 import { resolveMcpAuthorization } from "./mcp-authorization";
 
-const mocks = vi.hoisted(() => ({ unwrap: vi.fn(), findUser: vi.fn() }));
-vi.mock("@/features/oauth-provider/oauth-provider.config", () => ({
-  getOAuthHelpers: () => ({ unwrapToken: mocks.unwrap }),
-}));
 vi.mock("@/lib/env/server.env", () => ({ serverEnv: (env: Env) => env }));
-
-const now = Math.floor(Date.now() / 1000);
-const token = {
-  id: "token-id",
-  grantId: "grant-id",
-  userId: "owner-a",
-  createdAt: now - 1,
-  expiresAt: now + 100,
-  scope: ["posts:read"],
-  grant: {
-    clientId: "client",
-    scope: ["posts:read", "posts:write"],
-    props: { userId: "owner-b", scopes: ["posts:read", "posts:write"] },
-  },
-};
-const actor = {
-  id: "owner-a",
-  email: "a@example.com",
-  role: "admin",
-  name: "A",
-  image: null,
-  emailVerified: true,
-  banned: false,
-  banReason: null,
-  banExpires: null,
-  createdAt: new Date(),
-  updatedAt: new Date(),
-};
-const context = {
-  db: { query: { user: { findFirst: mocks.findUser } } },
-  env: { ADMIN_EMAIL: "root@example.com" },
-} as unknown as DbContext;
-const request = () =>
-  new Request("https://blog.example/mcp", {
-    headers: { authorization: "Bearer opaque-token" },
+let fixture: ReturnType<typeof createNodeD1>;
+let store: AgentConnectionStore;
+let auto: AutomationStore;
+let context: DbContext;
+beforeEach(async () => {
+  fixture = createNodeD1();
+  const env = { DB: fixture.binding, ADMIN_EMAIL: "root@example.com" } as Env;
+  context = { db: fixture.db, env } as DbContext;
+  store = new AgentConnectionStore(env.DB, env.ADMIN_EMAIL);
+  auto = new AutomationStore(env.DB);
+  await fixture.db.insert(user).values({
+    id: "root",
+    name: "Root",
+    email: env.ADMIN_EMAIL,
+    emailVerified: true,
+    role: "user",
   });
-
-beforeEach(() => {
-  vi.clearAllMocks();
-  mocks.unwrap.mockResolvedValue(token);
-  mocks.findUser.mockResolvedValue(actor);
+  await fixture.db.insert(user).values({
+    id: "editor",
+    name: "Editor",
+    email: "editor@example.com",
+    emailVerified: true,
+    role: "admin",
+  });
 });
-describe("MCP effective authorization", () => {
-  it("uses token scope and subject even when stored grant props are broader", async () => {
-    const result = await resolveMcpAuthorization(context, request());
+afterEach(() => fixture.close());
+const request = (token?: string) =>
+  new Request("https://blog.example/mcp", {
+    headers: token === undefined ? {} : { authorization: `Bearer ${token}` },
+  });
+async function mint(mode: AutomationMode = "mcp", bound = true) {
+  const policy = await auto.setMode(mode, (await auto.policy()).generation);
+  const key = await store.mint(
+    "root",
+    KeyInputSchema.parse({
+      name: "mcp test",
+      scopes: ["posts:read"],
+      requestId: crypto.randomUUID(),
+    }),
+  );
+  if (bound) await auto.bind("key", key.key.id, policy);
+  return key;
+}
+describe("MCP effective article authorization", () => {
+  it("uses only the bound key scopes and configured super-admin subject even with a user role", async () => {
+    const key = await mint();
+    const result = await resolveMcpAuthorization(context, request(key.token));
     expect(result?.principal).toEqual({
-      clientId: "client",
-      subject: "owner-a",
+      clientId: null,
+      subject: "root",
       scopes: ["posts:read"],
     });
-    expect(result?.session.user.id).toBe("owner-a");
-    expect(result?.session.user.role).toBe("admin");
+    expect(result?.agentPrincipal.scopes).toEqual(["posts:read"]);
+    expect(result?.session.user.id).toBe("root");
+    expect(result?.session.user.role).toBe("user");
+    expect(result?.automation).toEqual({
+      ownerId: "root",
+      keyId: key.key.id,
+      mode: "mcp",
+      generation: 1,
+    });
   });
   it.each([
-    ["deleted user", null],
-    ["demoted user", { ...actor, role: "user" }],
-    ["permanent ban", { ...actor, banned: true }],
-    [
-      "temporary ban",
-      { ...actor, banned: true, banExpires: Date.now() + 10_000 },
-    ],
-  ])("rejects %s even with a still-valid OAuth token", async (_label, user) => {
-    mocks.findUser.mockResolvedValue(user);
-    expect(await resolveMcpAuthorization(context, request())).toBeNull();
+    "api",
+    "skill",
+  ] as const)("rejects a credential bound to %s rather than MCP", async (mode) => {
+    const key = await mint(mode);
+    expect(
+      await resolveMcpAuthorization(context, request(key.token)),
+    ).toBeNull();
   });
-  it("allows the configured super-admin even if the database role is user", async () => {
-    mocks.findUser.mockResolvedValue({
-      ...actor,
-      role: "user",
-      email: "root@example.com",
-    });
-    expect(await resolveMcpAuthorization(context, request())).not.toBeNull();
+  it("rejects off policy, unbound legacy keys and broad opaque OAuth credentials", async () => {
+    const key = await mint("mcp", false);
+    expect(
+      await resolveMcpAuthorization(context, request(key.token)),
+    ).toBeNull();
+    expect(
+      await resolveMcpAuthorization(context, request("legacy-oauth-token")),
+    ).toBeNull();
+    await auto.setMode("off", 1);
+    expect(
+      await resolveMcpAuthorization(context, request(key.token)),
+    ).toBeNull();
   });
-  it("rejects expired, revoked, missing, or malformed bearer credentials", async () => {
-    mocks.unwrap.mockResolvedValue({ ...token, expiresAt: now - 1 });
+  it("invalidates the old epoch permanently after switching away and back to MCP", async () => {
+    const key = await mint();
+    expect(
+      await resolveMcpAuthorization(context, request(key.token)),
+    ).not.toBeNull();
+    await auto.setMode("api", 1);
+    await auto.setMode("mcp", 2);
+    expect(
+      await resolveMcpAuthorization(context, request(key.token)),
+    ).toBeNull();
+  });
+  it("rejects an ordinary administrator's legacy key and a removed super-admin immediately", async () => {
+    const key = await mint();
+    await fixture.db
+      .update(user)
+      .set({ email: "former-root@example.com", role: "admin" })
+      .where(eq(user.id, "root"));
+    expect(
+      await resolveMcpAuthorization(context, request(key.token)),
+    ).toBeNull();
+    await fixture.binding
+      .prepare("UPDATE agent_api_keys SET owner_id='editor' WHERE id=?")
+      .bind(key.key.id)
+      .run();
+    expect(
+      await resolveMcpAuthorization(context, request(key.token)),
+    ).toBeNull();
+  });
+  it("rechecks permanent/temporary bans, allowing only an expired ban", async () => {
+    const key = await mint();
+    for (const banExpires of [null, new Date(Date.now() + 60000)]) {
+      await fixture.db
+        .update(user)
+        .set({ banned: true, banExpires })
+        .where(eq(user.id, "root"));
+      expect(
+        await resolveMcpAuthorization(context, request(key.token)),
+      ).toBeNull();
+    }
+    await fixture.db
+      .update(user)
+      .set({ banExpires: new Date(Date.now() - 60000) })
+      .where(eq(user.id, "root"));
+    expect(
+      await resolveMcpAuthorization(context, request(key.token)),
+    ).not.toBeNull();
+  });
+  it("rejects revoked, expired, tampered, absent and malformed bearer credentials", async () => {
+    const key = await mint();
     expect(await resolveMcpAuthorization(context, request())).toBeNull();
-    mocks.unwrap.mockResolvedValue(null);
-    expect(await resolveMcpAuthorization(context, request())).toBeNull();
+    expect(
+      await resolveMcpAuthorization(context, request("malformed")),
+    ).toBeNull();
     expect(
       await resolveMcpAuthorization(
         context,
-        new Request("https://blog.example/mcp"),
+        request(key.token.slice(0, -1) + (key.token.endsWith("a") ? "b" : "a")),
       ),
+    ).toBeNull();
+    await fixture.binding
+      .prepare("UPDATE agent_api_keys SET expires_at=? WHERE id=?")
+      .bind(Date.now() - 1, key.key.id)
+      .run();
+    expect(
+      await resolveMcpAuthorization(context, request(key.token)),
+    ).toBeNull();
+    await fixture.binding
+      .prepare("UPDATE agent_api_keys SET expires_at=? WHERE id=?")
+      .bind(Date.now() + 60000, key.key.id)
+      .run();
+    await store.revoke("root", key.key.id);
+    expect(
+      await resolveMcpAuthorization(context, request(key.token)),
     ).toBeNull();
   });
 });

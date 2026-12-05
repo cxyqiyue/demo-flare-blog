@@ -15,9 +15,16 @@ export function postDto(post: {
   createdAt: DateValue;
   updatedAt: DateValue;
   publishedAt: DateValue;
+  pinnedAt?: DateValue;
   saveToken: string;
   tags?: { id: number; name: string }[];
   categoryId?: number | null;
+  skillId?: number | null;
+  authorId?: string | null;
+  author?: string | null;
+  password?: string | null;
+  passwordChannel?: string | null;
+  passwordHint?: string | null;
   contentJson?: JSONContent | null;
   isSynced?: boolean;
   hasPublicCache?: boolean;
@@ -33,11 +40,20 @@ export function postDto(post: {
     createdAt: dateDto(post.createdAt),
     updatedAt: dateDto(post.updatedAt),
     publishedAt: dateDto(post.publishedAt),
+    pinnedAt: dateDto(post.pinnedAt),
     saveToken: post.saveToken,
     tags: post.tags?.map((tag) => ({ id: tag.id, name: tag.name })) ?? [],
     categoryId: post.categoryId ?? null,
+    skillId: post.skillId ?? null,
+    authorId: post.authorId ?? null,
+    author: post.author ?? null,
+    passwordChannel: post.passwordChannel ?? null,
+    passwordHint: post.passwordHint ?? null,
+    // Post access passwords can be changed, but are never exported in automation DTOs.
+    ...(post.password !== undefined ? { hasPassword: !!post.password } : {}),
     ...(post.contentJson !== undefined
       ? {
+          contentJson: post.contentJson,
           contentMarkdown: post.contentJson
             ? jsonContentToMarkdown(post.contentJson)
             : "",
@@ -47,52 +63,6 @@ export function postDto(post: {
     ...(post.hasPublicCache !== undefined
       ? { hasPublicCache: post.hasPublicCache }
       : {}),
-  };
-}
-export function momentDto(moment: {
-  id: number;
-  content: JSONContent | null;
-  images: string[];
-  videoUrl: string | null;
-  createdAt: DateValue;
-  updatedAt: DateValue;
-  saveToken: string;
-}) {
-  return {
-    id: moment.id,
-    contentMarkdown: moment.content
-      ? jsonContentToMarkdown(moment.content)
-      : "",
-    images: moment.images,
-    videoUrl: moment.videoUrl,
-    createdAt: dateDto(moment.createdAt),
-    updatedAt: dateDto(moment.updatedAt),
-    saveToken: moment.saveToken,
-  };
-}
-export function commentDto(comment: {
-  id: number;
-  postId: number | null;
-  momentId: number | null;
-  content: JSONContent | null;
-  status: string;
-  rootId: number | null;
-  replyToCommentId: number | null;
-  createdAt: DateValue;
-  updatedAt: DateValue;
-}) {
-  return {
-    id: comment.id,
-    postId: comment.postId,
-    momentId: comment.momentId,
-    contentMarkdown: comment.content
-      ? jsonContentToMarkdown(comment.content)
-      : "",
-    status: comment.status,
-    rootId: comment.rootId,
-    replyToCommentId: comment.replyToCommentId,
-    createdAt: dateDto(comment.createdAt),
-    updatedAt: dateDto(comment.updatedAt),
   };
 }
 export function mediaDto(media: {
@@ -105,7 +75,7 @@ export function mediaDto(media: {
   height: number | null;
   createdAt: DateValue;
 }) {
-  // Access remains behind the existing live Post/media gate. Never emit a provider origin URL.
+  // Provider origins are never credentials or portable public access grants.
   return {
     id: media.id,
     key: media.key,

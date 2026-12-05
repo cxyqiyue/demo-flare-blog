@@ -121,7 +121,7 @@ export function pairDto(row: PairRow, now = Date.now()) {
 }
 
 /** Guard each write using live D1 state, independently of cookie/session caches. */
-const LIVE_ACTOR = `(SELECT 1 FROM user u WHERE u.id = ? AND (u.role = 'admin' OR lower(trim(u.email)) = ?) AND (COALESCE(u.banned, 0) = 0 OR (u.ban_expires IS NOT NULL AND u.ban_expires <= ?)))`;
+const LIVE_ACTOR = `(SELECT 1 FROM user u WHERE u.id = ? AND lower(trim(u.email)) = ? AND (COALESCE(u.banned, 0) = 0 OR (u.ban_expires IS NOT NULL AND u.ban_expires <= ?)))`;
 const ACTIVE_COUNT = `(SELECT count(*) FROM agent_api_keys k WHERE k.owner_id = ? AND k.revoked_at IS NULL AND k.expires_at > ?)`;
 const CANCELLED = `(SELECT 1 FROM agent_connection_cancellations WHERE owner_id = ? AND request_id = ?)`;
 export class AgentConnectionStore {
@@ -359,6 +359,9 @@ export class AgentConnectionStore {
       .prepare("SELECT * FROM agent_pairings WHERE code_hash = ?")
       .bind(await digestSecret(normalizePairingCode(code)))
       .first<PairRow>();
+  }
+  async pairingForCode(code: string) {
+    return this.byCode(code);
   }
   async exchangeStatus(code: string, requestId: string) {
     const row = await this.byCode(code);

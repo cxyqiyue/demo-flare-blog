@@ -1,11 +1,12 @@
 import { eq } from "drizzle-orm";
 import type { Context } from "hono";
-import { isAdmin, isSuperAdmin } from "@/lib/auth/access";
+import { isSuperAdmin } from "@/lib/auth/access";
 import { getActiveSession } from "@/lib/auth/session";
 import type { DB } from "@/lib/db";
 import { user } from "@/lib/db/schema/auth.table";
 import { serverEnv } from "@/lib/env/server.env";
-import { AGENT_SCOPES, AgentApiError, type AgentScope } from "./contracts";
+import { type AutomationIdentity, AutomationStore } from "./automation";
+import { AgentApiError, type AgentScope } from "./contracts";
 import {
   AgentConnectionStore,
   constantTimeEqual,
@@ -18,6 +19,7 @@ export type AgentPrincipal = {
   scopes: AgentScope[];
   keyId: string | null;
   authType: "key" | "browser";
+  automation?: AutomationIdentity;
 };
 export type AgentHonoEnv = {
   Bindings: Env;
@@ -27,6 +29,7 @@ export type AgentContext = Context<AgentHonoEnv>;
 export function connectionStore(env: Env) {
   return new AgentConnectionStore(env.DB, serverEnv(env).ADMIN_EMAIL);
 }
+/** Every automation entry requires the current super-administrator, including after demotion/ban. */
 export function isLiveAdmin(
   actor: {
     role?: string | null;
@@ -40,23 +43,32 @@ export function isLiveAdmin(
   const until =
     actor.banExpires == null ? null : new Date(actor.banExpires).getTime();
   return (
-    isAdmin(actor, env) && !(actor.banned && (until === null || until > now))
+    isSuperAdmin(actor, env) &&
+    !(actor.banned && (until === null || until > now))
   );
 }
 export async function keyPrincipal(
   db: DB,
   env: Env,
   token: string,
+  transport: "http" | "mcp" = "http",
 ): Promise<AgentPrincipal | null> {
   const match = /^afk_([a-f0-9]{24})\.[a-f0-9]{64}$/.exec(token);
   if (!match) return null;
-  const store = connectionStore(env);
-  const key = await store.findKey(match[1]);
+  const key = await connectionStore(env).findKey(match[1]);
   if (
     !key ||
     key.revoked_at !== null ||
     key.expires_at <= Date.now() ||
     !constantTimeEqual(key.secret_hash, await digestSecret(token))
+  )
+    return null;
+  const policy = await new AutomationStore(env.DB).binding("key", key.id);
+  if (
+    !policy ||
+    (transport === "mcp"
+      ? policy.mode !== "mcp"
+      : !["api", "skill"].includes(policy.mode))
   )
     return null;
   const actor = await db.query.user.findFirst({
@@ -88,47 +100,83 @@ export async function keyPrincipal(
     scopes: readScopes(key.scopes),
     keyId: key.id,
     authType: "key",
+    automation: {
+      ownerId: actor.id,
+      keyId: key.id,
+      mode: policy.mode,
+      generation: policy.generation,
+    },
   };
 }
-/** A supplied Authorization header is authoritative; cookies never repair or elevate it. */
+/** Revalidate long-lived MCP calls without retaining the original bearer secret. */
+export async function refreshMcpPrincipal(
+  db: DB,
+  env: Env,
+  identity: AutomationIdentity,
+): Promise<AgentPrincipal | null> {
+  if (identity.mode !== "mcp") return null;
+  const key = await connectionStore(env).findKey(identity.keyId);
+  if (
+    !key ||
+    key.owner_id !== identity.ownerId ||
+    key.revoked_at !== null ||
+    key.expires_at <= Date.now()
+  )
+    return null;
+  const binding = await new AutomationStore(env.DB).binding("key", key.id);
+  if (
+    !binding ||
+    binding.mode !== "mcp" ||
+    binding.generation !== identity.generation
+  )
+    return null;
+  const actor = await db.query.user.findFirst({
+    where: eq(user.id, key.owner_id),
+  });
+  if (!actor || !isLiveAdmin(actor, env)) return null;
+  const createdAt = new Date(key.created_at);
+  return {
+    session: {
+      user: {
+        ...actor,
+        role: actor.role ?? "user",
+        banned: actor.banned ?? false,
+        banExpires:
+          actor.banExpires == null ? null : new Date(actor.banExpires),
+      },
+      session: {
+        id: `agent:${key.id}`,
+        token: "",
+        userId: actor.id,
+        createdAt,
+        updatedAt: createdAt,
+        expiresAt: new Date(key.expires_at),
+        ipAddress: null,
+        userAgent: null,
+        impersonatedBy: null,
+      },
+    },
+    keyId: key.id,
+    authType: "key",
+    scopes: readScopes(key.scopes),
+    automation: identity,
+  };
+}
+/** Article endpoints accept only a transport-bound key. Cookies cannot elevate or bypass it. */
 export async function resolvePrincipal(
   c: AgentContext,
 ): Promise<AgentPrincipal> {
-  const authorization = c.req.header("authorization");
-  if (authorization !== undefined) {
-    const match = /^Bearer\s+(\S+)$/i.exec(authorization);
-    const principal = match
-      ? await keyPrincipal(c.get("db"), c.env, match[1])
-      : null;
-    if (!principal)
-      throw new AgentApiError(
-        "UNAUTHORIZED",
-        401,
-        "A valid, unexpired Agent API key is required.",
-      );
-    return principal;
-  }
-  const session = await getActiveSession(c.get("auth"), c.req.raw.headers);
-  if (!session)
+  const match = /^Bearer\s+(\S+)$/i.exec(c.req.header("authorization") ?? "");
+  const principal = match
+    ? await keyPrincipal(c.get("db"), c.env, match[1])
+    : null;
+  if (!principal)
     throw new AgentApiError(
       "UNAUTHORIZED",
       401,
-      "Sign in or supply an Agent API key.",
+      "A current connection for the enabled article automation mode is required.",
     );
-  if (!isLiveAdmin(session.user, c.env))
-    throw new AgentApiError(
-      "FORBIDDEN",
-      403,
-      "Administrator access is required.",
-    );
-  if (c.req.method !== "GET" && c.req.method !== "HEAD")
-    requireSameOrigin(c.req.raw);
-  return {
-    session,
-    scopes: [...AGENT_SCOPES],
-    keyId: null,
-    authType: "browser",
-  };
+  return principal;
 }
 export function requireSameOrigin(request: Request) {
   if (
@@ -141,7 +189,7 @@ export function requireSameOrigin(request: Request) {
       "Use a same-origin browser request.",
     );
 }
-/** Key management never accepts bearer auth, including requests carrying a valid cookie too. */
+/** Key management never accepts bearer auth, even with a valid cookie. Recovery remains owner-scoped. */
 export async function browserSession(
   c: AgentContext,
   mint = false,
@@ -161,12 +209,11 @@ export async function browserSession(
       401,
       "Sign in to manage connections.",
     );
-  // Deliberately permit list/revoke/cancel after an administrator loses their role.
   if (mint && !isLiveAdmin(session.user, c.env))
     throw new AgentApiError(
       "FORBIDDEN",
       403,
-      "Administrator access is required to create a connection.",
+      "Current super-administrator access is required.",
     );
   return session;
 }
@@ -174,17 +221,16 @@ export function requireScope(
   principal: AgentPrincipal,
   scope: AgentScope,
   env: Env,
-  superAdmin = false,
+  _superAdmin = true,
 ) {
   if (
     !principal.scopes.includes(scope) ||
-    !isLiveAdmin(principal.session.user, env) ||
-    (superAdmin && !isSuperAdmin(principal.session.user, env))
+    !isLiveAdmin(principal.session.user, env)
   )
     throw new AgentApiError(
       "FORBIDDEN",
       403,
-      "This scope and current account permission are required.",
+      "This scope and current super-administrator permission are required.",
     );
 }
 export async function rateLimit(
@@ -203,6 +249,17 @@ export async function rateLimit(
     ]);
   if (principal?.keyId)
     identifiers.push([`agent-api:key:${principal.keyId}:${operation}`, 40]);
+  // One owner-wide write budget applies across transports, actions and credential rotation.
+  if (
+    principal &&
+    c.req.method !== "GET" &&
+    c.req.method !== "HEAD" &&
+    !operation.startsWith("connections:")
+  )
+    identifiers.push([
+      `article-automation:owner:${principal.session.user.id}:write`,
+      12,
+    ]);
   for (const [identifier, capacity] of identifiers) {
     const limiter = c.env.RATE_LIMITER.get(
       c.env.RATE_LIMITER.idFromName(identifier),
@@ -231,10 +288,10 @@ export function serviceContext(c: AgentContext) {
     );
   return {
     db: c.get("db"),
-    auth: c.get("auth"),
     env: c.env,
     session: principal.session,
     principal: { subject: principal.session.user.id },
+    automation: principal.automation,
     viewer: {
       userId: principal.session.user.id,
       isSuperAdmin: isSuperAdmin(principal.session.user, c.env),

@@ -3,6 +3,7 @@ import { createFileRoute, useBlocker } from "@tanstack/react-router";
 import type { LucideIcon } from "lucide-react";
 import {
   BellRing,
+  BookOpen,
   Check,
   Cloud,
   Cpu,
@@ -25,6 +26,7 @@ import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import ConfirmationModal from "@/components/ui/confirmation-modal";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { AutomationSettingsSection } from "@/features/agent-api/components/automation-settings-section";
 import { AiSettingsSection } from "@/features/ai/components/ai-settings-section";
 import { useAiConnection } from "@/features/ai/hooks/use-ai-connection";
 import { ChallengeSettingsSection } from "@/features/challenge/components/challenge-settings-section";
@@ -57,7 +59,6 @@ import { EmailServiceSection } from "@/features/email/components/email-service-s
 import { useEmailConnection } from "@/features/email/hooks/use-email-connection";
 import { ImageHostingSettingsSection } from "@/features/image-hosting/components/image-hosting-settings-section";
 import { useImageHostingConnection } from "@/features/image-hosting/hooks/use-image-hosting-connection";
-import { OAuthClientsSection } from "@/features/oauth-clients/components/oauth-clients-section";
 import { SubscriptionSettingsSection } from "@/features/subscription/components/subscription-settings-section";
 import {
   FlareAdminHeader,
@@ -90,6 +91,7 @@ const SettingsSearchSchema = z.object({
       "storage",
       "maintenance",
       "integrations",
+      "agent-skill",
     ])
     .catch("site")
     .optional(),
@@ -183,7 +185,12 @@ function RouteComponent() {
     {
       value: "integrations",
       icon: KeyRound,
-      label: m.settings_tab_mcp(),
+      label: m.automation_settings_integrations_tab(),
+    },
+    {
+      value: "agent-skill",
+      icon: BookOpen,
+      label: m.automation_settings_skill_tab(),
     },
   ] as const;
   const { section: linkedSection = "site" } = SettingsSearchSchema.parse(
@@ -537,9 +544,16 @@ function RouteComponent() {
       {
         value: "integrations",
         icon: KeyRound,
-        title: m.settings_mcp_title(),
-        desc: m.settings_mcp_desc(),
-        children: <OAuthClientsSection canRename />,
+        title: m.automation_settings_integrations_title(),
+        desc: m.automation_settings_integrations_desc(),
+        children: <AutomationSettingsSection />,
+      },
+      {
+        value: "agent-skill",
+        icon: BookOpen,
+        title: m.automation_settings_skill_title(),
+        desc: m.automation_settings_skill_desc(),
+        children: <AutomationSettingsSection skill />,
       },
     ];
 
@@ -906,15 +920,26 @@ function RouteComponent() {
             <TabsContent value="integrations" className="mt-0 space-y-10">
               <div className="space-y-2 pb-6 border-b border-border/30">
                 <h2 className="text-2xl font-serif font-medium tracking-tight">
-                  {m.settings_mcp_title()}
+                  {m.automation_settings_integrations_title()}
                 </h2>
                 <p className="text-sm text-muted-foreground">
-                  {m.settings_mcp_desc()}
+                  {m.automation_settings_integrations_desc()}
                 </p>
               </div>
-              <OAuthClientsSection canRename />
+              <AutomationSettingsSection />
             </TabsContent>
 
+            <TabsContent value="agent-skill" className="mt-0 space-y-10">
+              <div className="space-y-2 border-b border-border/30 pb-6">
+                <h2 className="text-2xl font-serif font-medium tracking-tight">
+                  {m.automation_settings_skill_title()}
+                </h2>
+                <p className="text-sm text-muted-foreground">
+                  {m.automation_settings_skill_desc()}
+                </p>
+              </div>
+              <AutomationSettingsSection skill />
+            </TabsContent>
             <TabsContent value="email" className="mt-0 space-y-10">
               <div className="space-y-2 pb-6 border-b border-border/30">
                 <h2 className="text-2xl font-serif font-medium tracking-tight">

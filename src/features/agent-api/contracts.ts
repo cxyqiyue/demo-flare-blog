@@ -1,36 +1,31 @@
 import { z } from "zod";
-import { isSafeMomentImage } from "./images";
+import { NullableJsonContentSchema } from "@/features/posts/schema/json-content.schema";
 
+/** Automation credentials can operate only on the Post editor surface. */
 export const AGENT_SCOPES = [
   "posts:read",
   "posts:write",
-  "moments:read",
-  "moments:write",
   "taxonomy:read",
-  "taxonomy:write",
-  "comments:read",
-  "comments:write",
-  "media:read",
   "media:write",
-  "analytics:read",
 ] as const;
 export type AgentScope = (typeof AGENT_SCOPES)[number];
 export const DEFAULT_AGENT_SCOPES: AgentScope[] = [
   "posts:read",
-  "moments:read",
   "taxonomy:read",
-  "comments:read",
-  "media:read",
-  "analytics:read",
 ];
 export const ScopeSchema = z.enum(AGENT_SCOPES);
-export const IdSchema = z.coerce
-  .number()
-  .int()
-  .positive()
-  .max(Number.MAX_SAFE_INTEGER);
+export const IdSchema = z
+  .union([z.number(), z.string()])
+  .pipe(
+    z.coerce
+      .number<string | number>()
+      .int()
+      .positive()
+      .max(Number.MAX_SAFE_INTEGER),
+  );
 export const SaveTokenSchema = z.string().min(1).max(256);
 export const RequestIdSchema = z.uuid();
+export const ApprovalIdSchema = z.uuid();
 export const KeyInputSchema = z
   .object({
     name: z.string().trim().min(1).max(80),
@@ -46,7 +41,10 @@ export const KeyInputSchema = z
   .strict();
 export type KeyInput = z.infer<typeof KeyInputSchema>;
 export const PairExchangeSchema = z
-  .object({ code: z.string().min(20).max(80), requestId: RequestIdSchema })
+  .object({
+    code: z.string().min(20).max(80),
+    requestId: RequestIdSchema,
+  })
   .strict();
 export const PageSchema = z
   .object({
@@ -58,6 +56,10 @@ export const PostListSchema = PageSchema.extend({
   status: z.enum(["draft", "published"]).optional(),
   search: z.string().max(200).optional(),
 }).strict();
+export const PostContentJsonSchema = NullableJsonContentSchema.refine(
+  (value) => JSON.stringify(value).length <= 500000,
+  "Post editor content may not exceed 500000 characters",
+);
 const PostFieldsSchema = z
   .object({
     title: z.string().max(300).optional(),
@@ -69,28 +71,59 @@ const PostFieldsSchema = z
       .regex(/^[\p{L}\p{N}_-]+$/u)
       .optional(),
     contentMarkdown: z.string().max(500000).optional(),
+    contentJson: PostContentJsonSchema.optional(),
     readTimeInMinutes: z.number().int().min(1).max(10000).optional(),
-    status: z.enum(["draft", "published"]).optional(),
     publishedAt: z.iso.datetime({ offset: true }).nullable().optional(),
+    pinnedAt: z.iso.datetime({ offset: true }).nullable().optional(),
     visibility: z.enum(["public", "private", "password"]).optional(),
-    password: z.string().min(1).max(200).nullable().optional(),
+    password: z.string().max(512).optional(),
+    passwordChannel: z.string().max(2000).nullable().optional(),
+    passwordHint: z.string().max(5000).nullable().optional(),
     tagIds: z.array(IdSchema).max(100).optional(),
     categoryId: IdSchema.nullable().optional(),
+    skillId: IdSchema.nullable().optional(),
+    authorId: z.string().min(1).max(128).nullable().optional(),
   })
   .strict();
-export const PostCreateSchema = PostFieldsSchema;
-export const PostUpdateSchema = z
+function oneContentRepresentation(value: {
+  contentMarkdown?: string;
+  contentJson?: unknown;
+}) {
+  return value.contentMarkdown === undefined || value.contentJson === undefined;
+}
+export const PostCreateSchema = PostFieldsSchema.extend({
+  status: z.literal("draft").optional(),
+})
+  .strict()
+  .refine(
+    oneContentRepresentation,
+    "Choose contentMarkdown or contentJson, not both",
+  );
+export const PostPatchFieldsSchema = PostFieldsSchema.refine(
+  oneContentRepresentation,
+  "Choose contentMarkdown or contentJson, not both",
+)
+  .refine(
+    (value) => Object.values(value).some((field) => field !== undefined),
+    "At least one field is required",
+  )
+  .refine(
+    (value) =>
+      value.pinnedAt === undefined ||
+      Object.keys(value).filter(
+        (key) => value[key as keyof typeof value] !== undefined,
+      ).length === 1,
+    "Send pinnedAt separately so its Post action authorization cannot be reused for other edits",
+  );
+export const TokenInputSchema = z
   .object({
     saveToken: SaveTokenSchema,
-    data: PostFieldsSchema.refine(
-      (value) => Object.keys(value).length > 0,
-      "At least one field is required",
-    ),
+    approvalId: ApprovalIdSchema.optional(),
   })
   .strict();
-export const TokenInputSchema = z
-  .object({ saveToken: SaveTokenSchema })
-  .strict();
+export const PostUpdateSchema = TokenInputSchema.extend({
+  data: PostPatchFieldsSchema,
+}).strict();
 export const PostActionSchema = TokenInputSchema.extend({
   action: z.enum(["publish", "unpublish", "sync"]),
   clientToday: z
@@ -107,55 +140,39 @@ export const TaxonomyAssignmentSchema = TokenInputSchema.extend({
     (value) => value.tagIds !== undefined || value.categoryId !== undefined,
     "An assignment is required",
   );
-export const MomentImageSchema = z
-  .string()
-  .max(2000)
-  .refine(isSafeMomentImage, "Use an HTTP(S) URL or a safe /images/ path");
-export const MomentFieldsSchema = z
+export const SetTaxonomySchema = TaxonomyAssignmentSchema;
+export const ManualRevisionSchema = TokenInputSchema;
+export const PostUploadSchema = TokenInputSchema;
+export const GenerateSlugSchema = z
   .object({
-    contentMarkdown: z.string().max(100000),
-    images: z.array(MomentImageSchema).max(9).default([]),
-    videoUrl: z.string().max(2000).nullable().optional(),
+    title: z.string().max(300).optional(),
+    excludeId: IdSchema.optional(),
   })
   .strict();
-export const MomentUpdateSchema = MomentFieldsSchema.extend({
-  saveToken: SaveTokenSchema,
-}).strict();
-export const TagInputSchema = z
-  .object({ name: z.string().trim().min(1).max(100) })
-  .strict();
-export const CommentListSchema = PageSchema.extend({
-  status: z
-    .enum(["pending", "published", "deleted", "verifying", "blocked"])
-    .optional(),
-  postId: IdSchema.optional(),
-  momentId: IdSchema.optional(),
-}).strict();
-export const CommentCreateSchema = z
+export const PreviewSummarySchema = z
   .object({
-    postId: IdSchema.optional(),
-    momentId: IdSchema.optional(),
-    content: z.string().trim().min(1).max(10000),
-    rootId: IdSchema.optional(),
-    replyToCommentId: IdSchema.optional(),
+    contentMarkdown: z.string().max(500000).optional(),
+    contentJson: PostContentJsonSchema.optional(),
   })
   .strict()
   .refine(
-    (data) => Number(!!data.postId) + Number(!!data.momentId) === 1,
-    "Exactly one target is required",
+    oneContentRepresentation,
+    "Choose contentMarkdown or contentJson, not both",
+  )
+  .refine(
+    (value) =>
+      value.contentMarkdown !== undefined || value.contentJson !== undefined,
+    "Post content is required",
   );
-export const CommentModerateSchema = z
-  .object({ status: z.enum(["pending", "published", "deleted", "blocked"]) })
+export const GenerateArticleSchema = z
+  .object({
+    outline: z.string().min(1).max(20000),
+    title: z.string().max(200).optional(),
+    language: z.string().max(50).optional(),
+    tone: z.string().max(50).optional(),
+    targetLength: z.number().int().positive().max(20000).optional(),
+  })
   .strict();
-export const MediaListSchema = PageSchema.extend({
-  offset: z.coerce
-    .number()
-    .int()
-    .min(0)
-    .max(Number.MAX_SAFE_INTEGER)
-    .default(0),
-  search: z.string().max(200).optional(),
-}).strict();
 
 export type ErrorStatus =
   | 400

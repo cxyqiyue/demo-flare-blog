@@ -153,6 +153,9 @@ export async function createPostRevision(
     return err({ reason: "POST_NOT_FOUND" });
   }
 
+  if (data.saveToken !== undefined && data.saveToken !== post.saveToken)
+    return err({ reason: "POST_SAVE_CONFLICT" });
+
   const snapshot = toRevisionSnapshot(post);
   const snapshotHash = await hashSnapshot(snapshot);
 

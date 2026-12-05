@@ -1,8 +1,5 @@
-import type { JSONContent } from "@tiptap/react";
-import { and, asc, desc, eq } from "drizzle-orm";
+import { asc } from "drizzle-orm";
 import type { z } from "zod";
-import * as Comments from "@/features/comments/comments.service";
-import * as Dashboard from "@/features/dashboard/service/dashboard.service";
 import { markdownToJsonContent } from "@/features/import-export/utils/markdown-parser";
 import { jsonContentToMarkdown } from "@/features/import-export/utils/markdown-serializer";
 import {
@@ -10,31 +7,59 @@ import {
   MAX_FILE_SIZE,
 } from "@/features/media/media.schema";
 import * as Media from "@/features/media/service/media.service";
-import { CreateMomentInputSchema } from "@/features/moments/moments.schema";
-import * as Moments from "@/features/moments/moments.service";
 import type { UpdatePostInput } from "@/features/posts/schema/posts.schema";
 import * as Revisions from "@/features/posts/services/post-revisions.service";
 import * as Posts from "@/features/posts/services/posts.service";
 import * as Tags from "@/features/tags/tags.service";
-import { isSuperAdmin } from "@/lib/auth/access";
 import { CategoriesTable } from "@/lib/db/schema/categories.table";
-import { MomentsTable } from "@/lib/db/schema/moments.table";
+import { type ArticleAction, AutomationStore } from "./automation";
 import {
   AgentApiError,
-  type CommentCreateSchema,
-  type MomentFieldsSchema,
-  type MomentUpdateSchema,
-  type PostActionSchema,
-  type PostCreateSchema,
-  type PostUpdateSchema,
+  GenerateArticleSchema,
+  GenerateSlugSchema,
+  PostActionSchema,
+  PostCreateSchema,
+  type PostPatchFieldsSchema,
+  PostUpdateSchema,
+  PostUploadSchema,
+  PreviewSummarySchema,
+  TaxonomyAssignmentSchema,
+  TokenInputSchema,
   unwrapResult,
 } from "./contracts";
-import { commentDto, dateDto, mediaDto, momentDto, postDto } from "./dto";
+import { dateDto, mediaDto, postDto } from "./dto";
 import type { serviceContext } from "./security";
 
-type Context = ReturnType<typeof serviceContext>;
+type Context = Omit<ReturnType<typeof serviceContext>, "auth">;
 function notFound(): never {
-  throw new AgentApiError("NOT_FOUND", 404, "Resource not found.");
+  throw new AgentApiError("NOT_FOUND", 404, "Post or Post revision not found.");
+}
+function automationIdentity(context: Context) {
+  if (!context.automation)
+    throw new AgentApiError(
+      "AUTOMATION_REQUIRED",
+      403,
+      "Use an authenticated Post automation connection.",
+    );
+  return context.automation;
+}
+async function authorizeWrite(
+  context: Context,
+  postId: number,
+  input: z.infer<typeof TokenInputSchema>,
+  action: ArticleAction,
+  revisionId?: number,
+) {
+  await new AutomationStore(context.env.DB).authorizeWrite(
+    automationIdentity(context),
+    {
+      postId,
+      saveToken: input.saveToken,
+      action,
+      ...(input.approvalId ? { approvalId: input.approvalId } : {}),
+      ...(revisionId === undefined ? {} : { revisionId }),
+    },
+  );
 }
 export async function readPost(context: Context, id: number) {
   const post = await Posts.findPostById(context, { id });
@@ -69,17 +94,13 @@ export async function listPosts(
     limit: input.limit,
   };
 }
-/** Preserve actual newlines and literal escapes exactly as received from JSON. */
+/** Preserve literal escapes; rich editor JSON is never round-tripped through Markdown. */
 export async function postFields(
-  input: z.infer<typeof PostCreateSchema>,
+  input:
+    | z.infer<typeof PostCreateSchema>
+    | z.infer<typeof PostPatchFieldsSchema>,
 ): Promise<UpdatePostInput["data"]> {
-  const {
-    contentMarkdown,
-    publishedAt,
-    password,
-    readTimeInMinutes,
-    ...fields
-  } = input;
+  const { contentMarkdown, publishedAt, pinnedAt, ...fields } = input;
   return {
     ...fields,
     ...(contentMarkdown !== undefined
@@ -88,21 +109,30 @@ export async function postFields(
     ...(publishedAt !== undefined
       ? { publishedAt: publishedAt === null ? null : new Date(publishedAt) }
       : {}),
-    ...(password !== undefined ? { password: password ?? "" } : {}),
-    ...(readTimeInMinutes !== undefined && readTimeInMinutes !== null
-      ? { readTimeInMinutes }
+    ...(pinnedAt !== undefined
+      ? { pinnedAt: pinnedAt === null ? null : new Date(pinnedAt) }
       : {}),
   };
 }
 export async function createPost(
   context: Context,
-  input: z.infer<typeof PostCreateSchema>,
+  raw: z.infer<typeof PostCreateSchema>,
 ) {
-  // Parse/conversion precedes allocating a draft, so invalid Markdown cannot leave a draft behind.
+  const input = PostCreateSchema.parse(raw);
+  const identity = automationIdentity(context);
+  // Validate/convert before allocating. The seed is owned by the real actor.
   const data = await postFields(input);
   const { id } = await Posts.createEmptyPost(context);
+  // Failure leaves an uneditable draft; never return it as an approved working Post.
+  await new AutomationStore(context.env.DB).recordDraft(identity, id);
   const current = await readPost(context, id);
-  if (Object.keys(data).length)
+  if (Object.keys(data).length) {
+    await authorizeWrite(
+      context,
+      id,
+      { saveToken: current.saveToken },
+      "update",
+    );
     unwrapResult(
       await Posts.updatePost(context, {
         id,
@@ -110,27 +140,42 @@ export async function createPost(
         data,
       }),
     );
+  }
   return readPost(context, id);
 }
 export async function updatePost(
   context: Context,
   id: number,
-  input: z.infer<typeof PostUpdateSchema>,
+  raw: z.infer<typeof PostUpdateSchema>,
 ) {
+  const input = PostUpdateSchema.parse(raw);
+  const data = await postFields(input.data);
+  const action = input.data.pinnedAt === undefined ? "update" : "pin";
+  await authorizeWrite(context, id, input, action);
   unwrapResult(
-    await Posts.updatePost(context, {
-      id,
-      saveToken: input.saveToken,
-      data: await postFields(input.data),
-    }),
+    await Posts.updatePost(context, { id, saveToken: input.saveToken, data }),
   );
   return readPost(context, id);
+}
+export async function deletePost(
+  context: Context,
+  id: number,
+  raw: z.infer<typeof TokenInputSchema>,
+) {
+  const input = TokenInputSchema.parse(raw);
+  await authorizeWrite(context, id, input, "delete");
+  unwrapResult(
+    await Posts.deletePost(context, { id, saveToken: input.saveToken }),
+  );
+  // A deleted Post has no replacement token; return the exact consumed state token.
+  return { success: true, id, saveToken: input.saveToken };
 }
 export async function postAction(
   context: Context,
   id: number,
-  input: z.infer<typeof PostActionSchema>,
+  raw: z.infer<typeof PostActionSchema>,
 ) {
+  const input = PostActionSchema.parse(raw);
   const current = await readPost(context, id);
   if (current.saveToken !== input.saveToken)
     throw new AgentApiError(
@@ -138,6 +183,7 @@ export async function postAction(
       409,
       "Read the current Post and reconcile before applying the action.",
     );
+  await authorizeWrite(context, id, input, input.action);
   let token = input.saveToken;
   const status =
     input.action === "publish"
@@ -164,6 +210,15 @@ export async function postAction(
     }),
   );
   return readPost(context, id);
+}
+export async function assignTaxonomy(
+  context: Context,
+  id: number,
+  raw: z.infer<typeof TaxonomyAssignmentSchema>,
+) {
+  const { saveToken, approvalId, ...data } =
+    TaxonomyAssignmentSchema.parse(raw);
+  return updatePost(context, id, { saveToken, approvalId, data });
 }
 export async function listRevisions(context: Context, postId: number) {
   await readPost(context, postId);
@@ -204,6 +259,7 @@ export async function readRevision(
       readTimeInMinutes: snapshot.readTimeInMinutes,
       tagIds: snapshot.tagIds,
       categoryId: snapshot.categoryId ?? null,
+      contentJson: snapshot.contentJson,
       contentMarkdown: snapshot.contentJson
         ? jsonContentToMarkdown(snapshot.contentJson)
         : "",
@@ -215,7 +271,10 @@ export async function restoreRevision(
   postId: number,
   revisionId: number,
   saveToken: string,
+  approvalId?: string,
 ) {
+  const input = TokenInputSchema.parse({ saveToken, approvalId });
+  await authorizeWrite(context, postId, input, "restore", revisionId);
   unwrapResult(
     await Revisions.restorePostRevision(context, {
       postId,
@@ -224,6 +283,49 @@ export async function restoreRevision(
     }),
   );
   return readPost(context, postId);
+}
+export async function createRevision(
+  context: Context,
+  postId: number,
+  raw: z.infer<typeof TokenInputSchema>,
+) {
+  const input = TokenInputSchema.parse(raw);
+  await authorizeWrite(context, postId, input, "backup");
+  const created = unwrapResult(
+    await Revisions.createPostRevision(context, {
+      postId,
+      saveToken: input.saveToken,
+      reason: "manual",
+    }),
+  );
+  const current = await readPost(context, postId);
+  if (!created.revision)
+    throw new AgentApiError(
+      "INTERNAL_ERROR",
+      500,
+      "The revision was not returned. Read Post history before retrying.",
+    );
+  return {
+    ...(await readRevision(context, postId, created.revision.id)),
+    saveToken: current.saveToken,
+  };
+}
+export async function deleteRevision(
+  context: Context,
+  postId: number,
+  revisionId: number,
+  raw: z.infer<typeof TokenInputSchema>,
+) {
+  const input = TokenInputSchema.parse(raw);
+  await authorizeWrite(context, postId, input, "revision-delete", revisionId);
+  const deleted = unwrapResult(
+    await Revisions.deletePostRevisions(context, {
+      postId,
+      revisionIds: [revisionId],
+      saveToken: input.saveToken,
+    }),
+  );
+  return { ...deleted, saveToken: (await readPost(context, postId)).saveToken };
 }
 export async function listTaxonomy(context: Context) {
   const [tags, categories] = await Promise.all([
@@ -238,137 +340,55 @@ export async function listTaxonomy(context: Context) {
     categories,
   };
 }
-export async function readMoment(context: Context, id: number) {
-  const row = await context.db
-    .select()
-    .from(MomentsTable)
-    .where(
-      and(
-        eq(MomentsTable.id, id),
-        isSuperAdmin(context.session.user, context.env)
-          ? undefined
-          : eq(MomentsTable.authorUserId, context.session.user.id),
-      ),
-    )
-    .get();
-  if (!row) return notFound();
-  return momentDto(row);
-}
-export async function listMoments(
+export async function generateSlug(
   context: Context,
-  input: { offset: number; limit: number },
+  raw: z.infer<typeof GenerateSlugSchema>,
 ) {
-  const rows = await context.db
-    .select()
-    .from(MomentsTable)
-    .where(
-      isSuperAdmin(context.session.user, context.env)
-        ? undefined
-        : eq(MomentsTable.authorUserId, context.session.user.id),
-    )
-    .orderBy(desc(MomentsTable.id))
-    .limit(input.limit + 1)
-    .offset(input.offset);
-  return {
-    items: rows.slice(0, input.limit).map(momentDto),
-    hasNextPage: rows.length > input.limit,
-    offset: input.offset,
-    limit: input.limit,
-  };
+  return Posts.generateSlug(context, GenerateSlugSchema.parse(raw));
 }
-async function momentFields(input: z.infer<typeof MomentFieldsSchema>) {
-  const parsed = CreateMomentInputSchema.safeParse({
-    content: await markdownToJsonContent(input.contentMarkdown),
-    images: input.images,
-    videoUrl: input.videoUrl,
-  });
-  if (!parsed.success)
-    throw new AgentApiError(
-      "VALIDATION_ERROR",
-      400,
-      "Invalid Moment content, images, or video URL.",
-    );
-  return parsed.data;
-}
-export async function createMoment(
+export async function previewSummary(
   context: Context,
-  input: z.infer<typeof MomentFieldsSchema>,
+  raw: z.infer<typeof PreviewSummarySchema>,
 ) {
-  return momentDto(
-    unwrapResult(
-      await Moments.createMoment(context, await momentFields(input)),
-    ),
-  );
+  const input = PreviewSummarySchema.parse(raw);
+  const contentJson =
+    input.contentMarkdown !== undefined
+      ? await markdownToJsonContent(input.contentMarkdown)
+      : (input.contentJson ?? null);
+  return Posts.previewSummary(context, { contentJson });
 }
-export async function updateMoment(
+export async function generateArticle(
   context: Context,
-  id: number,
-  input: z.infer<typeof MomentUpdateSchema>,
+  raw: z.infer<typeof GenerateArticleSchema>,
 ) {
-  unwrapResult(
-    await Moments.updateMoment(context, {
-      id,
-      saveToken: input.saveToken,
-      ...(await momentFields(input)),
-    }),
-  );
-  return readMoment(context, id);
-}
-export async function createComment(
-  context: Context,
-  input: z.infer<typeof CommentCreateSchema>,
-) {
-  const { content, ...target } = input;
-  const doc: JSONContent = {
-    type: "doc",
-    content: [
-      { type: "paragraph", content: [{ type: "text", text: content }] },
-    ],
-  };
-  return commentDto(
-    unwrapResult(
-      await Comments.createComment(context, { ...target, content: doc }),
-    ),
-  );
-}
-export async function analytics(context: Context) {
-  const result = await Dashboard.getDashboardStats(context);
-  return {
-    stats: {
-      pendingComments: result.stats.pendingComments,
-      publishedPosts: result.stats.publishedPosts,
-      drafts: result.stats.drafts,
-    },
-    trafficByRange: result.trafficByRange,
-  };
+  return Posts.generateArticle(context, GenerateArticleSchema.parse(raw));
 }
 export async function uploadMedia(
   context: Context,
+  postId: number,
   form: FormData,
   origin: string,
 ) {
   const keys = [...form.keys()];
   if (
-    keys.some((key) => key !== "image" && key !== "folder") ||
+    keys.some((key) => !["image", "saveToken", "approvalId"].includes(key)) ||
     new Set(keys).size !== keys.length
   )
     throw new AgentApiError(
       "VALIDATION_ERROR",
       400,
-      "Only one image and an optional folder are accepted.",
+      "Only one image, the Post saveToken and an optional approvalId are accepted.",
     );
+  const input = PostUploadSchema.safeParse({
+    saveToken: form.get("saveToken"),
+    ...(form.has("approvalId") ? { approvalId: form.get("approvalId") } : {}),
+  });
   const file = form.get("image");
-  const folder = form.get("folder") ?? "";
-  if (
-    !(file instanceof File) ||
-    typeof folder !== "string" ||
-    folder.length > 500 ||
-    /(^|\/)\.\.(\/|$)|\\/.test(folder)
-  )
+  if (!input.success || !(file instanceof File))
     throw new AgentApiError(
       "VALIDATION_ERROR",
       400,
-      "Invalid image or folder.",
+      "A Post saveToken and one image file are required.",
     );
   if (file.size > MAX_FILE_SIZE)
     throw new AgentApiError(
@@ -382,7 +402,13 @@ export async function uploadMedia(
       415,
       "Use JPEG, PNG, WebP, or GIF.",
     );
-  return mediaDto(
-    unwrapResult(await Media.upload(context, { file, folder, origin })),
+  await readPost(context, postId);
+  await authorizeWrite(context, postId, input.data, "upload");
+  const uploaded = unwrapResult(
+    await Media.upload(context, { file, folder: `posts/${postId}`, origin }),
   );
+  return {
+    ...mediaDto(uploaded),
+    saveToken: (await readPost(context, postId)).saveToken,
+  };
 }

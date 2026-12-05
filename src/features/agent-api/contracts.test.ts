@@ -1,39 +1,81 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
-  CommentCreateSchema,
+  AGENT_SCOPES,
   KeyInputSchema,
-  MomentFieldsSchema,
-  MomentUpdateSchema,
+  ManualRevisionSchema,
   PostActionSchema,
+  PostCreateSchema,
   PostUpdateSchema,
+  PostUploadSchema,
+  PreviewSummarySchema,
   TaxonomyAssignmentSchema,
   TokenInputSchema,
 } from "./contracts";
-import { commentDto, mediaDto, momentDto, postDto } from "./dto";
-import { isSafeMomentImage } from "./images";
+import { mediaDto, postDto } from "./dto";
 import { agentSpec, OPERATIONS } from "./spec";
 import { constantTimeEqual, readScopes } from "./store";
 
-// Contract tests intentionally inspect public schema shape and data projection, not source strings.
-describe("Agent v1 strict contracts", () => {
-  it("requires saveToken on every existing-content mutation and rejects server-only fields", () => {
+describe("Post-only automation contracts", () => {
+  it("requires an explicit Save Token for every existing Post mutation", () => {
     for (const [schema, body] of [
       [PostUpdateSchema, { data: { title: "next" } }],
       [TokenInputSchema, {}],
       [PostActionSchema, { action: "publish" }],
       [TaxonomyAssignmentSchema, { tagIds: [] }],
-      [MomentUpdateSchema, { contentMarkdown: "next", images: [] }],
+      [ManualRevisionSchema, {}],
+      [PostUploadSchema, {}],
     ] as const)
       expect(schema.safeParse(body).success).toBe(false);
+    expect(
+      PostUpdateSchema.safeParse({ saveToken: "known", data: {} }).success,
+    ).toBe(false);
+  });
+  it("rejects boolean and array identifiers instead of coercing them into a Post target", () => {
+    for (const id of [true, false, [1], [], { valueOf: () => 1 }]) {
+      expect(
+        PostUpdateSchema.safeParse({
+          saveToken: "known",
+          data: { categoryId: id },
+        }).success,
+      ).toBe(false);
+    }
+    expect(
+      PostUpdateSchema.parse({ saveToken: "known", data: { categoryId: "12" } })
+        .data.categoryId,
+    ).toBe(12);
+  });
+  it("accepts full editor fields while excluding internal state and implicit publication", () => {
+    expect(
+      PostUpdateSchema.parse({
+        saveToken: "known",
+        data: {
+          title: "Next",
+          summary: null,
+          slug: "next",
+          contentJson: { type: "doc", content: [] },
+          readTimeInMinutes: 3,
+          publishedAt: null,
+          visibility: "password",
+          password: "replacement",
+          passwordChannel: "contact",
+          passwordHint: "hint",
+          tagIds: [1],
+          categoryId: 2,
+          skillId: 3,
+          authorId: "user",
+        },
+      }).data,
+    ).toHaveProperty("authorId", "user");
     for (const field of [
       "passwordHash",
       "passwordCipher",
-      "authorId",
       "saveToken",
       "publicSnapshotJson",
-      "contentJson",
       "publicationGeneration",
+      "status",
+      "author",
+      "isSynced",
     ])
       expect(
         PostUpdateSchema.safeParse({
@@ -41,18 +83,50 @@ describe("Agent v1 strict contracts", () => {
           data: { title: "next", [field]: "ATTACK" },
         }).success,
       ).toBe(false);
+    expect(PostCreateSchema.safeParse({ status: "published" }).success).toBe(
+      false,
+    );
+    expect(PostCreateSchema.safeParse({ status: "draft" }).success).toBe(true);
+  });
+  it("does not mix pin authorization with content changes or rich JSON with Markdown", () => {
     expect(
-      PostUpdateSchema.safeParse({ saveToken: "known", data: {} }).success,
-    ).toBe(false);
+      PostUpdateSchema.safeParse({
+        saveToken: "known",
+        data: { pinnedAt: null },
+      }).success,
+    ).toBe(true);
     expect(
-      CommentCreateSchema.safeParse({
-        content: "comment",
-        postId: 1,
-        momentId: 2,
+      PostUpdateSchema.safeParse({
+        saveToken: "known",
+        data: { pinnedAt: null, title: "next" },
       }).success,
     ).toBe(false);
+    for (const schema of [PostCreateSchema, PreviewSummarySchema])
+      expect(
+        schema.safeParse({ contentMarkdown: "text", contentJson: null })
+          .success,
+      ).toBe(false);
+    expect(
+      PostUpdateSchema.safeParse({
+        saveToken: "known",
+        data: { contentJson: { text: "text", content: [] } },
+      }).success,
+    ).toBe(false);
+    expect(
+      PostUpdateSchema.safeParse({
+        saveToken: "known",
+        approvalId: crypto.randomUUID(),
+        data: { title: "next" },
+      }).success,
+    ).toBe(true);
   });
-  it("defaults read scopes and thirty days, rejects overlong lifetimes and unknown scopes", () => {
+  it("defaults to read scopes and rejects every unrelated scope", () => {
+    expect(AGENT_SCOPES).toEqual([
+      "posts:read",
+      "posts:write",
+      "taxonomy:read",
+      "media:write",
+    ]);
     const parsed = KeyInputSchema.parse({
       name: "assistant",
       requestId: crypto.randomUUID(),
@@ -63,15 +137,17 @@ describe("Agent v1 strict contracts", () => {
       expect(
         KeyInputSchema.safeParse({ ...parsed, lifetimeDays }).success,
       ).toBe(false);
-    expect(
-      KeyInputSchema.safeParse({ ...parsed, scopes: ["users:write"] }).success,
-    ).toBe(false);
-    expect(
-      KeyInputSchema.safeParse({
-        ...parsed,
-        scopes: ["posts:read", "posts:read"],
-      }).data?.scopes,
-    ).toEqual(["posts:read"]);
+    for (const scope of [
+      "users:write",
+      "moments:read",
+      "comments:write",
+      "analytics:read",
+      "taxonomy:write",
+      "media:read",
+    ])
+      expect(
+        KeyInputSchema.safeParse({ ...parsed, scopes: [scope] }).success,
+      ).toBe(false);
     expect(readScopes('["posts:read","users:write",42,"posts:read"]')).toEqual([
       "posts:read",
     ]);
@@ -79,48 +155,7 @@ describe("Agent v1 strict contracts", () => {
     expect(constantTimeEqual("a", "a")).toBe(true);
     expect(constantTimeEqual("a", "aa")).toBe(false);
   });
-  it.each([
-    "https://example.com/photo.webp",
-    "http://example.com/photo.jpg?width=400",
-    "/images/moments/photo.png",
-    "/images/图片%20测试.png",
-    "/images/folder/photo%40x.png",
-  ])("accepts safe image location %s", (image) => {
-    expect(isSafeMomentImage(image)).toBe(true);
-    expect(
-      MomentFieldsSchema.safeParse({
-        contentMarkdown: "image",
-        images: [image],
-      }).success,
-    ).toBe(true);
-  });
-  it.each([
-    "javascript:alert(1)",
-    "data:image/png;base64,xxx",
-    "file:///tmp/x.png",
-    "//host/x.png",
-    "/media/x.png",
-    "/images/../x.png",
-    "/images/%2e%2e/x.png",
-    "/images/x%2fy.png",
-    "/images/x%252fy.png",
-    "/images/x\\y.png",
-    "/images/x.png?original=true",
-    "/images/exports/private.zip",
-    "/images/%65xports/private.zip",
-    "https://user:password@example.com/x.png",
-    " https://example.com/x.png",
-    "/images/%00.png",
-  ])("rejects unsafe image location %s", (image) => {
-    expect(isSafeMomentImage(image)).toBe(false);
-    expect(
-      MomentFieldsSchema.safeParse({
-        contentMarkdown: "image",
-        images: [image],
-      }).success,
-    ).toBe(false);
-  });
-  it("projects whitelisted Post, Moment, Comment and media data without secrets or provider origins", () => {
+  it("exports editor metadata and rich JSON without plaintext passwords or storage secrets", () => {
     const base = {
       id: 1,
       createdAt: new Date(0),
@@ -128,7 +163,7 @@ describe("Agent v1 strict contracts", () => {
       passwordHash: "HASH",
       passwordCipher: "CIPHER",
       password: "SECRET",
-      authorId: "PRIVATE_OWNER",
+      authorId: "owner-id",
       user: { email: "PRIVATE_EMAIL" },
       publicSnapshotJson: { secret: true },
     };
@@ -142,27 +177,14 @@ describe("Agent v1 strict contracts", () => {
       readTimeInMinutes: 1,
       saveToken: "token",
       publishedAt: null,
-      contentJson: null,
-    });
-    const moment = momentDto({
-      ...base,
-      content: null,
-      images: [],
-      videoUrl: null,
-      saveToken: "moment-token",
-    });
-    const comment = commentDto({
-      ...base,
-      content: { type: "doc", content: [] },
-      postId: 1,
-      momentId: null,
-      status: "pending",
-      rootId: null,
-      replyToCommentId: null,
+      skillId: 2,
+      passwordHint: "hint",
+      passwordChannel: "contact",
+      contentJson: { type: "doc", content: [] },
     });
     const mediaRecord = {
       ...base,
-      key: "moments/a b.png",
+      key: "posts/1/a b.png",
       fileName: "a b.png",
       mimeType: "image/png",
       sizeInBytes: 2,
@@ -171,47 +193,63 @@ describe("Agent v1 strict contracts", () => {
       url: "https://provider-secret.example/x",
     };
     const media = mediaDto(mediaRecord);
-    const serialized = JSON.stringify({ post, moment, comment, media });
     for (const secret of [
       "HASH",
       "CIPHER",
       "SECRET",
-      "PRIVATE_OWNER",
       "PRIVATE_EMAIL",
       "provider-secret",
       "publicSnapshotJson",
     ])
-      expect(serialized).not.toContain(secret);
-    expect(media.url).toBe("/images/moments/a%20b.png");
-    expect(post).toHaveProperty("saveToken", "token");
-    expect(moment).toHaveProperty("saveToken", "moment-token");
+      expect(JSON.stringify({ post, media })).not.toContain(secret);
+    expect(post).toMatchObject({
+      authorId: "owner-id",
+      skillId: 2,
+      hasPassword: true,
+      saveToken: "token",
+      passwordHint: "hint",
+    });
+    expect(post).not.toHaveProperty("password");
+    expect(post).toHaveProperty("contentJson");
+    expect(media.url).toBe("/images/posts/1/a%20b.png");
   });
 });
 
-describe("OpenAPI discovery agrees with HTTP contracts", () => {
+describe("Post OpenAPI discovery", () => {
   const spec = agentSpec();
-  type SchemaView = { [property: string]: SchemaView };
+  type View = { [property: string]: View };
   const view = JSON.parse(JSON.stringify(spec)) as {
-    paths: Record<string, Record<string, SchemaView>>;
-    components: { schemas: Record<string, SchemaView> };
+    paths: Record<string, Record<string, View>>;
+    components: { schemas: Record<string, View> };
   };
-  it("includes every content route plus credential receipts and anonymous pairing", () => {
+  it("declares only Post bearer operations and browser control routes", () => {
     expect(spec.openapi).toBe("3.1.0");
     for (const [method, path, operationId] of OPERATIONS)
       expect(view.paths[path]?.[method.toLowerCase()]?.operationId).toBe(
         operationId,
       );
-    expect(
-      view.paths["/connections/receipts/{requestId}/cancel"].post[
-        "x-browser-only"
-      ],
-    ).toBe(true);
-    expect(view.paths["/pairing/exchange"].post.security).toEqual([]);
-    expect(view.paths["/connections/keys"].post.security).toEqual([
+    for (const path of [
+      "/moments",
+      "/comments",
+      "/analytics",
+      "/media",
+      "/media/delete",
+      "/taxonomy/tags",
+    ])
+      expect(view.paths).not.toHaveProperty(path);
+    expect(view.paths["/connections/approvals"].post["x-browser-only"]).toBe(
+      true,
+    );
+    expect(view.paths["/connections/policy"].put.security).toEqual([
       { browserSession: [] },
     ]);
+    expect(view.paths["/pairing/exchange"].post.security).toEqual([]);
+    expect(view.paths["/posts"].post.security).toEqual([{ agentKey: [] }]);
+    expect(
+      OPERATIONS.every(([, path]) => !path.startsWith("/connections/")),
+    ).toBe(true);
   });
-  it("declares required numeric path parameters and schema-backed success/error responses", () => {
+  it("declares exact numeric Post/revision paths, action authorization and guarded writes", () => {
     const read = view.paths["/posts/{id}/revisions/{revisionId}"].get;
     expect(read.parameters).toEqual(
       expect.arrayContaining([
@@ -228,43 +266,56 @@ describe("OpenAPI discovery agrees with HTTP contracts", () => {
         }),
       ]),
     );
-    expect(view.paths["/posts"].post.responses).toHaveProperty("201");
-    expect(
-      read.responses["200"].content["application/json"].schema.properties.data
-        .$ref,
-    ).toBe("#/components/schemas/readRevision");
-    expect(read.responses["409"].content["application/json"].schema.$ref).toBe(
-      "#/components/schemas/Error",
+    expect(view.paths["/connections/posts/{id}"].get.parameters).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          name: "id",
+          schema: expect.objectContaining({ type: "integer" }),
+        }),
+      ]),
     );
-    expect(read.responses["429"].headers).toHaveProperty("Retry-After");
     expect(view.paths["/posts/{id}/taxonomy"].put["x-required-scopes"]).toEqual(
-      ["taxonomy:write", "posts:write"],
+      ["posts:write"],
     );
-  });
-  it("documents multipart binary images rather than an absent or JSON body", () => {
-    const content = view.paths["/media"].post.requestBody.content;
-    expect(content["multipart/form-data"].schema).toMatchObject({
-      required: ["image"],
-      additionalProperties: false,
-      properties: {
-        image: { type: "string", format: "binary" },
-        folder: { maxLength: 500 },
-      },
-    });
-    expect(content).not.toHaveProperty("application/json");
+    expect(view.paths["/posts/{id}/media"].post["x-required-scopes"]).toEqual([
+      "media:write",
+      "posts:write",
+    ]);
+    expect(
+      view.paths["/posts/{id}/revisions/{revisionId}"].delete["x-post-action"],
+    ).toBe("revision-delete");
+    expect(read.responses["429"].headers).toHaveProperty("Retry-After");
     expect(
       view.paths["/posts/{id}"].patch.requestBody.content["application/json"]
         .schema.required,
     ).toContain("saveToken");
   });
-  it("serializes Zod inputs without transforms or schema-generation failures", () => {
+  it("requires a Post-bound multipart image without caller-chosen storage folder", () => {
+    const content = view.paths["/posts/{id}/media"].post.requestBody.content;
+    expect(content["multipart/form-data"].schema).toMatchObject({
+      required: ["image", "saveToken"],
+      additionalProperties: false,
+      properties: {
+        image: { type: "string", format: "binary" },
+        approvalId: { type: "string", format: "uuid" },
+      },
+    });
+    expect(content["multipart/form-data"].schema.properties).not.toHaveProperty(
+      "folder",
+    );
+    expect(content).not.toHaveProperty("application/json");
+  });
+  it("serializes recursive rich content and strict DTOs without schema failures", () => {
     expect(() => JSON.stringify(agentSpec())).not.toThrow();
     expect(z.toJSONSchema(KeyInputSchema, { io: "input" })).toHaveProperty(
       "properties",
     );
     expect(view.components.schemas.Post.additionalProperties).toBe(false);
-    expect(view.components.schemas.Comment.properties).not.toHaveProperty(
-      "email",
+    expect(view.components.schemas.Post.properties).not.toHaveProperty(
+      "password",
+    );
+    expect(view.components.schemas.Post.properties).toHaveProperty(
+      "contentJson",
     );
   });
 });

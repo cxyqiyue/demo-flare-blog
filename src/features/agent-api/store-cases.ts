@@ -32,7 +32,7 @@ export function connectionStoreCases(
       .bind(
         owner,
         owner,
-        `${owner}@example.com`,
+        "root@example.com",
         now,
         now,
         other,
@@ -57,6 +57,38 @@ export function connectionStoreCases(
         .first("n"),
     );
   describe("credential storage and durable recovery", () => {
+    it("rejects ordinary administrators at the SQL issuance guard", async () => {
+      await expect(store.mint(other, input())).rejects.toMatchObject({
+        code: "ISSUANCE_NOT_ALLOWED",
+      });
+      await expect(store.createPairing(other, input())).rejects.toMatchObject({
+        code: "ISSUANCE_NOT_ALLOWED",
+      });
+      expect(
+        await scalar(
+          "SELECT count(*) n FROM agent_api_keys WHERE owner_id=?",
+          other,
+        ),
+      ).toBe(0);
+      expect(
+        await scalar(
+          "SELECT count(*) n FROM agent_pairings WHERE owner_id=?",
+          other,
+        ),
+      ).toBe(0);
+    });
+    it("identifies the super-administrator by normalized configured email, independently of role", async () => {
+      await fixture.binding
+        .prepare(
+          "UPDATE user SET email='  ROOT@Example.com  ',role=NULL WHERE id=?",
+        )
+        .bind(owner)
+        .run();
+      await expect(store.mint(owner, input())).resolves.toHaveProperty("token");
+      await expect(store.createPairing(owner, input())).resolves.toHaveProperty(
+        "code",
+      );
+    });
     it("stores hashes only and defaults to thirty days, with one-time metadata-only receipts", async () => {
       const intent = input();
       const result = await store.mint(owner, intent);
@@ -166,7 +198,9 @@ export function connectionStoreCases(
       ).rejects.toMatchObject({ code: "PAIRING_UNAVAILABLE" });
       const pending = await store.createPairing(owner, input());
       await fixture.binding
-        .prepare("UPDATE user SET role=NULL WHERE id=?")
+        .prepare(
+          "UPDATE user SET email='demoted@example.com',role='admin' WHERE id=?",
+        )
         .bind(owner)
         .run();
       await expect(
@@ -174,7 +208,7 @@ export function connectionStoreCases(
       ).rejects.toMatchObject({ code: "PAIRING_UNAVAILABLE" });
       await fixture.binding
         .prepare(
-          "UPDATE user SET role='admin',banned=1,ban_expires=NULL WHERE id=?",
+          "UPDATE user SET email='root@example.com',role='admin',banned=1,ban_expires=NULL WHERE id=?",
         )
         .bind(owner)
         .run();
@@ -344,7 +378,9 @@ export function connectionStoreCases(
     });
     it("demotion and permanent ban prevent new keys at the atomic SQL guard", async () => {
       await fixture.binding
-        .prepare("UPDATE user SET role=NULL WHERE id=?")
+        .prepare(
+          "UPDATE user SET email='demoted@example.com',role='admin' WHERE id=?",
+        )
         .bind(owner)
         .run();
       await expect(store.mint(owner, input())).rejects.toMatchObject({
@@ -352,7 +388,7 @@ export function connectionStoreCases(
       });
       await fixture.binding
         .prepare(
-          "UPDATE user SET role='admin',banned=1,ban_expires=NULL WHERE id=?",
+          "UPDATE user SET email='root@example.com',role='admin',banned=1,ban_expires=NULL WHERE id=?",
         )
         .bind(owner)
         .run();
