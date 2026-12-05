@@ -557,6 +557,7 @@ export async function createEmptyPost(context: OwnerContext) {
     status: "draft",
     readTimeInMinutes: 1,
     contentJson: null,
+    saveToken: crypto.randomUUID(),
     // 归属作者：Web 管理为当前登录用户；无会话的可信内部调用置空。
     authorId: context.session?.user.id ?? null,
   });

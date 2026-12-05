@@ -93,19 +93,27 @@ The boundary that lets build-selected themes replace presentation without taking
 _Avoid_: Skin, template, CSS theme
 
 **MCP Server**:
-The OAuth-protected interface that lets external AI clients manage Flare Stack Blog capabilities through structured tools. It coexists with the HTTP Agent API.
-_Avoid_: HTTP Agent API, admin API
+The `/mcp` Post editor tool interface authenticated with a current super-administrator's mode-bound Agent API Key. It is active only in MCP mode and shares Post adapters and action authorization with the HTTP transports.
+_Avoid_: General blog management API, OAuth access grant
 
 **HTTP Agent API**:
-The versioned `/api/v1` interface with explicit request/response contracts, discovery, capabilities, scoped keys, live actor checks, and required Save Tokens on supported Post/Moment mutations.
+The versioned `/api/v1` Post editor interface with explicit contracts, discovery, scoped keys, live super-administrator and mode checks, and required Save Tokens. API and Skill modes share this transport but have distinct credential bindings.
 _Avoid_: MCP Server, unrestricted database API
 
+**Automation Policy**:
+The persisted choice of Off, API, MCP or Skill and its compare-and-swap generation. One mode is active at a time; every new selection invalidates older credential, pairing, draft and approval bindings.
+_Avoid_: Client-declared mode, reusable enable flag
+
+**Post Action Approval**:
+A one-use browser grant bound to one owner, key, mode/generation, Post, Save Token, action and exact revision when applicable. It expires after ten minutes and is consumed before the shared service mutation; failure never recycles it.
+_Avoid_: Blanket write permission, Save Token
+
 **Agent API Key**:
-An expiring, revocable bearer credential owned by a User. Its scopes limit capabilities within that owner's current role and object permissions; it does not grant a role. Only a digest and non-secret metadata are persisted.
+An expiring, revocable bearer credential owned by a User. Post-only scopes intersect the owner's current super-administrator identity, active-ban state, immutable mode/generation binding and exact Post action authorization. Only a digest and non-secret metadata are persisted.
 _Avoid_: Admin session, OAuth token
 
 **Agent Pairing**:
-A short-lived, single-use code created by a real signed-in administrator browser to issue one Agent API Key. Receipt/status recovery never returns the key again.
+A short-lived, single-use code created by the current super-administrator browser to issue one mode-bound Agent API Key. Receipt/status recovery never returns the key again.
 _Avoid_: Login code, reusable credential
 
 **Import/Export Task**:
@@ -149,8 +157,8 @@ An external application authorized to access Flare Stack Blog capabilities throu
 _Avoid_: App integration
 
 **OAuth Scope**:
-A permission string that limits which blog resources an **OAuth Client** can read or write. MCP scopes and HTTP Agent key scopes belong to their respective transport contracts.
-_Avoid_: Role
+A permission string of the retained OAuth provider contract. Legacy OAuth grants do not authorize the Post-only MCP registry; current Post automation uses mode-bound Agent API Keys and exact Post action rules.
+_Avoid_: Role, Post Action Approval
 
 **Webhook Endpoint**:
 A configured external URL that receives selected admin **Notification Events**.
@@ -161,7 +169,7 @@ _Avoid_: Webhook, callback URL
 - A **Post** can have zero or more **Tags**, at most one editable **Category**, and zero or more **Post Revisions**.
 - A **Published Post** keeps a **Public Content Snapshot** independently from editable changes. Saving draft B after publishing A leaves public metadata/body/taxonomy/URL at A until another publication action.
 - A **Draft Post** does not appear in public listing, detail, or search surfaces. Current visibility/password/author and publication gates still apply to a Published Post.
-- **Save Tokens** protect Post/Moment editorial writes; **Publication Generations** independently fence Post publication work. Legacy MCP/Server Function token inputs remain optional, while supported HTTP Agent mutations require them.
+- **Save Tokens** protect Post/Moment editorial writes; **Publication Generations** independently fence Post publication work. Browser Server Function token inputs retain compatibility; all supported HTTP/Skill/MCP Post mutations require explicit tokens.
 - A **Post Revision** belongs to exactly one **Post**. Restore, taxonomy changes, revision backups, and associated Media pins share the source write's transaction guards.
 - A **Post** or **Moment** can have zero or more **Comment Threads**; a **Reply** belongs to exactly one Thread.
 - A non-admin **Comment** starts as a **Verifying Comment**. A **Pending Comment** requires admin review before becoming publicly visible.
@@ -170,9 +178,11 @@ _Avoid_: Webhook, callback URL
 - Only an approved **Friend Link** appears on the public friend-links page.
 - **System Config** contains **Site Config**. Revisioned settings use section revisions and explicit secret keep/replace/clear actions; stored secrets are not returned to browser forms.
 - A **Theme Contract** consumes prepared public data and Site Config. The default, fuwari, and flare themes share the domain boundary.
-- The **MCP Server** and **HTTP Agent API** reuse application services and preserve current role, ownership, privacy, and moderation rules.
-- An **Agent API Key** is limited by scopes intersected with the owner's live role, active-ban state, and object permissions. A bearer credential never acquires browser-cookie privileges.
-- **Agent Pairing** and key creation require an eligible browser session. A key cannot create another key or initiate/exchange a pairing; owners can still revoke their own keys after demotion through a valid browser session.
+- The **MCP Server** and **HTTP Agent API** share Post adapters and existing Post privacy, publication, revision and Media rules. They expose the Post editor only, not other blog administration.
+- An **Automation Policy** enables one of API, MCP or Skill at a time. Current generation bindings prevent an old key, pairing, draft exemption or approval from reviving after a mode selection changes.
+- An **Agent API Key** intersects Post-only scopes with live super-administrator identity, active-ban state, expiry/revocation and the current mode/generation. Browser cookies never elevate a bearer credential.
+- A connection's newly created, never-published **Draft Post** can be edited under its recorded provenance. Publication attempts seal that exemption; historical Posts and all deletions require an exact one-use **Post Action Approval**. Twelve owner-wide write requests per minute apply across transports/actions/key rotation.
+- **Agent Pairing**, key creation, policy changes and action approval require the current super-administrator browser. A key cannot create another key, initiate/manage a pairing, change policy or approve its own writes; owners retain connection recovery/revocation after demotion through a valid browser session.
 - An **Import/Export Task** can preserve editable Post content, public snapshots, taxonomy, comments, and related Media according to the archive format. Legacy publication provenance is explicit rather than guessed.
 - A **Notification Event** is delivered according to current System Config and content/recipient eligibility checks.
 - An **Admin** can manage authorized Posts, Moments, Comments, Tags, Categories, Media, System Config, and Friend Links; each entry point retains its specific restrictions.
@@ -180,7 +190,7 @@ _Avoid_: Webhook, callback URL
 - The **Search Index** includes eligible Published Posts and excludes Draft Posts. Publishing, unpublishing, deleting, or changing public taxonomy can update the Public Cache.
 - A **Scheduled Publish** becomes public only under its planned time and current publication generation.
 - **AI Moderation** processes Verifying Comments; **Traffic Metrics** can rank eligible Published Posts as popular posts.
-- An **OAuth Client** receives one or more OAuth Scopes, which limit MCP capabilities alongside current actor permissions.
+- An **OAuth Client** retains its provider contract and OAuth Scopes; those grants do not enter the Post-only **MCP Server**.
 - A **Webhook Endpoint** receives selected admin Notification Events.
 
 ## Example dialogue
@@ -196,10 +206,11 @@ _Avoid_: Webhook, callback URL
 - **Save Token** and **Publication Generation** protect different races; neither is an authorization credential.
 - **Pending Comment** and **Verifying Comment** are distinct review states.
 - "Asset" can refer to theme or static resources; use **Media** for uploaded files managed by the CMS.
-- **MCP Server**, **HTTP Agent API**, and browser Server Functions are separate transports with shared application rules and deliberately different compatibility contracts.
+- **MCP Server**, **HTTP Agent API** and Skill share a mandatory Post automation contract. Browser Server Functions remain a separate human-editing transport with their existing compatibility behavior.
 
 ## Architecture decisions
 
 - [Public/editable content separation and migration provenance](docs/adr/0002-separate-public-content-snapshots.md)
 - [Theme presentation boundary](docs/adr/0003-theme-contract-for-public-presentation.md)
 - [Optimistic writes, redacted settings, Media reservations, and Agent connections](docs/adr/0005-optimistic-writes-and-agent-connections.md)
+- [Post-only automation, exclusive modes, and exact action approvals](docs/adr/0006-post-only-automation-and-action-grants.md)

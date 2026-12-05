@@ -1,5 +1,5 @@
 import { OAuthProvider } from "@cloudflare/workers-oauth-provider";
-import { McpApiHandler } from "@/features/mcp/api/mcp-api-handler";
+import { handleMcpRequest } from "@/features/mcp/api/mcp-api-handler";
 import { createWorkersOAuthProviderOptions } from "@/features/oauth-provider/oauth-provider.config";
 import { appWorkerHandler } from "./app-handler";
 
@@ -12,9 +12,7 @@ function getOAuthProvider() {
 
   oauthProvider = new OAuthProvider(
     createWorkersOAuthProviderOptions({
-      apiHandlers: {
-        "/mcp": McpApiHandler,
-      },
+      apiHandlers: {},
       defaultHandler: appWorkerHandler,
     }),
   );
@@ -27,5 +25,9 @@ export function handleRootRequest(
   env: Env,
   ctx: ExecutionContext,
 ) {
+  const pathname = new URL(request.url).pathname;
+  if (pathname === "/mcp" || pathname.startsWith("/mcp/")) {
+    return handleMcpRequest(request, env, ctx);
+  }
   return getOAuthProvider().fetch(request, env, ctx);
 }

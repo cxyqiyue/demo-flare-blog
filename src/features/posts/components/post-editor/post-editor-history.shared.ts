@@ -25,6 +25,8 @@ export function getRevisionReasonLabel(reason: RevisionListItem["reason"]) {
   switch (reason) {
     case "publish":
       return m.editor_history_reason_publish();
+    case "manual":
+      return m.editor_history_reason_manual();
     case "restore_backup":
       return m.editor_history_reason_restore_backup();
     case "auto":

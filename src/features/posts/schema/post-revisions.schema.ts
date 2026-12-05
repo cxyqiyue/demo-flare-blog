@@ -49,6 +49,7 @@ export const FindPostRevisionByIdInputSchema = z.object({
 
 export const CreatePostRevisionInputSchema = z.object({
   postId: z.number(),
+  saveToken: z.string().min(1).optional(),
   reason: z.enum(POST_REVISION_REASONS).optional(),
 });
 

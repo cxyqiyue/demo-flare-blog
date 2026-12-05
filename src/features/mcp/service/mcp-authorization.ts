@@ -1,10 +1,6 @@
-import { eq } from "drizzle-orm";
-import { getOAuthHelpers } from "@/features/oauth-provider/oauth-provider.config";
-import { createOAuthPrincipalFromProps } from "@/features/oauth-provider/service/oauth-provider.service";
-import { isAdmin } from "@/lib/auth/access";
-import { user } from "@/lib/db/schema";
+import { keyPrincipal } from "@/features/agent-api/security";
 
-/** Read effective scopes from the verified access token, never from grant props. */
+/** MCP uses the same mode-bound, super-administrator article credentials as HTTP. */
 export async function resolveMcpAuthorization(
   context: DbContext,
   request: Request,
@@ -13,44 +9,24 @@ export async function resolveMcpAuthorization(
     request.headers.get("authorization") ?? "",
   );
   if (!match) return null;
-  const token = await getOAuthHelpers(context.env).unwrapToken(match[1]);
-  if (!token || token.expiresAt <= Math.floor(Date.now() / 1000)) return null;
-
-  const actor = await context.db.query.user.findFirst({
-    where: eq(user.id, token.userId),
-  });
-  if (!actor || !isAdmin(actor, context.env)) return null;
-  const banExpiresAt =
-    actor.banExpires === null ? null : new Date(actor.banExpires).getTime();
-  if (actor.banned && (banExpiresAt === null || banExpiresAt > Date.now()))
-    return null;
-
-  const issuedAt = new Date(token.createdAt * 1000);
-  const session: Session = {
-    user: {
-      ...actor,
-      role: actor.role ?? "user",
-      banned: actor.banned ?? false,
-      banExpires: actor.banExpires === null ? null : new Date(actor.banExpires),
-    },
-    session: {
-      id: `oauth:${token.id}`,
-      token: "",
-      userId: actor.id,
-      createdAt: issuedAt,
-      updatedAt: issuedAt,
-      expiresAt: new Date(token.expiresAt * 1000),
-      ipAddress: null,
-      userAgent: null,
-      impersonatedBy: null,
-    },
-  };
+  const agentPrincipal = await keyPrincipal(
+    context.db,
+    context.env,
+    match[1],
+    "mcp",
+  );
+  if (!agentPrincipal?.automation) return null;
   return {
-    session,
-    principal: createOAuthPrincipalFromProps({
-      clientId: token.grant.clientId,
-      subject: token.userId,
-      scopes: token.scope,
-    }),
+    session: agentPrincipal.session,
+    agentPrincipal,
+    automation: agentPrincipal.automation,
+    // Kept only for the existing MCP context shape. Article tools use agentPrincipal scopes.
+    principal: {
+      clientId: null,
+      subject: agentPrincipal.session.user.id,
+      scopes: agentPrincipal.scopes.filter(
+        (scope) => scope !== "taxonomy:read",
+      ),
+    },
   };
 }

@@ -8,6 +8,7 @@ import { PostsTable } from "./posts.table";
 export const POST_REVISION_REASONS = [
   "auto",
   "publish",
+  "manual",
   "restore_backup",
 ] as const;
 

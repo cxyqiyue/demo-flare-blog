@@ -8,13 +8,25 @@ import {
   Shield,
   Trash2,
 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { AutomationPolicy } from "@/features/agent-api/automation";
+import { ArticleApprovalPanel } from "@/features/agent-api/components/article-approval-panel";
+import {
+  AutomationModeControl,
+  automationModeLabel,
+} from "@/features/agent-api/components/automation-mode-control";
+import {
+  ConnectionError,
+  type ConnectionKey,
+  type ConnectionPairing,
+  connectionRequest as request,
+} from "@/features/agent-api/components/browser-client";
 import {
   AGENT_SCOPES,
   type AgentScope,
   DEFAULT_AGENT_SCOPES,
 } from "@/features/agent-api/contracts";
-import type { keyDto, pairDto } from "@/features/agent-api/store";
+
 import { m } from "@/paraglide/messages";
 
 export const Route = createFileRoute("/admin/connections")({
@@ -23,34 +35,6 @@ export const Route = createFileRoute("/admin/connections")({
   loader: () => ({ title: m.connections_title() }),
   head: ({ loaderData }) => ({ meta: [{ title: loaderData?.title }] }),
 });
-type Key = ReturnType<typeof keyDto>;
-type Pairing = ReturnType<typeof pairDto>;
-type Envelope<T> =
-  | { ok: true; data: T }
-  | { ok: false; error: { code: string; message: string } };
-class ConnectionError extends Error {
-  constructor(public readonly code: string) {
-    super(code);
-  }
-}
-async function request<T>(
-  path: string,
-  method = "GET",
-  data?: unknown,
-): Promise<T> {
-  const response = await fetch(`/api/v1${path}`, {
-    method,
-    credentials: "same-origin",
-    cache: "no-store",
-    headers:
-      data === undefined ? undefined : { "Content-Type": "application/json" },
-    body: data === undefined ? undefined : JSON.stringify(data),
-  });
-  const result = (await response.json()) as Envelope<T>;
-  if (!response.ok || !result.ok)
-    throw new ConnectionError(result.ok ? "REQUEST_FAILED" : result.error.code);
-  return result.data;
-}
 const receiptStorageKey = "agent-connection-pending-receipt";
 const panel =
   "rounded-2xl border border-border/60 bg-card p-5 sm:p-6 shadow-sm";
@@ -61,7 +45,7 @@ const inputClass =
   "min-h-11 w-full rounded-xl border border-border/70 bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring";
 const stamp = (value: number | null) =>
   value === null ? m.connections_never() : new Date(value).toLocaleString();
-function stateLabel(state: Pairing["state"]) {
+function stateLabel(state: ConnectionPairing["state"]) {
   return {
     pending: m.connections_state_pending,
     claiming: m.connections_state_claiming,
@@ -73,8 +57,8 @@ function stateLabel(state: Pairing["state"]) {
 }
 export function ConnectionsPage() {
   const session = Route.useRouteContext().session;
-  const canCreate = session.user.role === "admin" || session.user.isSuperAdmin;
-  const [keys, setKeys] = useState<Key[]>([]);
+  const canCreate = session.user.isSuperAdmin;
+  const [keys, setKeys] = useState<ConnectionKey[]>([]);
   const [name, setName] = useState("");
   const [scopes, setScopes] = useState<AgentScope[]>([...DEFAULT_AGENT_SCOPES]);
   const [lifetimeDays, setLifetimeDays] = useState(30);
@@ -82,13 +66,15 @@ export function ConnectionsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [secret, setSecret] = useState<string | null>(null);
-  const [pairing, setPairing] = useState<Pairing | null>(null);
+  const [pairing, setPairing] = useState<ConnectionPairing | null>(null);
   const [pairCode, setPairCode] = useState<string | null>(null);
   const [receiptId, setReceiptId] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [origin, setOrigin] = useState("");
+  const [policy, setPolicy] = useState<AutomationPolicy | null>(null);
+  const generationRef = useRef<number | null>(null);
   const loadKeys = useCallback(async () => {
-    setKeys(await request<Key[]>("/connections/keys"));
+    setKeys(await request<ConnectionKey[]>("/connections/keys"));
   }, []);
   useEffect(() => {
     setOrigin(window.location.origin);
@@ -100,13 +86,37 @@ export function ConnectionsPage() {
       /* Secrets live only in component state; never in browser storage. */
     };
   }, [loadKeys]);
+  const onPolicyChange = useCallback(
+    (current: AutomationPolicy) => {
+      if (
+        generationRef.current !== null &&
+        generationRef.current !== current.generation
+      ) {
+        setSecret(null);
+        setPairCode(null);
+        setPairing(null);
+        void loadKeys().catch(() => setError(m.connections_error()));
+      }
+      generationRef.current = current.generation;
+      setPolicy(current);
+    },
+    [loadKeys],
+  );
   const trackReceipt = (id: string | null) => {
     setReceiptId(id);
     if (id) sessionStorage.setItem(receiptStorageKey, id);
     else sessionStorage.removeItem(receiptStorageKey);
   };
   const create = async (kind: "keys" | "pairings") => {
-    if (busy || receiptId || secret) return;
+    if (
+      busy ||
+      receiptId ||
+      secret ||
+      !canCreate ||
+      !policy ||
+      policy.mode === "off"
+    )
+      return;
     const requestId = crypto.randomUUID();
     trackReceipt(requestId);
     setBusy(true);
@@ -115,18 +125,17 @@ export function ConnectionsPage() {
     try {
       const data = { name, scopes, lifetimeDays, requestId };
       if (kind === "keys") {
-        const result = await request<{ key: Key; token: string }>(
+        const result = await request<{ key: ConnectionKey; token: string }>(
           "/connections/keys",
           "POST",
           data,
         );
         setSecret(result.token);
       } else {
-        const result = await request<{ pairing: Pairing; code: string }>(
-          "/connections/pairings",
-          "POST",
-          data,
-        );
+        const result = await request<{
+          pairing: ConnectionPairing;
+          code: string;
+        }>("/connections/pairings", "POST", data);
         setPairing(result.pairing);
         setPairCode(result.code);
         trackReceipt(null);
@@ -141,6 +150,9 @@ export function ConnectionsPage() {
           "BROWSER_SESSION_REQUIRED",
           "ORIGIN_REQUIRED",
           "ISSUANCE_NOT_ALLOWED",
+          "AUTOMATION_DISABLED",
+          "AUTOMATION_MODE_MISMATCH",
+          "AUTOMATION_POLICY_CONFLICT",
           "RATE_LIMITED",
         ].includes(cause.code)
       ) {
@@ -156,9 +168,10 @@ export function ConnectionsPage() {
     setBusy(true);
     setError("");
     try {
-      const result = await request<{ state: string; pairing?: Pairing }>(
-        `/connections/receipts/${receiptId}`,
-      );
+      const result = await request<{
+        state: string;
+        pairing?: ConnectionPairing;
+      }>(`/connections/receipts/${receiptId}`);
       if (result.pairing) {
         setPairing(result.pairing);
         setPairCode(null);
@@ -198,7 +211,7 @@ export function ConnectionsPage() {
   };
   const refreshPairing = useCallback(async () => {
     if (!pairing?.id) return;
-    const result = await request<Pairing>(
+    const result = await request<ConnectionPairing>(
       `/connections/pairings/${pairing.id}`,
     );
     setPairing(result);
@@ -247,7 +260,9 @@ export function ConnectionsPage() {
         <div>
           <div className="mb-2 flex items-center gap-2 text-primary">
             <Shield size={20} />
-            <span className="text-sm font-medium">HTTP Agent API</span>
+            <span className="text-sm font-medium">
+              {m.automation_connections_label()}
+            </span>
           </div>
           <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
             {m.connections_title()}
@@ -273,6 +288,9 @@ export function ConnectionsPage() {
           {error}
         </div>
       ) : null}
+      {canCreate ? (
+        <AutomationModeControl onPolicyChange={onPolicyChange} />
+      ) : null}
       <section className={panel}>
         <label
           className="mb-2 block text-xs font-medium text-muted-foreground"
@@ -283,7 +301,7 @@ export function ConnectionsPage() {
         <input
           id="agent-api-base"
           className={`${inputClass} font-mono`}
-          value={origin ? `${origin}/api/v1` : "/api/v1"}
+          value={`${origin}${policy?.mode === "mcp" ? "/mcp" : "/api/v1"}`}
           readOnly
           onFocus={(event) => event.target.select()}
         />
@@ -351,6 +369,9 @@ export function ConnectionsPage() {
           </p>
         ) : (
           <>
+            <p className="mb-4 text-sm text-muted-foreground">
+              {m.automation_connection_binding_help()}
+            </p>
             <div className="grid gap-4 sm:grid-cols-[1fr_160px]">
               <label className="space-y-2 text-sm font-medium">
                 {m.connections_name()}
@@ -408,6 +429,8 @@ export function ConnectionsPage() {
                   busy ||
                   !!receiptId ||
                   !!secret ||
+                  !policy ||
+                  policy.mode === "off" ||
                   !name.trim() ||
                   !scopes.length ||
                   !Number.isInteger(lifetimeDays) ||
@@ -426,6 +449,8 @@ export function ConnectionsPage() {
                   busy ||
                   !!receiptId ||
                   !!secret ||
+                  !policy ||
+                  policy.mode === "off" ||
                   !name.trim() ||
                   !scopes.length ||
                   !Number.isInteger(lifetimeDays) ||
@@ -491,7 +516,7 @@ export function ConnectionsPage() {
                 type="button"
                 className={button}
                 onClick={() => {
-                  void request<Pairing>(
+                  void request<ConnectionPairing>(
                     `/connections/pairings/${pairing.id}`,
                     "DELETE",
                   )
@@ -546,11 +571,16 @@ export function ConnectionsPage() {
                         ? m.connections_revoked()
                         : key.expiresAt <= Date.now()
                           ? m.connections_expired()
-                          : m.connections_active()}
+                          : !key.binding
+                            ? m.automation_connection_invalidated()
+                            : m.connections_active()}
                     </span>
                   </div>
                   <p className="mt-1 font-mono text-xs text-muted-foreground">
                     {key.prefix}…
+                    {key.binding
+                      ? ` · ${automationModeLabel(key.binding.mode)} · #${key.binding.generation}`
+                      : ""}
                   </p>
                   <p className="mt-2 break-words text-xs text-muted-foreground">
                     {key.scopes.join(" · ")}
@@ -576,6 +606,7 @@ export function ConnectionsPage() {
           </ul>
         )}
       </section>
+      {canCreate ? <ArticleApprovalPanel keys={keys} policy={policy} /> : null}
     </div>
   );
 }

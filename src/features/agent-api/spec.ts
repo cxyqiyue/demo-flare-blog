@@ -1,51 +1,49 @@
 import { z } from "zod";
-import { DashboardResponseSchema } from "@/features/dashboard/dashboard.schema";
+import { ArticleActionSchema, AutomationModeSchema } from "./automation";
 import * as Contracts from "./contracts";
 
-/** Only content operations are key capabilities; browser credential management is separate. */
+/** Only Post editor operations appear in bearer capability discovery. */
 export const OPERATIONS = [
-  ["GET", "/capabilities", "capabilities", null, false],
-  ["GET", "/posts", "listPosts", "posts:read", false],
-  ["POST", "/posts", "createPost", "posts:write", false],
-  ["GET", "/posts/{id}", "readPost", "posts:read", false],
-  ["PATCH", "/posts/{id}", "updatePost", "posts:write", false],
-  ["DELETE", "/posts/{id}", "deletePost", "posts:write", false],
-  ["POST", "/posts/{id}/actions", "postAction", "posts:write", false],
-  ["GET", "/posts/{id}/revisions", "listRevisions", "posts:read", false],
+  ["GET", "/capabilities", "capabilities", null, true],
+  ["GET", "/posts", "listPosts", "posts:read", true],
+  ["POST", "/posts", "createPost", "posts:write", true],
+  ["GET", "/posts/{id}", "readPost", "posts:read", true],
+  ["PATCH", "/posts/{id}", "updatePost", "posts:write", true],
+  ["DELETE", "/posts/{id}", "deletePost", "posts:write", true],
+  ["POST", "/posts/{id}/actions", "postAction", "posts:write", true],
+  ["GET", "/posts/{id}/revisions", "listRevisions", "posts:read", true],
+  ["POST", "/posts/{id}/revisions", "createRevision", "posts:write", true],
   [
     "GET",
     "/posts/{id}/revisions/{revisionId}",
     "readRevision",
     "posts:read",
-    false,
+    true,
+  ],
+  [
+    "DELETE",
+    "/posts/{id}/revisions/{revisionId}",
+    "deleteRevision",
+    "posts:write",
+    true,
   ],
   [
     "POST",
     "/posts/{id}/revisions/{revisionId}/restore",
     "restoreRevision",
     "posts:write",
-    false,
+    true,
   ],
-  ["PUT", "/posts/{id}/taxonomy", "assignTaxonomy", "taxonomy:write", false],
-  ["GET", "/taxonomy", "listTaxonomy", "taxonomy:read", false],
-  ["POST", "/taxonomy/tags", "createTag", "taxonomy:write", true],
-  ["PATCH", "/taxonomy/tags/{id}", "updateTag", "taxonomy:write", true],
-  ["DELETE", "/taxonomy/tags/{id}", "deleteTag", "taxonomy:write", true],
-  ["GET", "/moments", "listMoments", "moments:read", false],
-  ["POST", "/moments", "createMoment", "moments:write", false],
-  ["GET", "/moments/{id}", "readMoment", "moments:read", false],
-  ["PATCH", "/moments/{id}", "updateMoment", "moments:write", false],
-  ["DELETE", "/moments/{id}", "deleteMoment", "moments:write", false],
-  ["GET", "/comments", "listComments", "comments:read", false],
-  ["POST", "/comments", "createComment", "comments:write", false],
-  ["PATCH", "/comments/{id}", "moderateComment", "comments:write", true],
-  ["DELETE", "/comments/{id}", "deleteComment", "comments:write", false],
-  ["GET", "/media", "listMedia", "media:read", false],
-  ["POST", "/media", "uploadMedia", "media:write", false],
-  ["POST", "/media/delete", "deleteMedia", "media:write", true],
-  ["GET", "/analytics", "analytics", "analytics:read", false],
+  ["PUT", "/posts/{id}/taxonomy", "assignTaxonomy", "posts:write", true],
+  ["GET", "/taxonomy", "listTaxonomy", "taxonomy:read", true],
+  ["POST", "/posts/{id}/media", "uploadPostMedia", "media:write", true],
+  ["POST", "/helpers/slug", "generateSlug", "posts:write", true],
+  ["POST", "/helpers/summary", "previewSummary", "posts:write", true],
+  ["POST", "/helpers/article", "generateArticle", "posts:write", true],
 ] as const;
 const CONNECTIONS = [
+  ["GET", "/connections/policy", "readPolicy"],
+  ["PUT", "/connections/policy", "setPolicy"],
   ["GET", "/connections/keys", "listKeys"],
   ["POST", "/connections/keys", "mintKey"],
   ["DELETE", "/connections/keys/{id}", "revokeKey"],
@@ -54,33 +52,65 @@ const CONNECTIONS = [
   ["POST", "/connections/pairings", "createPairing"],
   ["GET", "/connections/pairings/{id}", "readPairing"],
   ["DELETE", "/connections/pairings/{id}", "cancelPairing"],
+  ["GET", "/connections/posts/{id}", "browserReadPost"],
+  ["GET", "/connections/posts/{id}/revisions", "browserListRevisions"],
+  ["GET", "/connections/approvals", "listApprovals"],
+  ["POST", "/connections/approvals", "approvePostAction"],
+  ["DELETE", "/connections/approvals/{id}", "revokeApproval"],
 ] as const;
+const numericId = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+const date = z.iso.datetime().nullable();
+const keyId = z.string().regex(/^[a-f0-9]{24}$/);
+const policy = z
+  .object({
+    mode: AutomationModeSchema,
+    generation: z.number().int().nonnegative(),
+  })
+  .strict();
+const binding = policy.nullable();
+const approvalBase = z.object({
+  keyId,
+  postId: numericId,
+  saveToken: Contracts.SaveTokenSchema,
+});
+const approvalInput = z.union([
+  approvalBase
+    .extend({
+      action: ArticleActionSchema.exclude(["restore", "revision-delete"]),
+    })
+    .strict(),
+  approvalBase
+    .extend({
+      action: z.enum(["restore", "revision-delete"]),
+      revisionId: numericId,
+    })
+    .strict(),
+]);
 const inputs: Record<string, z.ZodType> = {
   listPosts: Contracts.PostListSchema,
   createPost: Contracts.PostCreateSchema,
   updatePost: Contracts.PostUpdateSchema,
   deletePost: Contracts.TokenInputSchema,
   postAction: Contracts.PostActionSchema,
+  createRevision: Contracts.ManualRevisionSchema,
+  deleteRevision: Contracts.TokenInputSchema,
   restoreRevision: Contracts.TokenInputSchema,
   assignTaxonomy: Contracts.TaxonomyAssignmentSchema,
-  createTag: Contracts.TagInputSchema,
-  updateTag: Contracts.TagInputSchema,
-  listMoments: Contracts.PageSchema,
-  createMoment: Contracts.MomentFieldsSchema,
-  updateMoment: Contracts.MomentUpdateSchema,
-  deleteMoment: Contracts.TokenInputSchema,
-  listComments: Contracts.CommentListSchema,
-  createComment: Contracts.CommentCreateSchema,
-  moderateComment: Contracts.CommentModerateSchema,
-  listMedia: Contracts.MediaListSchema,
-  deleteMedia: z.object({ key: z.string().min(1).max(1000) }).strict(),
+  generateSlug: Contracts.GenerateSlugSchema,
+  previewSummary: Contracts.PreviewSummarySchema,
+  generateArticle: Contracts.GenerateArticleSchema,
   mintKey: Contracts.KeyInputSchema,
   createPairing: Contracts.KeyInputSchema,
   pairingStatus: Contracts.PairExchangeSchema,
   exchangePairing: Contracts.PairExchangeSchema,
+  setPolicy: z
+    .object({
+      mode: AutomationModeSchema,
+      expectedGeneration: z.number().int().nonnegative(),
+    })
+    .strict(),
+  approvePostAction: approvalInput,
 };
-const date = z.iso.datetime().nullable();
-const numericId = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 const tag = z.object({ id: numericId, name: z.string() }).strict();
 const post = z
   .object({
@@ -94,36 +124,20 @@ const post = z
     createdAt: date,
     updatedAt: date,
     publishedAt: date,
+    pinnedAt: date,
     saveToken: Contracts.SaveTokenSchema,
     tags: z.array(tag),
     categoryId: numericId.nullable(),
+    skillId: numericId.nullable(),
+    authorId: z.string().nullable(),
+    author: z.string().nullable(),
+    passwordChannel: z.string().nullable(),
+    passwordHint: z.string().nullable(),
+    hasPassword: z.boolean().optional(),
+    contentJson: Contracts.PostContentJsonSchema.optional(),
     contentMarkdown: z.string().optional(),
     isSynced: z.boolean().optional(),
     hasPublicCache: z.boolean().optional(),
-  })
-  .strict();
-const moment = z
-  .object({
-    id: numericId,
-    contentMarkdown: z.string(),
-    images: z.array(z.string()),
-    videoUrl: z.string().nullable(),
-    createdAt: date,
-    updatedAt: date,
-    saveToken: Contracts.SaveTokenSchema,
-  })
-  .strict();
-const comment = z
-  .object({
-    id: numericId,
-    postId: numericId.nullable(),
-    momentId: numericId.nullable(),
-    contentMarkdown: z.string(),
-    status: z.string(),
-    rootId: numericId.nullable(),
-    replyToCommentId: numericId.nullable(),
-    createdAt: date,
-    updatedAt: date,
   })
   .strict();
 const media = z
@@ -141,7 +155,7 @@ const media = z
   .strict();
 const key = z
   .object({
-    id: z.string().regex(/^[a-f0-9]{24}$/),
+    id: keyId,
     name: z.string(),
     prefix: z.string(),
     scopes: z.array(Contracts.ScopeSchema),
@@ -171,7 +185,6 @@ const pairing = z
     keyId: z.string().nullable(),
   })
   .strict();
-const deleted = z.object({ success: z.boolean() }).strict();
 const revision = z
   .object({
     id: numericId,
@@ -193,24 +206,47 @@ const snapshot = z
     readTimeInMinutes: z.number(),
     tagIds: z.array(numericId),
     categoryId: numericId.nullable(),
+    contentJson: Contracts.PostContentJsonSchema,
     contentMarkdown: z.string(),
   })
   .strict();
-const operation = z
+const readRevision = z
   .object({
-    method: z.string(),
-    path: z.string(),
-    operationId: z.string(),
-    available: z.boolean(),
+    id: numericId,
+    postId: numericId,
+    reason: z.string(),
+    createdAt: date,
+    snapshot,
   })
   .strict();
+const approval = z
+  .object({
+    id: z.uuid(),
+    ownerId: z.string(),
+    keyId,
+    keyName: z.string().nullable(),
+    keyPrefix: z.string().nullable(),
+    mode: z.enum(["api", "mcp", "skill"]),
+    generation: z.number().int().nonnegative(),
+    postId: numericId,
+    postTitle: z.string().nullable(),
+    action: ArticleActionSchema,
+    revisionId: numericId.nullable(),
+    saveToken: Contracts.SaveTokenSchema,
+    createdAt: z.number(),
+    expiresAt: z.number(),
+    consumedAt: z.number().nullable(),
+    revokedAt: z.number().nullable(),
+  })
+  .strict();
+const revoked = z.object({ id: z.string(), revoked: z.literal(true) }).strict();
 const schemas: Record<string, z.ZodType> = {
   Post: post,
-  Moment: moment,
-  Comment: comment,
   Media: media,
   Key: key,
   Pairing: pairing,
+  Approval: approval,
+  Policy: policy,
   Error: z
     .object({
       ok: z.literal(false),
@@ -228,14 +264,27 @@ const schemas: Record<string, z.ZodType> = {
       version: z.literal("1"),
       authType: z.enum(["key", "browser"]),
       scopes: z.array(Contracts.ScopeSchema),
-      ownership: z.enum(["own", "all"]),
-      operations: z.array(operation),
+      ownership: z.literal("all"),
+      mode: z.enum(["api", "mcp", "skill"]).optional(),
+      generation: z.number().optional(),
+      operations: z.array(
+        z
+          .object({
+            method: z.string(),
+            path: z.string(),
+            operationId: z.string(),
+            available: z.boolean(),
+          })
+          .strict(),
+      ),
       globalConfig: z.literal(false),
       users: z.literal(false),
       categoryMutations: z.literal(false),
       mintKeys: z.literal(false),
       createPairing: z.literal(false),
       saveTokenRequired: z.literal(true),
+      historicalApprovalRequired: z.literal(true),
+      batchWrites: z.literal(false),
     })
     .strict(),
   listPosts: z
@@ -249,64 +298,44 @@ const schemas: Record<string, z.ZodType> = {
   createPost: post,
   readPost: post,
   updatePost: post,
-  deletePost: deleted,
   postAction: post,
   restoreRevision: post,
   assignTaxonomy: post,
-  listRevisions: z.array(revision),
-  readRevision: z
+  deletePost: z
     .object({
+      success: z.literal(true),
       id: numericId,
-      postId: numericId,
-      reason: z.string(),
-      createdAt: date,
-      snapshot,
+      saveToken: Contracts.SaveTokenSchema,
+    })
+    .strict(),
+  listRevisions: z.array(revision),
+  readRevision,
+  createRevision: readRevision
+    .extend({ saveToken: Contracts.SaveTokenSchema })
+    .strict(),
+  deleteRevision: z
+    .object({
+      deletedIds: z.array(numericId),
+      deletedCount: z.number(),
+      saveToken: Contracts.SaveTokenSchema,
     })
     .strict(),
   listTaxonomy: z
     .object({ tags: z.array(tag), categories: z.array(tag) })
     .strict(),
-  createTag: tag,
-  updateTag: tag,
-  deleteTag: deleted,
-  listMoments: z
-    .object({
-      items: z.array(moment),
-      hasNextPage: z.boolean(),
-      offset: z.number(),
-      limit: z.number(),
-    })
+  uploadPostMedia: media
+    .extend({ saveToken: Contracts.SaveTokenSchema })
     .strict(),
-  createMoment: moment,
-  readMoment: moment,
-  updateMoment: moment,
-  deleteMoment: deleted,
-  listComments: z
-    .object({ items: z.array(comment), total: z.number() })
+  generateSlug: z.object({ slug: z.string() }).strict(),
+  previewSummary: z.object({ summary: z.string() }).strict(),
+  generateArticle: z
+    .object({ markdown: z.string(), content: Contracts.PostContentJsonSchema })
     .strict(),
-  createComment: comment,
-  moderateComment: comment,
-  deleteComment: deleted,
-  listMedia: z
-    .object({ items: z.array(media), nextCursor: z.number().nullable() })
-    .strict(),
-  uploadMedia: media,
-  deleteMedia: deleted,
-  analytics: z
-    .object({
-      stats: z
-        .object({
-          pendingComments: z.number(),
-          publishedPosts: z.number(),
-          drafts: z.number(),
-        })
-        .strict(),
-      trafficByRange: DashboardResponseSchema.shape.trafficByRange,
-    })
-    .strict(),
-  listKeys: z.array(key),
-  mintKey: z.object({ key, token: z.string() }).strict(),
-  revokeKey: z.object({ id: z.string(), revoked: z.literal(true) }).strict(),
+  readPolicy: policy,
+  setPolicy: policy,
+  listKeys: z.array(key.extend({ binding }).strict()),
+  mintKey: z.object({ key, token: z.string(), binding: policy }).strict(),
+  revokeKey: revoked,
   issuanceReceipt: z.union([
     z.object({ state: z.literal("not_found") }).strict(),
     z.object({ state: z.literal("cancelled") }).strict(),
@@ -316,13 +345,20 @@ const schemas: Record<string, z.ZodType> = {
   cancelReceipt: z
     .object({ state: z.literal("cancelled"), requestId: z.uuid() })
     .strict(),
-  createPairing: z.object({ pairing, code: z.string() }).strict(),
-  readPairing: pairing,
+  createPairing: z
+    .object({ pairing, code: z.string(), binding: policy })
+    .strict(),
+  readPairing: pairing.extend({ binding }).strict(),
   cancelPairing: pairing,
   pairingStatus: pairing.extend({ requestMatches: z.boolean() }).strict(),
   exchangePairing: z
-    .object({ key, token: z.string(), pairingId: z.uuid() })
+    .object({ key, token: z.string(), pairingId: z.uuid(), binding: policy })
     .strict(),
+  browserReadPost: post,
+  browserListRevisions: z.array(revision),
+  listApprovals: z.array(approval),
+  approvePostAction: approval,
+  revokeApproval: revoked,
 };
 function jsonSchema(schema: z.ZodType) {
   const { $schema: _dialect, ...result } = z.toJSONSchema(schema, {
@@ -345,7 +381,6 @@ export function agentSpec() {
     operationId: string,
     security: Record<string, string[]>[],
     scope?: string | null,
-    superAdmin = false,
     browserOnly = false,
   ) => {
     const input = inputs[operationId];
@@ -359,11 +394,13 @@ export function agentSpec() {
       name: match[1],
       in: "path",
       required: true,
-      schema: path.startsWith("/connections/")
-        ? match[1] === "id" && path.includes("/keys/")
-          ? { type: "string", pattern: "^[a-f0-9]{24}$" }
-          : { type: "string", format: "uuid" }
-        : { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
+      schema:
+        !path.startsWith("/connections/") ||
+        path.startsWith("/connections/posts/")
+          ? { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER }
+          : path.includes("/keys/")
+            ? { type: "string", pattern: "^[a-f0-9]{24}$" }
+            : { type: "string", format: "uuid" },
     }));
     if (method === "GET" && inputSchema)
       parameters.push(
@@ -378,13 +415,12 @@ export function agentSpec() {
       );
     const created = [
       "createPost",
-      "createMoment",
-      "createComment",
-      "createTag",
-      "uploadMedia",
+      "createRevision",
+      "uploadPostMedia",
       "mintKey",
       "createPairing",
       "exchangePairing",
+      "approvePostAction",
     ].includes(operationId);
     const responseSchema =
       operationId === "spec"
@@ -403,7 +439,7 @@ export function agentSpec() {
     const responses: Record<string, unknown> = {
       [created ? "201" : "200"]: {
         description:
-          "Whitelisted result; credentials appear only in the first issuance response.",
+          "Whitelisted result. Credentials are returned only once at issuance.",
         headers: responseHeaders,
         content: {
           "application/json": {
@@ -420,14 +456,14 @@ export function agentSpec() {
     for (const [status, description] of Object.entries({
       400: "Invalid, unknown or malformed fields",
       401: "Invalid, expired, revoked or ineligible authentication",
-      403: "Missing scope, live role, owner or same-origin access",
-      404: "Unknown or outside owner scope",
-      409: "Save or issuance conflict: read current state and reconcile",
+      403: "Missing scope, current super-administrator, active mode or exact Post action approval",
+      404: "Unknown Post, revision or connection",
+      409: "State conflict; read current state and reconcile",
       413: "Body or image too large",
       415: "Unsupported body or media type",
       429: "Rate limited; observe Retry-After",
       500: "Operation failed; reconcile writes before retrying",
-      503: "Unknown issuance receipt; query receipt or pairing status before recovery",
+      503: "Unknown issuance receipt; inspect status before recovery",
     }))
       responses[status] = {
         description,
@@ -445,7 +481,7 @@ export function agentSpec() {
         content: { "application/json": { schema: reference("Error") } },
       };
     const requestBody =
-      operationId === "uploadMedia"
+      operationId === "uploadPostMedia"
         ? {
             required: true,
             content: {
@@ -453,20 +489,15 @@ export function agentSpec() {
                 schema: {
                   type: "object",
                   additionalProperties: false,
-                  required: ["image"],
+                  required: ["image", "saveToken"],
                   properties: {
                     image: {
                       type: "string",
                       format: "binary",
-                      description:
-                        "One JPEG, PNG, GIF or WebP file, at most 10 MiB",
+                      description: "One JPEG, PNG, GIF or WebP; at most 10 MiB",
                     },
-                    folder: {
-                      type: "string",
-                      maxLength: 500,
-                      description:
-                        "Optional managed media folder, no traversal",
-                    },
+                    saveToken: jsonSchema(Contracts.SaveTokenSchema),
+                    approvalId: jsonSchema(Contracts.ApprovalIdSchema),
                   },
                 },
               },
@@ -478,20 +509,39 @@ export function agentSpec() {
               content: { "application/json": { schema: inputSchema } },
             }
           : undefined;
+    const writeAction = (
+      {
+        updatePost: "update-or-pin",
+        deletePost: "delete",
+        postAction: "publish-or-unpublish-or-sync",
+        createRevision: "backup",
+        deleteRevision: "revision-delete",
+        restoreRevision: "restore",
+        assignTaxonomy: "update",
+        uploadPostMedia: "upload",
+      } as Record<string, string>
+    )[operationId];
     (paths[path] ??= {})[method.toLowerCase()] = {
       operationId,
       security,
       "x-required-scopes": scope
-        ? operationId === "assignTaxonomy"
+        ? operationId === "uploadPostMedia"
           ? [scope, "posts:write"]
           : [scope]
         : [],
-      "x-super-admin": superAdmin,
+      "x-super-admin": true,
       "x-browser-only": browserOnly,
-      ...(browserOnly && method !== "GET"
+      ...(writeAction
+        ? {
+            "x-post-action": writeAction,
+            "x-save-token-required": true,
+            "x-historical-approval-required": true,
+          }
+        : {}),
+      ...(browserOnly
         ? {
             description:
-              "Signed-in same-origin browser request; Authorization headers are rejected. Live administrator required for creation; owners retain read/revoke/cancel after demotion.",
+              "Signed-in browser control plane; bearer Authorization headers are rejected. Creation/policy/approval require the current super-administrator. Owners retain connection recovery/revocation after demotion.",
           }
         : {}),
       ...(parameters.length ? { parameters } : {}),
@@ -500,26 +550,19 @@ export function agentSpec() {
     };
   };
   add("GET", "/spec", "spec", []);
-  for (const [method, path, operationId, scope, superAdmin] of OPERATIONS)
-    add(
-      method,
-      path,
-      operationId,
-      [{ agentKey: [] }, { browserSession: [] }],
-      scope,
-      superAdmin,
-    );
+  for (const [method, path, operationId, scope] of OPERATIONS)
+    add(method, path, operationId, [{ agentKey: [] }], scope);
   for (const [method, path, operationId] of CONNECTIONS)
-    add(method, path, operationId, [{ browserSession: [] }], null, false, true);
+    add(method, path, operationId, [{ browserSession: [] }], null, true);
   add("POST", "/pairing/status", "pairingStatus", []);
   add("POST", "/pairing/exchange", "exchangePairing", []);
   return {
     openapi: "3.1.0",
     info: {
-      title: "Blog Agent HTTP API",
-      version: "1.0.0",
+      title: "Post Automation HTTP API",
+      version: "1.1.0",
       description:
-        "Scope intersected with live role, ban state, and object ownership. Authorization is authoritative: cookies never elevate a supplied key. Read before write; all existing-content writes require saveToken. Saving a Post does not publish it. Never blindly retry writes after a timeout. Markdown preserves literal escapes and real newlines. Pair codes are 160 random bits, valid ten minutes; keys default to thirty days, max ninety, max ten active per owner. All responses are no-store. Existing MCP remains available.",
+        "Super-administrator Post editor only. Off/API/MCP/Skill are mutually exclusive. Immutable mode/generation bindings invalidate older keys, pairings and approvals. All Post writes require Save Tokens; protected Post actions additionally require one browser approval bound to the exact Post, action, key, generation, token and revision when applicable. Created Posts begin as drafts. No batch writes. Read and reconcile before retrying unknown outcomes. All responses are no-store.",
     },
     servers: [{ url: "/api/v1" }],
     components: {
@@ -528,14 +571,14 @@ export function agentSpec() {
           type: "http",
           scheme: "bearer",
           description:
-            "One-time Agent API key from the signed-in Connections UI.",
+            "One-time, mode-bound Post automation key issued by the super-administrator browser.",
         },
         browserSession: {
           type: "apiKey",
           in: "cookie",
           name: "better-auth.session_token",
           description:
-            "Current Better Auth browser session (secure deployments use the __Secure- prefix). Mutations require same-origin Origin.",
+            "Browser control plane only. Mutations require same-origin Origin; supplied bearer headers are rejected.",
         },
       },
       schemas: Object.fromEntries(
@@ -550,6 +593,12 @@ export function agentSpec() {
       globalConfig: false,
       users: false,
       categoryMutations: false,
+      tagMutations: false,
+      moments: false,
+      comments: false,
+      analytics: false,
+      globalMedia: false,
+      batchWrites: false,
     },
   };
 }
