@@ -1109,10 +1109,11 @@ describe("article automation provenance, save tokens and one-shot approvals", ()
       post.saveToken,
       "update",
     );
+    const expiredAt = Date.now() - 1;
     await env.DB.prepare(
-      "UPDATE agent_article_approvals SET expires_at=? WHERE id=?",
+      "UPDATE agent_article_approvals SET created_at=?, expires_at=? WHERE id=?",
     )
-      .bind(Date.now() - 1, approvalId)
+      .bind(expiredAt - 600000, expiredAt, approvalId)
       .run();
     expect(
       (
