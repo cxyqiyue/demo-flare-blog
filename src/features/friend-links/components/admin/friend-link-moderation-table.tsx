@@ -28,6 +28,10 @@ import type { CreateFriendLinkInput } from "../../friend-links.schema";
 import { createCreateFriendLinkSchema } from "../../friend-links.schema";
 import { useAdminFriendLinks } from "../../hooks/use-friend-links";
 import { allFriendLinksQuery, FRIEND_LINKS_KEYS } from "../../queries";
+import {
+  type FriendLinkSaveReceipt,
+  useFriendLinkSaveSession,
+} from "./use-friend-link-save-session";
 
 interface FriendLinkModerationTableProps {
   status?: FriendLinkStatus;
@@ -624,13 +628,18 @@ const FriendLinkActions = ({
   const {
     approve,
     reject,
-    update,
+    updateAsync,
     adminDelete,
     isApproving,
     isRejecting,
     isUpdating,
     isAdminDeleting,
   } = useAdminFriendLinks();
+
+  const handleEdit = async (data: Partial<CreateFriendLinkInput>) => {
+    const result = await updateAsync({ data: { id: friendLinkId, ...data } });
+    return result.error || !result.data ? null : { id: result.data.id };
+  };
 
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showRejectModal, setShowRejectModal] = useState(false);
@@ -740,12 +749,7 @@ const FriendLinkActions = ({
           key={friendLinkId}
           isOpen={showEditModal}
           onClose={() => setShowEditModal(false)}
-          onConfirm={(data) =>
-            update(
-              { data: { id: friendLinkId, ...data } },
-              { onSuccess: () => setShowEditModal(false) },
-            )
-          }
+          onConfirm={handleEdit}
           isLoading={isUpdating}
           initialData={friendLink}
         />
@@ -852,12 +856,7 @@ const FriendLinkActions = ({
           key={friendLinkId}
           isOpen={showEditModal}
           onClose={() => setShowEditModal(false)}
-          onConfirm={(data) => {
-            update(
-              { data: { id: friendLinkId, ...data } },
-              { onSuccess: () => setShowEditModal(false) },
-            );
-          }}
+          onConfirm={handleEdit}
           isLoading={isUpdating}
           initialData={friendLink}
         />
@@ -962,12 +961,7 @@ const FriendLinkActions = ({
         key={friendLinkId}
         isOpen={showEditModal}
         onClose={() => setShowEditModal(false)}
-        onConfirm={(data) => {
-          update(
-            { data: { id: friendLinkId, ...data } },
-            { onSuccess: () => setShowEditModal(false) },
-          );
-        }}
+        onConfirm={handleEdit}
         isLoading={isUpdating}
         initialData={friendLink}
       />
@@ -1128,7 +1122,7 @@ const EditModalSession = ({
     description?: string;
     logoUrl?: string;
     contactEmail?: string;
-  }) => void;
+  }) => Promise<FriendLinkSaveReceipt | null>;
   isLoading: boolean;
   initialData: {
     siteName: string;
@@ -1163,15 +1157,20 @@ const EditModalSession = ({
     onClose();
   };
 
-  const handleConfirm = (data: CreateFriendLinkInput) => {
-    onConfirm({
-      siteName: data.siteName,
-      siteUrl: data.siteUrl,
-      description: data.description ?? "",
-      logoUrl: data.logoUrl ?? "",
-      contactEmail: data.contactEmail ?? "",
+  const { save: handleConfirm, isSaving } =
+    useFriendLinkSaveSession<CreateFriendLinkInput>({
+      getDraft: form.getValues,
+      onClose,
+      onSave: (data) =>
+        onConfirm({
+          siteName: data.siteName,
+          siteUrl: data.siteUrl,
+          description: data.description ?? "",
+          logoUrl: data.logoUrl ?? "",
+          contactEmail: data.contactEmail ?? "",
+        }),
     });
-  };
+  const busy = isLoading || isSaving;
 
   if (!isOpen) return null;
 
@@ -1243,10 +1242,10 @@ const EditModalSession = ({
             <Button
               type="submit"
               onClick={handleSubmit(handleConfirm)}
-              disabled={isLoading || !siteName.trim() || !siteUrl.trim()}
+              disabled={busy || !siteName.trim() || !siteUrl.trim()}
               className="h-10 px-5 text-sm font-bold active:scale-95 transition-all"
             >
-              {isLoading ? (
+              {busy ? (
                 <Loader2 size={14} className="animate-spin" />
               ) : (
                 m.friend_links_edit_modal_save()
@@ -1305,10 +1304,10 @@ const EditModalSession = ({
             </Button>
             <Button
               type="submit"
-              disabled={isLoading || !siteName.trim() || !siteUrl.trim()}
+              disabled={busy || !siteName.trim() || !siteUrl.trim()}
               className="rounded-none bg-foreground text-background hover:bg-foreground/90 font-mono text-[10px] uppercase tracking-widest"
             >
-              {isLoading ? (
+              {busy ? (
                 <Loader2 size={12} className="animate-spin" />
               ) : (
                 m.friend_links_edit_modal_save()

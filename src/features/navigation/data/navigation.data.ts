@@ -1,6 +1,17 @@
-import { and, asc, eq, isNull, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  exists,
+  isNull,
+  ne,
+  notExists,
+  or,
+  sql,
+} from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
-import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
+import { alias, type SQLiteColumn } from "drizzle-orm/sqlite-core";
 import {
   BookmarkFoldersTable,
   BookmarksTable,
@@ -117,6 +128,79 @@ export async function updateSearchEngine(
     )
     .returning();
   return engine;
+}
+
+/** Clear this default and select its replacement within one owner-scoped transaction. */
+export async function unsetDefaultSearchEngine(
+  db: DB,
+  id: number,
+  data: Parameters<typeof updateSearchEngine>[2],
+  ownerId: string | null,
+  includeLegacy = false,
+) {
+  const other = alias(SearchEnginesTable, "replacement_engine");
+  const current = alias(SearchEnginesTable, "current_engine");
+  const defaults = alias(SearchEnginesTable, "default_engine");
+  const replacement = db
+    .select({ id: other.id })
+    .from(other)
+    .where(
+      and(ne(other.id, id), ownerScope(other.ownerId, ownerId, includeLegacy)),
+    )
+    .orderBy(desc(other.enabled), asc(other.sortOrder), asc(other.id))
+    .limit(1);
+  const sourceExists = db
+    .select({ id: current.id })
+    .from(current)
+    .where(
+      and(
+        eq(current.id, id),
+        ownerScope(current.ownerId, ownerId, includeLegacy),
+        eq(current.isDefault, false),
+      ),
+    );
+  const hasDefault = db
+    .select({ id: defaults.id })
+    .from(defaults)
+    .where(
+      and(
+        ownerScope(defaults.ownerId, ownerId, includeLegacy),
+        eq(defaults.isDefault, true),
+      ),
+    );
+  const [updated] = await db.batch([
+    db
+      .update(SearchEnginesTable)
+      .set({
+        name: data.name,
+        urlTemplate: data.urlTemplate,
+        iconUrl: data.iconUrl,
+        domain: data.domain,
+        sortOrder: data.sortOrder,
+        enabled: data.enabled,
+        isDefault: false,
+      })
+      .where(
+        and(
+          eq(SearchEnginesTable.id, id),
+          ownerScope(SearchEnginesTable.ownerId, ownerId, includeLegacy),
+          exists(replacement),
+        ),
+      )
+      .returning(),
+    db
+      .update(SearchEnginesTable)
+      .set({ isDefault: true })
+      .where(
+        and(
+          eq(SearchEnginesTable.id, sql`(${replacement})`),
+          ownerScope(SearchEnginesTable.ownerId, ownerId, includeLegacy),
+          exists(sourceExists),
+          notExists(hasDefault),
+        ),
+      ),
+  ]);
+  return updated[0];
 }
 
 export async function deleteSearchEngine(

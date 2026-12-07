@@ -11,6 +11,7 @@ import { createCreateFriendLinkSchema } from "@/features/friend-links/friend-lin
 import { useAdminFriendLinks } from "@/features/friend-links/hooks/use-friend-links";
 import { isFuwari } from "@/lib/theme-mode";
 import { m } from "@/paraglide/messages";
+import { useFriendLinkSaveSession } from "./use-friend-link-save-session";
 
 interface AddFriendLinkModalProps {
   isOpen: boolean;
@@ -21,7 +22,7 @@ const AddFriendLinkModalInternal = ({
   isOpen,
   onClose,
 }: AddFriendLinkModalProps) => {
-  const { create, isCreating } = useAdminFriendLinks();
+  const { createAsync, updateAsync } = useAdminFriendLinks();
   const form = useForm<CreateFriendLinkInput>({
     resolver: standardSchemaResolver(createCreateFriendLinkSchema(m)),
     defaultValues: {
@@ -47,25 +48,26 @@ const AddFriendLinkModalInternal = ({
     onClose();
   };
 
-  const onSubmit = (data: CreateFriendLinkInput) => {
-    create(
-      {
-        data: {
+  const { save: onSubmit, isSaving: isCreating } =
+    useFriendLinkSaveSession<CreateFriendLinkInput>({
+      getDraft: form.getValues,
+      onClose,
+      onSave: async (data, savedId) => {
+        const draft = {
           siteName: data.siteName,
           siteUrl: data.siteUrl,
-          description: data.description || undefined,
-          logoUrl: data.logoUrl || undefined,
-          contactEmail: data.contactEmail || undefined,
-        },
+          description: data.description ?? "",
+          logoUrl: data.logoUrl ?? "",
+          contactEmail: data.contactEmail ?? "",
+        };
+        if (savedId != null) {
+          const result = await updateAsync({ data: { id: savedId, ...draft } });
+          return result.error || !result.data ? null : { id: result.data.id };
+        }
+        const created = await createAsync({ data: draft });
+        return created ? { id: created.id } : null;
       },
-      {
-        onSuccess: () => {
-          reset();
-          onClose();
-        },
-      },
-    );
-  };
+    });
 
   if (!isOpen) return null;
 
@@ -238,6 +240,7 @@ const AddFriendLinkModalInternal = ({
 };
 
 export function AddFriendLinkModal(props: AddFriendLinkModalProps) {
+  if (!props.isOpen) return null;
   return (
     <ClientOnly>
       <AddFriendLinkModalInternal {...props} />

@@ -376,18 +376,16 @@ export async function updateSearchEngine(
       includeLegacy,
     );
   } else if (isDefault === false && existing.isDefault) {
-    // 取消默认：如果仍需要默认引擎，则回退到第一条
-    const others = (
-      await NavigationRepo.getAllSearchEngines(
-        context.db,
-        ownerId,
-        includeLegacy,
-      )
-    ).filter((engine) => engine.id !== id);
-    if (others.length === 0) {
-      // 仅此一条引擎，不能取消默认
-      return err({ reason: "LAST_DEFAULT_ENGINE" });
-    }
+    const updated = await NavigationRepo.unsetDefaultSearchEngine(
+      context.db,
+      id,
+      { name, urlTemplate, iconUrl, domain, sortOrder, enabled },
+      ownerId,
+      includeLegacy,
+    );
+    if (!updated) return err({ reason: "LAST_DEFAULT_ENGINE" });
+    invalidateCache(context);
+    return ok(updated);
   }
 
   const updated = await NavigationRepo.updateSearchEngine(
