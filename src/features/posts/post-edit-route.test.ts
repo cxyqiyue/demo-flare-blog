@@ -46,8 +46,8 @@ vi.mock("@/features/posts/queries", () => ({
   },
 }));
 vi.mock("@/features/tags/queries", () => ({
-  tagsByPostIdQueryOptions: (id: number) => ({
-    queryKey: ["tags", "post", id],
+  tagsByPostIdQueryOptions: (id: number, viewer: string | null) => ({
+    queryKey: ["tags", "post", id, viewer],
   }),
   tagsAdminQueryOptions: () => ({ queryKey: ["tags", "admin"] }),
   TAGS_KEYS: {
@@ -60,6 +60,14 @@ vi.mock("@/features/media/queries", () => ({
 }));
 vi.mock("@/features/users/api/users.admin.api", () => ({
   getPostAuthorManagerFn: vi.fn(),
+}));
+vi.mock("@/lib/auth/auth.client", () => ({
+  authClient: {
+    useSession: () => ({
+      data: { user: { id: "owner", role: "admin" } },
+      isPending: false,
+    }),
+  },
 }));
 vi.mock("@/lib/theme-mode", () => ({ isFuwari: false }));
 vi.mock("@/paraglide/messages", () => ({
@@ -104,10 +112,10 @@ beforeEach(() => {
     passwordChannel: null,
     passwordHint: null,
   });
-  mocks.queryData.set(JSON.stringify(["tags", "post", 42]), [
-    { id: 1 },
-    { id: 2 },
-  ]);
+  mocks.queryData.set(
+    JSON.stringify(["tags", "post", 42, JSON.stringify(["owner", "admin"])]),
+    [{ id: 1 }, { id: 2 }],
+  );
   mocks.queryData.set(JSON.stringify(["posts", "author-manager"]), {
     canEdit: true,
     accounts: [],

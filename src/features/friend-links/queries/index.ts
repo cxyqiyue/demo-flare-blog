@@ -13,12 +13,15 @@ export const FRIEND_LINKS_KEYS = {
   mine: ["friend-links", "mine"] as const,
   admin: ["friend-links", "admin"] as const,
   config: ["friend-links", "config"] as const,
+  mineForViewer: (viewer: string | null) =>
+    ["friend-links", "mine", "viewer", viewer] as const,
 };
 
-export function myFriendLinksQuery() {
+export function myFriendLinksQuery(viewer: string | null) {
   return queryOptions({
-    queryKey: FRIEND_LINKS_KEYS.mine,
-    queryFn: () => getMyFriendLinksFn(),
+    queryKey: FRIEND_LINKS_KEYS.mineForViewer(viewer),
+    queryFn: ({ signal }) => getMyFriendLinksFn({ signal }),
+    enabled: viewer !== null,
   });
 }
 

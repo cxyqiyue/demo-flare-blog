@@ -8,6 +8,11 @@ import {
   lt,
   sql,
 } from "drizzle-orm";
+import { buildPostWhereClause } from "@/features/posts/data/helper";
+import {
+  publicPostSlug,
+  publicPostTitle,
+} from "@/features/posts/data/public-snapshot";
 import type { DB } from "@/lib/db";
 import { PageViewsTable, PostsTable } from "@/lib/db/schema";
 
@@ -98,6 +103,36 @@ export async function getTopPages(
     .limit(limit);
 }
 
+/** Rank only currently public, published Posts before applying the limit. */
+export async function getPublicTopPages(
+  db: DB,
+  startAt: Date,
+  endAt: Date,
+  limit = 5,
+): Promise<Array<{ slug: string; title: string; views: number }>> {
+  return db
+    .select({
+      slug: publicPostSlug,
+      title: publicPostTitle,
+      views: count().as("views"),
+    })
+    .from(PageViewsTable)
+    .innerJoin(PostsTable, eq(PageViewsTable.postId, PostsTable.id))
+    .where(
+      and(
+        buildPostWhereClause({
+          publicOnly: true,
+          allowedVisibilities: ["public"],
+        }),
+        gte(PageViewsTable.createdAt, startAt),
+        lt(PageViewsTable.createdAt, endAt),
+      ),
+    )
+    .groupBy(PostsTable.id)
+    .orderBy(sql`views DESC`, PostsTable.id)
+    .limit(limit);
+}
+
 /**
  * 批量获取文章的总浏览量
  */
@@ -109,13 +144,13 @@ export async function getViewCountsBySlugs(
 
   const rows = await db
     .select({
-      slug: PostsTable.slug,
+      slug: publicPostSlug,
       views: count().as("views"),
     })
     .from(PageViewsTable)
     .innerJoin(PostsTable, eq(PageViewsTable.postId, PostsTable.id))
-    .where(inArray(PostsTable.slug, slugs))
-    .groupBy(PostsTable.slug);
+    .where(inArray(publicPostSlug, slugs))
+    .groupBy(publicPostSlug);
 
   return Object.fromEntries(rows.map((r) => [r.slug, r.views]));
 }

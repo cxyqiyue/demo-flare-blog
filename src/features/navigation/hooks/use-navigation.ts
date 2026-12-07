@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { sessionQueryIdentity } from "@/features/auth/session-query-cache";
+import { authClient } from "@/lib/auth/auth.client";
 import { m } from "@/paraglide/messages";
 import {
   createBookmarkFn,
@@ -20,8 +22,12 @@ import { NAVIGATION_KEYS, navigationAdminDataQuery } from "../queries";
 
 /** 管理后台读取完整导航数据（引擎、文件夹、书签）。ownerId 用于超管查看其它账号。 */
 export function useAdminNavigationData(ownerId?: string) {
-  const query = useQuery(navigationAdminDataQuery(ownerId));
-  return query;
+  const { data: session, isPending } = authClient.useSession();
+  const viewer = sessionQueryIdentity(session?.user);
+  return useQuery({
+    ...navigationAdminDataQuery(viewer, ownerId),
+    enabled: !isPending && viewer !== null,
+  });
 }
 
 /**

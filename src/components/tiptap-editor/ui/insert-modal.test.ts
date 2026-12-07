@@ -6,23 +6,38 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const picker = vi.hoisted(() => ({
   setSearchQuery: vi.fn(),
   loadMore: vi.fn(),
+  options: vi.fn(),
+  viewerIdentity: "author",
+  hostingEnabled: true,
+  mediaItems: [] as Array<{
+    key: string;
+    fileName: string;
+    url: string;
+    mimeType: string;
+    width: number;
+    height: number;
+  }>,
 }));
 vi.mock("@tanstack/react-router", () => ({
   ClientOnly: ({ children }: { children: ReactNode }) => children,
 }));
 vi.mock(
   "@/features/image-hosting/hooks/use-article-image-hosting-config",
-  () => ({ useArticleImageHostingConfig: () => ({ enabled: true }) }),
+  () => ({
+    useArticleImageHostingConfig: () => ({ enabled: picker.hostingEnabled }),
+  }),
 );
 vi.mock("@/features/media/components/media-library/hooks", () => ({
-  useMediaPicker: () => ({
-    mediaItems: [],
-    searchQuery: "",
-    ...picker,
-    hasMore: false,
-    isLoadingMore: false,
-    isPending: false,
-  }),
+  useMediaPicker: (options: { enabled: boolean }) => {
+    picker.options(options);
+    return {
+      searchQuery: "",
+      ...picker,
+      hasMore: false,
+      isLoadingMore: false,
+      isPending: false,
+    };
+  },
 }));
 vi.mock("@/paraglide/messages", () => ({
   m: new Proxy({}, { get: (_, key) => () => String(key) }),
@@ -37,7 +52,13 @@ function deferred<T>() {
   });
   return { promise, resolve };
 }
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  picker.viewerIdentity = "author";
+  picker.hostingEnabled = true;
+  picker.mediaItems = [];
+  picker.options.mockClear();
+});
 function selectFiles(files: File[]) {
   fireEvent.change(document.querySelector('input[type="file"]')!, {
     target: { files },
@@ -47,6 +68,54 @@ const image = (name: string) =>
   new File(["image"], name, { type: "image/png" });
 
 describe("shared editor image upload sessions", () => {
+  it("loads the media picker only for an open image modal without external hosting", () => {
+    picker.hostingEnabled = false;
+    const props = { onClose: vi.fn(), onSubmit: vi.fn() };
+    const view = render(createElement(InsertModal, { ...props, type: null }));
+    expect(picker.options).toHaveBeenLastCalledWith({ enabled: false });
+    view.rerender(createElement(InsertModal, { ...props, type: "LINK" }));
+    expect(picker.options).toHaveBeenLastCalledWith({ enabled: false });
+    view.rerender(createElement(InsertModal, { ...props, type: "IMAGE" }));
+    expect(picker.options).toHaveBeenLastCalledWith({ enabled: true });
+    picker.hostingEnabled = true;
+    view.rerender(createElement(InsertModal, { ...props, type: "IMAGE" }));
+    expect(picker.options).toHaveBeenLastCalledWith({ enabled: false });
+  });
+
+  it("clears an old viewer's selected media URL when identity changes", () => {
+    picker.hostingEnabled = false;
+    picker.mediaItems = [
+      {
+        key: "private.png",
+        fileName: "private.png",
+        url: "/images/private.png",
+        mimeType: "image/png",
+        width: 10,
+        height: 20,
+      },
+    ];
+    const props = {
+      type: "IMAGE" as const,
+      onClose: vi.fn(),
+      onSubmit: vi.fn(),
+    };
+    const view = render(createElement(InsertModal, props));
+    fireEvent.click(view.baseElement.querySelector('img[alt="private.png"]')!);
+    expect(
+      view.baseElement.querySelector<HTMLInputElement>(
+        'input[placeholder="https://..."]',
+      )?.value,
+    ).toBe("/images/private.png");
+    picker.viewerIdentity = "other";
+    picker.mediaItems = [];
+    view.rerender(createElement(InsertModal, props));
+    expect(
+      view.baseElement.querySelector<HTMLInputElement>(
+        'input[placeholder="https://..."]',
+      )?.value,
+    ).toBe("");
+    expect(view.baseElement.querySelector('img[alt="private.png"]')).toBeNull();
+  });
   it("inserts one successful image in the active open session", async () => {
     const response = deferred<string | null>();
     const onSubmit = vi.fn();

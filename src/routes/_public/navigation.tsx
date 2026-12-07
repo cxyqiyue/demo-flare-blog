@@ -1,6 +1,8 @@
-import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import theme from "@theme";
+import { sessionQuery } from "@/features/auth/queries";
+import { sessionQueryIdentity } from "@/features/auth/session-query-cache";
 import type { NavigationPublicData } from "@/features/navigation/navigation.schema";
 import {
   navigationAdminDataQuery,
@@ -12,7 +14,13 @@ import { m } from "@/paraglide/messages";
 export const Route = createFileRoute("/_public/navigation")({
   component: NavigationPage,
   loader: async ({ context }) => {
-    await context.queryClient.ensureQueryData(navigationPublicDataQuery());
+    const session = await context.queryClient.fetchQuery({
+      ...sessionQuery,
+      staleTime: 0,
+    });
+    await context.queryClient.ensureQueryData(
+      navigationPublicDataQuery(sessionQueryIdentity(session?.user)),
+    );
 
     return {
       title: m.navigation_title(),
@@ -34,16 +42,23 @@ export const Route = createFileRoute("/_public/navigation")({
 });
 
 function NavigationPage() {
-  const { data: publicData } = useSuspenseQuery(navigationPublicDataQuery());
-  const { data: session } = authClient.useSession();
-  const isAdmin = session?.user.role === "admin";
+  const { data: session, isPending: isSessionPending } =
+    authClient.useSession();
+  const viewer = isSessionPending ? null : sessionQueryIdentity(session?.user);
+  const isAdmin = !isSessionPending && session?.user.role === "admin";
+  const { data: publicData } = useQuery({
+    ...navigationPublicDataQuery(viewer),
+    enabled: !isSessionPending,
+  });
 
   // 书签数据仅管理员可访问，未登录/普通用户不会请求
   const adminQuery = useQuery({
-    ...navigationAdminDataQuery(),
+    ...navigationAdminDataQuery(viewer),
     enabled: isAdmin,
   });
-  const adminData = adminQuery.data;
+  const adminData = isAdmin ? adminQuery.data : undefined;
+
+  if (!publicData) return <theme.NavigationPageSkeleton />;
 
   const data: NavigationPublicData =
     isAdmin && adminData

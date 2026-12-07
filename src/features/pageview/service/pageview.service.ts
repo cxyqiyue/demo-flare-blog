@@ -49,32 +49,48 @@ export async function getPopularPosts(
   const thirtyDaysAgo = new Date(now);
   thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
 
+  const loadSlugs = async () => {
+    const topPages = await PageviewRepo.getPublicTopPages(
+      context.db,
+      thirtyDaysAgo,
+      now,
+      limit,
+    );
+    return topPages.map((page) => page.slug);
+  };
   // Cache only the popularity order. Hydrate current public metadata on every
   // read so a visibility change cannot expose an old title or summary.
   const slugs = await EdgeCacheService.getVersionedJson(
     context,
     "posts:list",
-    (version) => [version, ...PAGEVIEW_CACHE_KEYS.popular, "slugs", limit],
+    (version) => [
+      version,
+      ...PAGEVIEW_CACHE_KEYS.popular,
+      "public-slugs-v2",
+      limit,
+    ],
     z.array(z.string()),
-    async () => {
-      const topPages = await PageviewRepo.getTopPages(
-        context.db,
-        thirtyDaysAgo,
-        now,
-        limit,
-      );
-      return topPages.map((page) => page.slug);
-    },
+    loadSlugs,
     { ttl: "3h" },
   );
   if (slugs.length === 0) return [];
 
-  const posts = await PostRepo.findPostsBySlugs(context.db, slugs);
-  const bySlug = new Map(posts.map((post) => [post.slug, post]));
-  return slugs.flatMap((slug) => {
-    const post = bySlug.get(slug);
-    return post ? [post] : [];
-  });
+  const hydrate = async (candidates: string[]) => {
+    const posts = await PostRepo.findPostsBySlugs(context.db, candidates);
+    const bySlug = new Map(
+      posts
+        .filter((post) => post.visibility === "public")
+        .map((post) => [post.slug, post]),
+    );
+    return candidates.flatMap((slug) => {
+      const post = bySlug.get(slug);
+      return post ? [post] : [];
+    });
+  };
+  const posts = await hydrate(slugs);
+  // Cached candidates can become private, unpublished, or move to a new URL.
+  // Re-rank current eligible Posts rather than leaving avoidable empty slots.
+  return posts.length === slugs.length ? posts : hydrate(await loadSlugs());
 }
 
 export async function getViewCounts(

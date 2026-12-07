@@ -30,6 +30,7 @@ export const PAGEVIEW_CACHE_KEYS = {
     [
       "pageview",
       "counts",
+      "public-slug-v2",
       ...[...slugs].sort().map(encodeURIComponent),
     ] as const,
 } as const;

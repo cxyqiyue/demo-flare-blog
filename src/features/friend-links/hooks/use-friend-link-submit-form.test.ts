@@ -22,7 +22,15 @@ vi.mock("../api/friend-links.admin.api", () => ({
   updateFriendLinkFn: vi.fn(),
 }));
 vi.mock("../queries", () => ({
-  FRIEND_LINKS_KEYS: { mine: ["friend-links", "mine"] },
+  FRIEND_LINKS_KEYS: {
+    mine: ["friend-links", "mine"],
+    mineForViewer: (viewer: string | null) => [
+      "friend-links",
+      "mine",
+      "viewer",
+      viewer,
+    ],
+  },
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/lib/theme-mode", () => ({ isFlare: false, isFuwari: false }));

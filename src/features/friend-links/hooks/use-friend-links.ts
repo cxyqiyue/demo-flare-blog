@@ -11,20 +11,24 @@ import {
 import { submitFriendLinkFn } from "../api/friend-links.user.api";
 import { FRIEND_LINKS_KEYS } from "../queries";
 
-export function useFriendLinks() {
+export function useFriendLinks(viewer: string | null = null) {
   const queryClient = useQueryClient();
 
   const submitMutation = useMutation({
     mutationFn: async (input: Parameters<typeof submitFriendLinkFn>[0]) => {
       return await submitFriendLinkFn(input);
     },
-    onSuccess: (result) => {
+    onMutate: () => ({ viewer }),
+    onSuccess: (result, _input, submitted) => {
       if (result.error) {
         toast.error(m.friend_links_toast_submit_duplicate());
         return;
       }
 
-      queryClient.invalidateQueries({ queryKey: FRIEND_LINKS_KEYS.mine });
+      queryClient.invalidateQueries({
+        queryKey: FRIEND_LINKS_KEYS.mineForViewer(submitted?.viewer ?? null),
+        exact: true,
+      });
       toast.success(m.friend_links_toast_submit_success(), {
         description: m.friend_links_toast_submit_success_desc(),
       });
