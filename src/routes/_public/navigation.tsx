@@ -41,12 +41,12 @@ export const Route = createFileRoute("/_public/navigation")({
   pendingComponent: theme.NavigationPageSkeleton,
 });
 
-function NavigationPage() {
+export function NavigationPage() {
   const { data: session, isPending: isSessionPending } =
     authClient.useSession();
   const viewer = isSessionPending ? null : sessionQueryIdentity(session?.user);
   const isAdmin = !isSessionPending && session?.user.role === "admin";
-  const { data: publicData } = useQuery({
+  const publicQuery = useQuery({
     ...navigationPublicDataQuery(viewer),
     enabled: !isSessionPending,
   });
@@ -58,18 +58,34 @@ function NavigationPage() {
   });
   const adminData = isAdmin ? adminQuery.data : undefined;
 
-  if (!publicData) return <theme.NavigationPageSkeleton />;
+  const publicData = publicQuery.data;
+  if (isSessionPending || (publicQuery.isPending && !adminData))
+    return <theme.NavigationPageSkeleton />;
 
   const data: NavigationPublicData =
     isAdmin && adminData
       ? adminData
-      : { engines: publicData.engines, folders: [], bookmarks: [] };
+      : { engines: publicData?.engines ?? [], folders: [], bookmarks: [] };
 
   return (
     <theme.NavigationPage
       data={data}
       isAdmin={isAdmin}
       showBookmarks={isAdmin && !!adminData}
+      publicState={{
+        isPending: publicQuery.isPending || publicQuery.isFetching,
+        isError: publicQuery.isError,
+        onRetry: () => {
+          void publicQuery.refetch();
+        },
+      }}
+      bookmarksState={{
+        isPending: isAdmin && (adminQuery.isPending || adminQuery.isFetching),
+        isError: isAdmin && adminQuery.isError,
+        onRetry: () => {
+          if (isAdmin) void adminQuery.refetch();
+        },
+      }}
     />
   );
 }

@@ -6,6 +6,7 @@ import {
   useFaviconSource,
 } from "@/features/navigation/components/favicon";
 import { MaskedName } from "@/features/navigation/components/masked-name";
+import { NavigationQueryStatus } from "@/features/navigation/components/query-status";
 import { useGridPagination } from "@/features/navigation/hooks/use-grid-pagination";
 import { useNavigationPageState } from "@/features/navigation/hooks/use-navigation-page-state";
 import type { NavigationPageProps } from "@/features/theme/contract/pages";
@@ -17,6 +18,8 @@ export function NavigationPage({
   data,
   isAdmin,
   showBookmarks,
+  publicState,
+  bookmarksState,
 }: NavigationPageProps) {
   const grid = useGridPagination();
   const state = useNavigationPageState(data, grid.pageSize);
@@ -49,6 +52,10 @@ export function NavigationPage({
         className="fuwari-card-base p-6 md:p-8 flex flex-col gap-6 fuwari-onload-animation"
         style={{ animationDelay: "250ms" }}
       >
+        <NavigationQueryStatus
+          state={publicState}
+          label={m.navigation_title()}
+        />
         {state.engines.length > 0 ? (
           <div className="flex flex-nowrap gap-2 overflow-x-auto overscroll-x-contain no-scrollbar md:flex-wrap md:justify-center py-1">
             {state.engines.map((engine) => (
@@ -60,11 +67,11 @@ export function NavigationPage({
               />
             ))}
           </div>
-        ) : (
+        ) : !publicState.isPending && !publicState.isError ? (
           <p className="text-sm fuwari-text-30 text-center transition-colors">
             {m.navigation_no_engines()}
           </p>
-        )}
+        ) : null}
 
         <form
           onSubmit={(e) => {
@@ -94,6 +101,12 @@ export function NavigationPage({
         </form>
       </div>
 
+      {isAdmin && (
+        <NavigationQueryStatus
+          state={bookmarksState}
+          label={m.navigation_bookmarks()}
+        />
+      )}
       {/* Bookmarks（仅管理员可见） */}
       {showBookmarks && (
         <div
