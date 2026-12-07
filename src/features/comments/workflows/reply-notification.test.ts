@@ -107,6 +107,7 @@ describe("reply notification navigation and logging", () => {
     await sendReplyNotification(context, {
       comment,
       target: { kind: "post", postId: 7, slug: "private-post", title: "Post" },
+      retryOnFailure: true,
     });
 
     expect(probe.canDeliver).toHaveBeenCalledWith(
@@ -163,6 +164,40 @@ describe("reply notification navigation and logging", () => {
         }),
       }),
     );
+  });
+
+  it.each([
+    { stage: "access", message: "Reply notification access check failed" },
+    { stage: "queue", message: "Reply notification queue failed" },
+  ])("retries a transient $stage failure in durable mode", async ({
+    stage,
+    message,
+  }) => {
+    const sensitive = "recipient@example.com fixture-token private payload";
+    if (stage === "access")
+      probe.canDeliver.mockRejectedValueOnce(new Error(sensitive));
+    else probe.publish.mockRejectedValueOnce(new Error(sensitive));
+    const params = {
+      comment,
+      target: { kind: "moment", momentId: 7, title: "Moment" } as const,
+      retryOnFailure: true,
+    };
+
+    await expect(sendReplyNotification(context, params)).rejects.toThrow(
+      message,
+    );
+    const logs = JSON.stringify(vi.mocked(console.error).mock.calls);
+    for (const value of [
+      "recipient@example.com",
+      "fixture-token",
+      "private payload",
+    ])
+      expect(logs).not.toContain(value);
+
+    await expect(
+      sendReplyNotification(context, params),
+    ).resolves.toBeUndefined();
+    expect(probe.publish).toHaveBeenCalledTimes(stage === "access" ? 1 : 2);
   });
 
   it("omits recipient and raw queue exceptions from failure diagnostics", async () => {

@@ -1290,6 +1290,7 @@ describe("Comments Integration", () => {
       const [notificationContext, notification] = notify.mock.calls[0]!;
       expect(notificationContext.env === userContext.env).toBe(true);
       expect(notification).toMatchObject({
+        retryOnFailure: true,
         comment: {
           id: reply.id,
           rootId: root.id,

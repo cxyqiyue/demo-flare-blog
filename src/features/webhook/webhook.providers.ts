@@ -266,42 +266,51 @@ export async function buildWebhookRequest(
   };
 }
 
+export interface WebhookResponseFailure {
+  reason: "PROVIDER_REJECTED" | "HTTP_ERROR";
+  code?: number;
+}
+
 export function webhookResponseError(
   provider: WebhookProvider,
   ok: boolean,
   text: string,
-): string | null {
+): WebhookResponseFailure | null {
   let json: Record<string, unknown> | null = null;
   try {
     const parsed: unknown = JSON.parse(text);
-    if (parsed && typeof parsed === "object")
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed))
       json = parsed as Record<string, unknown>;
   } catch {
-    /* Use the raw service response below. */
+    // Arbitrary response text is never safe to include in errors or logs.
   }
-  const field = (name: string) =>
-    typeof json?.[name] === "string" ? (json[name] as string) : "";
-  const code = (name: string) =>
-    typeof json?.[name] === "number" ? (json[name] as number) : 0;
+  const code = (name: string): number | undefined => {
+    const value = json?.[name];
+    return typeof value === "number" && Number.isSafeInteger(value)
+      ? value
+      : undefined;
+  };
+  const rejected = (value?: number): WebhookResponseFailure => ({
+    reason: "PROVIDER_REJECTED",
+    ...(value !== undefined ? { code: value } : {}),
+  });
   switch (provider) {
     case "telegram":
-      if (json?.ok === false)
-        return field("description") || text || "Telegram rejected the message";
+      if (json?.ok === false) return rejected(code("error_code"));
       break;
-    case "feishu":
-      if (code("code") || code("StatusCode"))
-        return field("msg") || field("StatusMessage") || text;
+    case "feishu": {
+      const value = code("code") || code("StatusCode");
+      if (value) return rejected(value);
       break;
+    }
     case "dingtalk":
-    case "wecom":
-      if ("errcode" in (json ?? {})) {
-        if (code("errcode") !== 0) return field("errmsg") || text;
-        if (ok) return null;
-      }
+    case "wecom": {
+      const value = code("errcode");
+      if (value !== undefined && value !== 0) return rejected(value);
       break;
+    }
     default:
       break;
   }
-  if (ok) return null;
-  return field("description") || field("message") || field("error") || text;
+  return ok ? null : { reason: "HTTP_ERROR" };
 }

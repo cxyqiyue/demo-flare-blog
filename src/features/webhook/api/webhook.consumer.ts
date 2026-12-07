@@ -152,23 +152,37 @@ export async function sendWebhookRequest(
           : "siteUrl" in eventData && typeof eventData.siteUrl === "string"
             ? eventData.siteUrl
             : "";
-  const request = await buildWebhookRequest(
-    endpoint,
-    {
-      ...body,
-      title: body.subject,
-      message: body.message,
-      url,
-      data: body.data,
-    },
-    JSON.stringify(body),
-  );
-  const response = await fetch(request.url, {
-    method: "POST",
-    signal: AbortSignal.timeout(10_000),
-    headers: { "User-Agent": "demo-flare-blog/webhook", ...request.headers },
-    body: request.body,
-  });
+  let request: Awaited<ReturnType<typeof buildWebhookRequest>>;
+  try {
+    request = await buildWebhookRequest(
+      endpoint,
+      {
+        ...body,
+        title: body.subject,
+        message: body.message,
+        url,
+        data: body.data,
+      },
+      JSON.stringify(body),
+    );
+  } catch {
+    throw new Error("Webhook request preparation failed");
+  }
+  const signal = AbortSignal.timeout(10_000);
+  let response: Response;
+  try {
+    response = await fetch(request.url, {
+      method: "POST",
+      signal,
+      headers: { "User-Agent": "demo-flare-blog/webhook", ...request.headers },
+      body: request.body,
+    });
+  } catch {
+    // Transport exceptions may contain the full endpoint URL, including tokens.
+    throw new Error(
+      signal.aborted ? "Webhook request timed out" : "Webhook transport failed",
+    );
+  }
 
   let responseText = "";
   try {
@@ -182,15 +196,9 @@ export async function sendWebhookRequest(
     responseText,
   );
   if (detail !== null) {
+    const code = detail.code === undefined ? "" : `, code=${detail.code}`;
     throw new Error(
-      m.settings_webhook_delivery_failed(
-        {
-          detail: detail.slice(0, 1000),
-          status: String(response.status),
-          statusText: response.statusText,
-        },
-        { locale },
-      ),
+      `Webhook delivery failed: ${detail.reason} (status=${response.status}${code})`,
     );
   }
 }
