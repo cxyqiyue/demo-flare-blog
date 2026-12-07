@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 /** External URL changes cancel pending typing; only local edits may navigate. */
-export function useUrlSearchInput(value: string | undefined, commit: (value: string) => void, delay = 500) {
+export function useUrlSearchInput(
+  value: string | undefined,
+  commit: (value: string) => void,
+  delay = 500,
+) {
   const urlValue = value ?? "";
   const [draft, setDraft] = useState({ base: urlValue, text: urlValue });
   const latestUrl = useRef(urlValue);
@@ -18,15 +22,22 @@ export function useUrlSearchInput(value: string | undefined, commit: (value: str
     setDraft({ base: urlValue, text: urlValue });
     return cancel;
   }, [urlValue, cancel]);
-  const onChange = useCallback((text: string) => {
-    cancel();
-    const base = latestUrl.current;
-    setDraft({ base, text });
-    if (text === base) return;
-    timerRef.current = setTimeout(() => {
-      timerRef.current = null;
-      if (latestUrl.current === base) commitRef.current(text);
-    }, delay);
-  }, [cancel, delay]);
-  return [draft.base === urlValue ? draft.text : urlValue, onChange] as const;
+  const onChange = useCallback(
+    (text: string) => {
+      cancel();
+      const base = latestUrl.current;
+      setDraft({ base, text });
+      if (text === base) return;
+      timerRef.current = setTimeout(() => {
+        timerRef.current = null;
+        if (latestUrl.current === base) commitRef.current(text);
+      }, delay);
+    },
+    [cancel, delay],
+  );
+  return [
+    draft.base === urlValue ? draft.text : urlValue,
+    onChange,
+    cancel,
+  ] as const;
 }

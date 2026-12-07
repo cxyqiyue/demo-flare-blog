@@ -1,7 +1,8 @@
 import { Link } from "@tanstack/react-router";
 import { ArrowLeft, Loader2, Search, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import type { SearchPageProps } from "@/features/theme/contract/pages";
+import { useCompositionInput } from "@/hooks/use-composition-input";
 import { m } from "@/paraglide/messages";
 import { CollapsibleChips } from "../../components/collapsible-chips";
 import { PageHeading } from "../../components/page-heading";
@@ -13,23 +14,20 @@ export function SearchPage({
   isError: isQueryError,
   onRetry,
   onQueryChange,
+  onQueryCompositionStart,
   onBack,
 }: SearchPageProps) {
   const inputRef = useRef<HTMLInputElement>(null);
-  const isComposing = useRef(false);
-  const [inputValue, setInputValue] = useState(query);
-  // Composition is a display-only buffer; requests still belong to the route.
-  const isInputAhead = inputValue !== query;
+  const input = useCompositionInput(
+    query,
+    onQueryChange,
+    onQueryCompositionStart,
+  );
+  const { value: inputValue, isInputAhead } = input;
   const hasQuery = inputValue.trim() !== "";
   const isSearching = isQuerySearching || isInputAhead;
   const isError = !isInputAhead && isQueryError;
   const visibleResults = hasQuery && !isInputAhead && !isError ? results : [];
-
-  useEffect(() => {
-    // A new route-owned value also cancels an in-progress composition.
-    isComposing.current = false;
-    setInputValue(query);
-  }, [query]);
 
   useEffect(() => {
     if (!window.matchMedia("(min-width: 768px) and (pointer: fine)").matches)
@@ -74,20 +72,18 @@ export function SearchPage({
                 id="flare-search"
                 type="search"
                 value={inputValue}
-                onCompositionStart={() => {
-                  isComposing.current = true;
-                }}
+                onCompositionStart={input.onCompositionStart}
                 onCompositionEnd={(e) => {
-                  if (!isComposing.current) return;
-                  isComposing.current = false;
-                  setInputValue(e.currentTarget.value);
-                  onQueryChange(e.currentTarget.value);
+                  e.currentTarget.value = input.onCompositionEnd(
+                    e.currentTarget.value,
+                  );
                 }}
-                onChange={(e) => {
-                  const value = e.currentTarget.value;
-                  setInputValue(value);
-                  if (!isComposing.current) onQueryChange(value);
-                }}
+                onChange={(e) =>
+                  input.onChange(
+                    e.currentTarget.value,
+                    e.nativeEvent as InputEvent,
+                  )
+                }
                 placeholder={m.search_input_label()}
                 aria-controls="flare-search-results"
                 className="h-12 w-full rounded-full border border-border/60 bg-background/70 pl-11 pr-12 text-base text-foreground placeholder:text-muted-foreground/40 focus:border-border focus:outline-none focus:ring-2 focus:ring-ring/30 md:text-lg [&::-webkit-search-cancel-button]:appearance-none"
@@ -97,9 +93,7 @@ export function SearchPage({
                   type="button"
                   aria-label={m.tag_manager_clear_search()}
                   onClick={() => {
-                    isComposing.current = false;
-                    setInputValue("");
-                    onQueryChange("");
+                    input.clear();
                     inputRef.current?.focus();
                   }}
                   className="absolute right-2 top-1/2 flex size-11 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"

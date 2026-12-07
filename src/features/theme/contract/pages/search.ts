@@ -25,6 +25,8 @@ export interface SearchPageProps {
   isError: boolean;
   onRetry: () => void;
   onQueryChange: (query: string) => void;
+  /** Cancel a pending URL edit before an IME composition starts. */
+  onQueryCompositionStart?: () => void;
   onSelectPost: (slug: string) => void;
   onBack: () => void;
 }
