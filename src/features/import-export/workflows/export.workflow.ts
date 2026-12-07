@@ -55,6 +55,7 @@ export class ExportWorkflow extends WorkflowEntrypoint<
         ],
       };
     }
+    terminal.cleanup = { archiveKey: r2Key, state: "pending" };
     await step.do("commit terminal progress", () =>
       persistTaskProgress(this.env, taskId, "export", terminal),
     );
@@ -65,6 +66,12 @@ export class ExportWorkflow extends WorkflowEntrypoint<
       );
     await step.do("cleanup private export", () =>
       retryTaskOperation(() => this.env.R2.delete(r2Key)),
+    );
+    await step.do("record cleanup complete", () =>
+      persistTaskProgress(this.env, taskId, "export", {
+        ...terminal,
+        cleanup: { archiveKey: r2Key, state: "completed" },
+      }),
     );
   }
 }
