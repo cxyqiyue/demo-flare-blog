@@ -335,9 +335,15 @@ export async function getPublishedPostsForSitemapBatch(
         sql`date(${publicPostPublishedAt}, 'unixepoch') <= date('now')`,
         cursor
           ? or(
-              lt(publicPostPublishedAt, cursor.publishedAt),
+              lt(
+                publicPostPublishedAt,
+                Math.floor(cursor.publishedAt.getTime() / 1000),
+              ),
               and(
-                eq(publicPostPublishedAt, cursor.publishedAt),
+                eq(
+                  publicPostPublishedAt,
+                  Math.floor(cursor.publishedAt.getTime() / 1000),
+                ),
                 lt(PostsTable.id, cursor.id),
               ),
             )
