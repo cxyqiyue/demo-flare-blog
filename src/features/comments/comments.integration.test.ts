@@ -101,6 +101,11 @@ describe("Comments Integration", () => {
           },
         });
         publish.mockClear();
+        // A public reply must target a currently visible Comment, even for admins.
+        await adminContext.db
+          .update(CommentsTable)
+          .set({ status: "published" })
+          .where(eq(CommentsTable.id, comment.id));
         const reply = unwrap(
           await CommentService.createComment(adminContext, {
             momentId: moment.id,

@@ -11,6 +11,7 @@ import type {
 } from "@/features/comments/comments.schema";
 import type { CommentTarget } from "@/features/comments/data/comments.data";
 import * as CommentRepo from "@/features/comments/data/comments.data";
+import { isCommentVisibleToViewer } from "@/features/comments/data/helper";
 import { sanitizeCommentContent } from "@/features/comments/utils/comment-content";
 import { sendReplyNotification } from "@/features/comments/workflows/helpers";
 import * as MomentRepo from "@/features/moments/data/moments.data";
@@ -380,7 +381,10 @@ export async function createComment(
       context.db,
       data.rootId,
     );
-    if (!rootComment) {
+    if (
+      !rootComment ||
+      !isCommentVisibleToViewer(rootComment, context.session.user.id)
+    ) {
       return err({ reason: "ROOT_COMMENT_NOT_FOUND" });
     }
     if (rootComment.rootId !== null) {
@@ -401,12 +405,20 @@ export async function createComment(
         context.db,
         data.replyToCommentId,
       );
-      if (!replyToComment) {
+      if (
+        !replyToComment ||
+        !isCommentVisibleToViewer(replyToComment, context.session.user.id)
+      ) {
         return err({ reason: "REPLY_TO_COMMENT_NOT_FOUND" });
       }
       // replyToComment must be either the root or a reply under the same root
       const actualRootId = replyToComment.rootId ?? replyToComment.id;
-      if (actualRootId !== rootId) {
+      if (
+        actualRootId !== rootId ||
+        replyToComment.postId !== targetPostId ||
+        replyToComment.momentId !== targetMomentId ||
+        replyToComment.aboutArticleId !== targetAboutArticleId
+      ) {
         return err({ reason: "REPLY_TO_COMMENT_ROOT_MISMATCH" });
       }
       replyToCommentId = data.replyToCommentId;

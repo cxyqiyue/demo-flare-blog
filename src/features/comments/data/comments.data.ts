@@ -4,14 +4,20 @@ import {
   count,
   desc,
   eq,
+  exists,
   inArray,
   isNull,
   like,
+  ne,
   or,
   sql,
 } from "drizzle-orm";
+import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 import { alias } from "drizzle-orm/sqlite-core";
-import { buildCommentWhereClause } from "@/features/comments/data/helper";
+import {
+  buildCommentWhereClause,
+  buildPublicCommentVisibility,
+} from "@/features/comments/data/helper";
 import type { CommentStatus } from "@/lib/db/schema";
 import {
   AboutArticleTable,
@@ -36,6 +42,57 @@ export type CommentTarget =
   | { momentId: number }
   | { aboutArticleId: number }
   | { postId: number; momentId?: undefined };
+
+type CommentTargetColumns = {
+  postId: AnySQLiteColumn;
+  momentId: AnySQLiteColumn;
+  aboutArticleId: AnySQLiteColumn;
+};
+
+function buildCommentTargetCondition(
+  target: CommentTarget,
+  table: CommentTargetColumns = CommentsTable,
+) {
+  return and(
+    "postId" in target && target.postId != null
+      ? eq(table.postId, target.postId)
+      : isNull(table.postId),
+    "momentId" in target && target.momentId != null
+      ? eq(table.momentId, target.momentId)
+      : isNull(table.momentId),
+    "aboutArticleId" in target
+      ? eq(table.aboutArticleId, target.aboutArticleId)
+      : isNull(table.aboutArticleId),
+  );
+}
+
+function buildPublicReplyCondition(
+  db: DB,
+  target: CommentTarget,
+  rootId: number,
+  options: { status?: CommentStatus | Array<CommentStatus>; viewerId?: string },
+) {
+  const rootComment = alias(CommentsTable, "visible_root_comment");
+  return and(
+    buildCommentWhereClause({ ...target, rootId, ...options }),
+    buildCommentTargetCondition(target),
+    buildPublicCommentVisibility(options.viewerId),
+    // This is part of each data/count query, not an earlier existence read.
+    exists(
+      db
+        .select({ id: rootComment.id })
+        .from(rootComment)
+        .where(
+          and(
+            eq(rootComment.id, rootId),
+            isNull(rootComment.rootId),
+            buildCommentTargetCondition(target, rootComment),
+            buildPublicCommentVisibility(options.viewerId, rootComment),
+          ),
+        ),
+    ),
+  );
+}
 
 export async function insertComment(
   db: DB,
@@ -63,12 +120,11 @@ export async function getRootCommentsByTarget(
 ) {
   const { offset = 0, limit = DEFAULT_PAGE_SIZE, status, viewerId } = options;
 
-  const conditions = buildCommentWhereClause({
-    ...target,
-    status,
-    viewerId,
-    rootOnly: true,
-  });
+  const conditions = and(
+    buildCommentWhereClause({ ...target, status, viewerId, rootOnly: true }),
+    buildCommentTargetCondition(target),
+    buildPublicCommentVisibility(viewerId),
+  );
 
   const comments = await db
     .select({
@@ -111,12 +167,11 @@ export async function getRootCommentsByTargetCount(
 ) {
   const { status, viewerId } = options;
 
-  const conditions = buildCommentWhereClause({
-    ...target,
-    status,
-    viewerId,
-    rootOnly: true,
-  });
+  const conditions = and(
+    buildCommentWhereClause({ ...target, status, viewerId, rootOnly: true }),
+    buildCommentTargetCondition(target),
+    buildPublicCommentVisibility(viewerId),
+  );
 
   const result = await db
     .select({ count: count() })
@@ -137,9 +192,7 @@ export async function getReplyCountByRootId(
 ) {
   const { status, viewerId } = options;
 
-  const conditions = buildCommentWhereClause({
-    ...target,
-    rootId,
+  const conditions = buildPublicReplyCondition(db, target, rootId, {
     status,
     viewerId,
   });
@@ -165,13 +218,13 @@ export async function getRepliesByRootId(
 ) {
   const { offset = 0, limit = DEFAULT_PAGE_SIZE, status, viewerId } = options;
 
-  const conditions = buildCommentWhereClause({
-    ...target,
-    rootId,
+  const conditions = buildPublicReplyCondition(db, target, rootId, {
     status,
     viewerId,
   });
 
+  const replyToComment = alias(CommentsTable, "public_reply_to_comment");
+  const replyToUser = alias(user, "public_reply_to_user");
   const replies = await db
     .select({
       id: CommentsTable.id,
@@ -192,48 +245,33 @@ export async function getRepliesByRootId(
         image: user.image,
         role: user.role,
       },
+      replyTo: {
+        id: replyToUser.id,
+        name: replyToUser.name,
+      },
     })
     .from(CommentsTable)
     .leftJoin(user, eq(CommentsTable.userId, user.id))
+    .leftJoin(
+      replyToComment,
+      and(
+        eq(CommentsTable.replyToCommentId, replyToComment.id),
+        or(
+          and(eq(replyToComment.id, rootId), isNull(replyToComment.rootId)),
+          eq(replyToComment.rootId, rootId),
+        ),
+        buildCommentTargetCondition(target, replyToComment),
+        buildPublicCommentVisibility(viewerId, replyToComment),
+        ne(replyToComment.status, "deleted"),
+      ),
+    )
+    .leftJoin(replyToUser, eq(replyToComment.userId, replyToUser.id))
     .where(conditions)
     .orderBy(CommentsTable.createdAt)
     .limit(safeLimit(limit))
     .offset(safeOffset(offset));
 
-  // Fetch replyTo user info separately for each reply
-  const repliesWithReplyTo = await Promise.all(
-    replies.map(async (reply) => {
-      if (!reply.replyToCommentId) {
-        return { ...reply, replyTo: null };
-      }
-
-      const replyToComment = await findCommentById(db, reply.replyToCommentId);
-      if (!replyToComment || replyToComment.status === "deleted") {
-        return { ...reply, replyTo: null };
-      }
-
-      if (!replyToComment.userId) {
-        return { ...reply, replyTo: null };
-      }
-
-      const replyToUserInfo = await db.query.user.findFirst({
-        where: eq(user.id, replyToComment.userId),
-        columns: {
-          id: true,
-          name: true,
-        },
-      });
-
-      return {
-        ...reply,
-        replyTo: replyToUserInfo
-          ? { id: replyToUserInfo.id, name: replyToUserInfo.name }
-          : null,
-      };
-    }),
-  );
-
-  return repliesWithReplyTo;
+  return replies;
 }
 
 export async function getRepliesByRootIdCount(
@@ -247,9 +285,7 @@ export async function getRepliesByRootIdCount(
 ) {
   const { status, viewerId } = options;
 
-  const conditions = buildCommentWhereClause({
-    ...target,
-    rootId,
+  const conditions = buildPublicReplyCondition(db, target, rootId, {
     status,
     viewerId,
   });
