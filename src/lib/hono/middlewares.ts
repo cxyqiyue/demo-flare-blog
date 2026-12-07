@@ -33,6 +33,10 @@ export const baseMiddleware = createMiddleware<{ Bindings: Env }>(
 );
 
 const tryCacheResponse = (c: Context, cache: Cache) => {
+  // Explicit private/no-store policies must survive generic error defaults.
+  const explicitCacheControl = c.res.headers.get("Cache-Control") ?? "";
+  if (/\b(?:private|no-store|no-cache)\b/i.test(explicitCacheControl)) return;
+
   let strategy:
     | typeof CACHE_CONTROL.notFound
     | typeof CACHE_CONTROL.serverError
