@@ -11,7 +11,7 @@ import * as UserService from "../users.service";
 export const listUsersFn = createServerFn({
   method: "GET",
 })
-  .middleware([adminMiddleware])
+  .middleware([superAdminMiddleware])
   .inputValidator(GetUsersInputSchema)
   .handler(
     async ({ data, context }) => await UserService.listUsers(context, data),
