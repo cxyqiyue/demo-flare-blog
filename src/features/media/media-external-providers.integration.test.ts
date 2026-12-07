@@ -2,6 +2,7 @@ import { createAdminTestContext, seedUser } from "tests/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_CONFIG } from "@/features/config/config.schema";
 import * as ConfigRepo from "@/features/config/data/config.data";
+import * as ConfigService from "@/features/config/service/config.service";
 import * as DiscordChannelApi from "@/features/image-hosting/channels/discord";
 import * as HuggingFaceChannelApi from "@/features/image-hosting/channels/huggingface";
 import * as TelegramChannelApi from "@/features/image-hosting/channels/telegram";
@@ -11,6 +12,7 @@ import { PostMediaTable } from "@/lib/db/schema";
 import { err, ok, unwrap } from "@/lib/errors";
 import * as MediaRepo from "./data/media.data";
 import * as MediaService from "./service/media.service";
+import { mediaProviderIdentity } from "./service/media-provider.service";
 
 /**
  * MediaService external channel tests (telegram / discord / huggingface / webdav)
@@ -362,6 +364,11 @@ describe("MediaService external channels", () => {
     it("should list attachments from the real channel without D1 duplicates", async () => {
       await MediaRepo.insertMedia(adminContext.db, {
         provider: "discord",
+        providerIdentity: await mediaProviderIdentity(
+          adminContext.env,
+          "discord",
+          await ConfigService.getSystemConfig(adminContext),
+        ),
         key: "9001",
         url: "https://cdn.discordapp.com/old.png",
         fileName: "old.png",
@@ -403,6 +410,11 @@ describe("MediaService external channels", () => {
     it("should delete by parsing the messageId out of the composite key", async () => {
       await MediaRepo.insertMedia(adminContext.db, {
         provider: "discord",
+        providerIdentity: await mediaProviderIdentity(
+          adminContext.env,
+          "discord",
+          await ConfigService.getSystemConfig(adminContext),
+        ),
         key: "9002:0",
         url: "https://cdn.discordapp.com/fresh.png",
         fileName: "fresh.png",
@@ -528,6 +540,11 @@ describe("MediaService external channels", () => {
     it("should rename via re-commit and rewrite the D1 record", async () => {
       await MediaRepo.insertMedia(adminContext.db, {
         provider: "huggingface",
+        providerIdentity: await mediaProviderIdentity(
+          adminContext.env,
+          "huggingface",
+          await ConfigService.getSystemConfig(adminContext),
+        ),
         key: "images/old.png",
         url: "https://huggingface.co/datasets/user/test-dataset/resolve/main/images/old.png",
         fileName: "old.png",
@@ -564,6 +581,11 @@ describe("MediaService external channels", () => {
     it("should move a file into the target folder", async () => {
       await MediaRepo.insertMedia(adminContext.db, {
         provider: "huggingface",
+        providerIdentity: await mediaProviderIdentity(
+          adminContext.env,
+          "huggingface",
+          await ConfigService.getSystemConfig(adminContext),
+        ),
         key: "images/moveme.png",
         url: "https://huggingface.co/datasets/user/test-dataset/resolve/main/images/moveme.png",
         fileName: "moveme.png",
@@ -594,6 +616,11 @@ describe("MediaService external channels", () => {
     it("should delete a folder recursively but protect linked files", async () => {
       const free = await MediaRepo.insertMedia(adminContext.db, {
         provider: "huggingface",
+        providerIdentity: await mediaProviderIdentity(
+          adminContext.env,
+          "huggingface",
+          await ConfigService.getSystemConfig(adminContext),
+        ),
         key: "blog/free.png",
         url: "https://huggingface.co/datasets/user/test-dataset/resolve/main/blog/free.png",
         fileName: "free.png",
@@ -602,6 +629,11 @@ describe("MediaService external channels", () => {
       });
       const linked = await MediaRepo.insertMedia(adminContext.db, {
         provider: "huggingface",
+        providerIdentity: await mediaProviderIdentity(
+          adminContext.env,
+          "huggingface",
+          await ConfigService.getSystemConfig(adminContext),
+        ),
         key: "blog/linked.png",
         url: "https://huggingface.co/datasets/user/test-dataset/resolve/main/blog/linked.png",
         fileName: "linked.png",
@@ -719,6 +751,11 @@ describe("MediaService external channels", () => {
     it("should copy then commit D1 then conditionally delete the source", async () => {
       await MediaRepo.insertMedia(adminContext.db, {
         provider: "webdav",
+        providerIdentity: await mediaProviderIdentity(
+          adminContext.env,
+          "webdav",
+          await ConfigService.getSystemConfig(adminContext),
+        ),
         key: "photos/old.jpg",
         url: "https://cdn-dav.example.com/photos/old.jpg",
         fileName: "old.jpg",
@@ -751,6 +788,11 @@ describe("MediaService external channels", () => {
     it("should copy folder files before rewriting all D1 keys + urls", async () => {
       await MediaRepo.insertMedia(adminContext.db, {
         provider: "webdav",
+        providerIdentity: await mediaProviderIdentity(
+          adminContext.env,
+          "webdav",
+          await ConfigService.getSystemConfig(adminContext),
+        ),
         key: "gallery/nested/pic.png",
         url: "https://cdn-dav.example.com/gallery/nested/pic.png",
         fileName: "pic.png",
@@ -785,6 +827,11 @@ describe("MediaService external channels", () => {
     it("should delete files remotely first and clean up D1 afterwards", async () => {
       await MediaRepo.insertMedia(adminContext.db, {
         provider: "webdav",
+        providerIdentity: await mediaProviderIdentity(
+          adminContext.env,
+          "webdav",
+          await ConfigService.getSystemConfig(adminContext),
+        ),
         key: "tmp/doomed.png",
         url: "https://cdn-dav.example.com/tmp/doomed.png",
         fileName: "doomed.png",

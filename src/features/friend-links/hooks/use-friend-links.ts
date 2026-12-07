@@ -124,8 +124,10 @@ export function useAdminFriendLinks({
 
   return {
     create: createMutation.mutate,
+    createAsync: createMutation.mutateAsync,
     isCreating: createMutation.isPending,
     update: updateMutation.mutate,
+    updateAsync: updateMutation.mutateAsync,
     isUpdating: updateMutation.isPending,
     approve: approveMutation.mutate,
     approveAsync: approveMutation.mutateAsync,

@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { serializeKey } from "@/features/cache/cache.utils";
+import { z } from "zod";
+import * as EdgeCacheService from "@/features/cache/edge-cache.service";
+import type { CacheKey } from "@/features/cache/types";
 import { user } from "@/lib/db/schema";
 import { createNodeD1 } from "../../../tests/node-d1";
 import * as Repo from "./data/friend-links.data";
@@ -32,8 +34,11 @@ function context() {
     } as unknown as ExecutionContext,
   };
 }
-function cacheUrl(key: readonly (string | number | boolean | undefined)[]) {
-  return "https://edge-cache.flare-stack.internal/" + serializeKey(key);
+async function cacheUrl(key: CacheKey) {
+  const cache = (caches as unknown as { default: Cache }).default;
+  const match = vi.spyOn(cache, "match");
+  await EdgeCacheService.getJson(context(), key, z.null(), async () => null);
+  return (match.mock.calls.at(-1)![0] as Request).url;
 }
 function expectedLink() {
   return {
@@ -117,7 +122,7 @@ describe("public Friend Link data boundary", () => {
     expect(links).toEqual([expectedLink()]);
     expectPublicOnly(links);
     const response = cached.get(
-      cacheUrl(FRIEND_LINKS_CACHE_KEYS.approvedList("v1")),
+      await cacheUrl(FRIEND_LINKS_CACHE_KEYS.approvedList("v1")),
     );
     expect(response).toBeDefined();
     expectPublicOnly(await response!.clone().json());
@@ -134,7 +139,7 @@ describe("public Friend Link data boundary", () => {
       },
     };
     cached.set(
-      cacheUrl(FRIEND_LINKS_CACHE_KEYS.approvedList("v1")),
+      await cacheUrl(FRIEND_LINKS_CACHE_KEYS.approvedList("v1")),
       Response.json([legacy]),
     );
     const fetcher = vi.spyOn(Repo, "getApprovedFriendLinks");
@@ -147,7 +152,7 @@ describe("public Friend Link data boundary", () => {
 
   it("does not reuse the previous public cache key", async () => {
     cached.set(
-      cacheUrl(["friend-links", "approved", "v1"]),
+      await cacheUrl(["friend-links", "approved", "v1"]),
       Response.json([{ ...approved, siteName: "OLD PRIVATE-SHAPED CACHE" }]),
     );
     const links = await Service.getApprovedFriendLinks(context());
@@ -170,7 +175,7 @@ describe("public Friend Link data boundary", () => {
     expect(links).toEqual([expectedLink()]);
     expectPublicOnly(links);
     const response = cached.get(
-      cacheUrl(FRIEND_LINKS_CACHE_KEYS.approvedList("v1")),
+      await cacheUrl(FRIEND_LINKS_CACHE_KEYS.approvedList("v1")),
     );
     expectPublicOnly(await response!.clone().json());
   });

@@ -187,6 +187,7 @@ export async function createNativeExport(env: Env, input: StartExportInput) {
         },
         source.provider,
         source.key,
+        record?.providerIdentity,
       );
       if (response.error)
         throw new Error(`Cannot archive media: ${response.error.reason}`);

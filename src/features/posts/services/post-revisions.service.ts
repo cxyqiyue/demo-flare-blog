@@ -17,7 +17,13 @@ import type {
 import { PostRevisionSnapshotSchema } from "@/features/posts/schema/post-revisions.schema";
 import { createViewerAccess } from "@/features/posts/services/post-access.service";
 import { logPostAutoSnapshot } from "@/features/posts/services/post-auto-snapshot.logging";
+import { isPublishDateDue } from "@/features/posts/utils/date";
 import { calculatePostHash } from "@/features/posts/utils/sync";
+import {
+  invalidatePostCaches,
+  upsertPostSearchIndex,
+} from "@/features/posts/workflows/helpers";
+import * as SearchService from "@/features/search/service/search.service";
 import { isSuperAdmin } from "@/lib/auth/access";
 import { ms } from "@/lib/duration";
 import { err, ok } from "@/lib/errors";
@@ -342,11 +348,95 @@ export async function restorePostRevision(
     );
   }
 
+  context.executionCtx.waitUntil(
+    maintainRestoredPublication(
+      context,
+      restoredPost.id,
+      restoredPost.publicationGeneration,
+    ).catch(() => {
+      console.error("Restored publication maintenance failed", {
+        postId: restoredPost.id,
+        generation: restoredPost.publicationGeneration,
+        operation: "read publication",
+      });
+    }),
+  );
+
   return ok({
     post: stripStoredSecrets(restoredPost),
     restored: true,
     revisionId: revision.id,
   });
+}
+
+/** Restore changes editable B, but derived readers must follow public A at its new generation. */
+async function maintainRestoredPublication(
+  context: RevisionContext,
+  postId: number,
+  generation: number,
+) {
+  const post = await PostRepo.findPublishedSnapshotById(context.db, postId);
+  if (!post || post.publicationGeneration !== generation) return;
+
+  const operations: Array<{ name: string; task: Promise<unknown> }> = [
+    {
+      name: "invalidate caches",
+      task: invalidatePostCaches(context.env, post.slug),
+    },
+  ];
+  if (post.status === "published" && isPublishDateDue(post.publishedAt)) {
+    operations.push({
+      name: "update search index",
+      task: upsertPostSearchIndex(context.env, {
+        ...post,
+        tags: post.publicSnapshotJson?.tags ?? [],
+      }).then(async (result) => {
+        if (result.flushPromise) await result.flushPromise;
+      }),
+    });
+  } else {
+    operations.push({
+      name: "remove search index",
+      task: SearchService.deleteIndex(
+        context,
+        { id: postId },
+        { immediate: true, generation },
+      ),
+    });
+  }
+  if (
+    post.status === "published" &&
+    post.publishedAt &&
+    !isPublishDateDue(post.publishedAt)
+  ) {
+    operations.push({
+      name: "schedule publication",
+      task: Promise.resolve().then(() =>
+        context.env.SCHEDULED_PUBLISH_WORKFLOW.createBatch([
+          {
+            id: `post-${postId}-scheduled-${generation}`,
+            params: {
+              postId,
+              generation,
+              publishedAt: post.publishedAt!.toISOString(),
+            },
+          },
+        ]),
+      ),
+    });
+  }
+  // A failed cache purge must not skip search maintenance or future scheduling.
+  // All operations outlive the saved response; failures do not undo a committed restore.
+  const results = await Promise.allSettled(operations.map(({ task }) => task));
+  for (const [index, result] of results.entries()) {
+    if (result.status === "rejected") {
+      console.error("Restored publication maintenance failed", {
+        postId,
+        generation,
+        operation: operations[index].name,
+      });
+    }
+  }
 }
 
 export async function deletePostRevisions(

@@ -17,6 +17,7 @@ import * as WebDav from "@/features/image-hosting/channels/webdav";
 import * as MediaRepo from "@/features/media/data/media.data";
 import * as MediaStorage from "@/features/media/data/media.storage";
 import * as MediaService from "@/features/media/service/media.service";
+import { mediaProviderIdentity } from "@/features/media/service/media-provider.service";
 import { canReadPostMedia } from "@/features/media/service/post-media-access.service";
 import { getOramaDb } from "@/features/search/model/store";
 import * as Search from "@/features/search/service/search.service";
@@ -333,6 +334,11 @@ describe("publication generations and provider integrity", () => {
     for (const key of ["first.png", "second.png"])
       await MediaRepo.insertMedia(ctx.db, {
         provider: "webdav",
+        providerIdentity: await mediaProviderIdentity(
+          ctx.env,
+          "webdav",
+          await ConfigService.getSystemConfig(ctx),
+        ),
         key,
         fileName: key,
         mimeType: "image/png",
@@ -675,6 +681,11 @@ describe("publication generations and provider integrity", () => {
   it("scopes external folder rename to its provider and refuses linked contents", async () => {
     const external = await MediaRepo.insertMedia(ctx.db, {
       provider: "webdav",
+      providerIdentity: await mediaProviderIdentity(
+        ctx.env,
+        "webdav",
+        await ConfigService.getSystemConfig(ctx),
+      ),
       key: "folder/external.png",
       fileName: "x",
       mimeType: "image/png",
@@ -776,6 +787,11 @@ describe("publication generations and provider integrity", () => {
     const key = "folder/free.png";
     await MediaRepo.insertMedia(ctx.db, {
       provider: "webdav",
+      providerIdentity: await mediaProviderIdentity(
+        ctx.env,
+        "webdav",
+        await ConfigService.getSystemConfig(ctx),
+      ),
       key,
       fileName: "x",
       mimeType: "image/png",

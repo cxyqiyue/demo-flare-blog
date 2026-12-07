@@ -111,7 +111,7 @@ function buildPublicUrl(cfg: S3Config, key: string): string {
 // ── Upload ────────────────────────────────────────────────────
 
 export type S3UploadResult = Result<
-  { url: string },
+  { url: string; remoteVersion?: string },
   { reason: "PROVIDER_REQUEST_FAILED"; message: string }
 >;
 
@@ -122,7 +122,7 @@ export async function uploadToS3(
   try {
     const client = createS3Client(cfg);
 
-    await client.send(
+    const uploaded = await client.send(
       new PutObjectCommand({
         Bucket: cfg.bucket,
         Key: input.key,
@@ -131,7 +131,13 @@ export async function uploadToS3(
       }),
     );
 
-    return ok({ url: buildPublicUrl(cfg, input.key) });
+    return ok({
+      url: buildPublicUrl(cfg, input.key),
+      remoteVersion:
+        uploaded.ETag && !/^W\//i.test(uploaded.ETag)
+          ? uploaded.ETag
+          : undefined,
+    });
   } catch (error) {
     return err({
       reason: "PROVIDER_REQUEST_FAILED",
@@ -517,6 +523,7 @@ export async function uploadToS3ForMediaLibrary(
       fileName: string;
       mimeType: string;
       sizeInBytes: number;
+      remoteVersion?: string;
     },
     { reason: "S3_UPLOAD_FAILED"; message: string }
   >
@@ -540,6 +547,7 @@ export async function uploadToS3ForMediaLibrary(
     return ok({
       key: objectKey,
       url: result.data.url,
+      remoteVersion: result.data.remoteVersion,
       fileName: file.name,
       mimeType: file.type,
       sizeInBytes: file.size,

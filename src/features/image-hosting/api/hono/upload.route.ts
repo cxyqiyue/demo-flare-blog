@@ -61,7 +61,7 @@ imageHostingUploadRoute.post("/upload", async (c) => {
     if (result.error) {
       return jsonResponse(
         { ok: false, message: result.error.message || result.error.reason },
-        502,
+        422,
       );
     }
 
@@ -113,7 +113,7 @@ imageHostingUploadRoute.post(
       if (result.error) {
         return jsonResponse(
           { ok: false, message: result.error.message || result.error.reason },
-          502,
+          422,
         );
       }
 

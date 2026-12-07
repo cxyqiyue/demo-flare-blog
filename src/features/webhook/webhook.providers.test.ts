@@ -213,28 +213,46 @@ describe("webhook provider validation and errors", () => {
     ).toBe("template");
   });
 
-  it("parses provider errors even when the HTTP response is successful", () => {
+  it("reports safe provider reasons and numeric codes, including HTTP 200 rejections", () => {
     expect(
       webhookResponseError(
         "telegram",
         true,
-        '{"ok":false,"description":"chat not found"}',
+        '{"ok":false,"error_code":400,"description":"secret endpoint token"}',
       ),
-    ).toBe("chat not found");
+    ).toEqual({ reason: "PROVIDER_REJECTED", code: 400 });
     expect(
       webhookResponseError(
         "dingtalk",
         true,
-        '{"errcode":310000,"errmsg":"keyword missing"}',
+        '{"errcode":310000,"errmsg":"secret endpoint token"}',
       ),
-    ).toBe("keyword missing");
+    ).toEqual({ reason: "PROVIDER_REJECTED", code: 310000 });
     expect(
       webhookResponseError(
         "feishu",
         true,
-        '{"code":19024,"msg":"keyword missing"}',
+        '{"code":19024,"msg":"secret endpoint token"}',
       ),
-    ).toBe("keyword missing");
+    ).toEqual({ reason: "PROVIDER_REJECTED", code: 19024 });
+    expect(
+      webhookResponseError(
+        "wecom",
+        true,
+        '{"errcode":40014,"errmsg":"secret endpoint token"}',
+      ),
+    ).toEqual({ reason: "PROVIDER_REJECTED", code: 40014 });
+    expect(
+      webhookResponseError("generic", false, "secret endpoint token"),
+    ).toEqual({ reason: "HTTP_ERROR" });
+    expect(
+      webhookResponseError(
+        "telegram",
+        true,
+        '{"ok":false,"error_code":"secret endpoint token"}',
+      ),
+    ).toEqual({ reason: "PROVIDER_REJECTED" });
     expect(webhookResponseError("discord", true, "")).toBeNull();
+    expect(webhookResponseError("dingtalk", true, '{"errcode":0}')).toBeNull();
   });
 });

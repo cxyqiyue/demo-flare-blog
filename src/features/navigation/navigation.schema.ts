@@ -6,6 +6,7 @@ import {
   SearchEnginesTable,
 } from "@/lib/db/schema";
 import type { Messages } from "@/lib/i18n";
+import { buildSearchEngineUrl } from "./utils/search-engine-url";
 
 const coercedDate = z.union([z.date(), z.string().pipe(z.coerce.date())]);
 
@@ -97,6 +98,10 @@ export const createSearchEngineInputSchema = (m: Messages) =>
       .refine(
         (value) => value.includes("{query}"),
         m.navigation_validation_query_placeholder({ query: "{query}" }),
+      )
+      .refine(
+        (value) => buildSearchEngineUrl(value, "validation") !== null,
+        m.navigation_validation_invalid_url(),
       ),
     iconUrl: z.union([z.literal(""), z.string().url().max(500)]).optional(),
     domain: z

@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import * as SkillRepo from "@/features/skills/data/skills.data";
 import type {
   CreateSkillInput,
@@ -9,7 +9,7 @@ import type {
   SkillWithCount,
   UpdateSkillInput,
 } from "@/features/skills/skills.schema";
-import { PostsTable } from "@/lib/db/schema";
+import { PostsTable, SkillsTable } from "@/lib/db/schema";
 import { err, ok } from "@/lib/errors";
 
 /**
@@ -125,13 +125,18 @@ export async function deleteSkill(context: DbContext, data: DeleteSkillInput) {
     return err({ reason: "SKILL_NOT_FOUND" });
   }
 
-  // Detach published/draft posts from the skill before deleting
-  await context.db
-    .update(PostsTable)
-    .set({ skillId: null })
-    .where(eq(PostsTable.skillId, data.id));
-
-  await SkillRepo.deleteSkill(context.db, data.id);
+  // Match taxonomy changes: invalidate editor/approval baselines without changing sort time.
+  await context.db.batch([
+    context.db
+      .update(PostsTable)
+      .set({
+        skillId: null,
+        saveToken: sql`lower(hex(randomblob(16)))`,
+        updatedAt: sql`${PostsTable.updatedAt}`,
+      })
+      .where(eq(PostsTable.skillId, data.id)),
+    context.db.delete(SkillsTable).where(eq(SkillsTable.id, data.id)),
+  ]);
 
   return ok({ success: true });
 }

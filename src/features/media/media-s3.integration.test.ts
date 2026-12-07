@@ -3,6 +3,7 @@ import { createAdminTestContext, seedUser } from "tests/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_CONFIG } from "@/features/config/config.schema";
 import * as ConfigRepo from "@/features/config/data/config.data";
+import * as ConfigService from "@/features/config/service/config.service";
 import * as S3Upload from "@/features/image-hosting/s3/s3-upload";
 import * as PostService from "@/features/posts/services/posts.service";
 import { PostMediaTable } from "@/lib/db/schema";
@@ -10,6 +11,7 @@ import { err, ok, unwrap } from "@/lib/errors";
 import * as MediaRepo from "./data/media.data";
 import * as LinkAccessService from "./service/link-access.service";
 import * as MediaService from "./service/media.service";
+import { mediaProviderIdentity } from "./service/media-provider.service";
 
 /**
  * MediaService S3 media-library tests
@@ -213,6 +215,11 @@ describe("MediaService S3 media library", () => {
     it("should not duplicate files that exist both remotely and in D1", async () => {
       await MediaRepo.insertMedia(adminContext.db, {
         provider: "s3",
+        providerIdentity: await mediaProviderIdentity(
+          adminContext.env,
+          "s3",
+          await ConfigService.getSystemConfig(adminContext),
+        ),
         key: "images/blog/a.png",
         url: `${PUBLIC_URL}/images/blog/a.png`,
         fileName: "a.png",
@@ -288,6 +295,11 @@ describe("MediaService S3 media library", () => {
     it("should delete the real S3 object and the D1 record with the SAME key", async () => {
       await MediaRepo.insertMedia(adminContext.db, {
         provider: "s3",
+        providerIdentity: await mediaProviderIdentity(
+          adminContext.env,
+          "s3",
+          await ConfigService.getSystemConfig(adminContext),
+        ),
         key: "images/blog/doomed.png",
         url: `${PUBLIC_URL}/images/blog/doomed.png`,
         fileName: "doomed.png",
@@ -318,6 +330,11 @@ describe("MediaService S3 media library", () => {
     it("should delete unlinked files but retain folders containing linked files", async () => {
       await MediaRepo.insertMedia(adminContext.db, {
         provider: "s3",
+        providerIdentity: await mediaProviderIdentity(
+          adminContext.env,
+          "s3",
+          await ConfigService.getSystemConfig(adminContext),
+        ),
         key: "images/blog/free.png",
         url: `${PUBLIC_URL}/images/blog/free.png`,
         fileName: "free.png",
@@ -326,6 +343,11 @@ describe("MediaService S3 media library", () => {
       });
       const linked = await MediaRepo.insertMedia(adminContext.db, {
         provider: "s3",
+        providerIdentity: await mediaProviderIdentity(
+          adminContext.env,
+          "s3",
+          await ConfigService.getSystemConfig(adminContext),
+        ),
         key: "images/blog/linked.png",
         url: `${PUBLIC_URL}/images/blog/linked.png`,
         fileName: "linked.png",
@@ -382,6 +404,11 @@ describe("MediaService S3 media library", () => {
     it("should rename the real object and rewrite the D1 record", async () => {
       await MediaRepo.insertMedia(adminContext.db, {
         provider: "s3",
+        providerIdentity: await mediaProviderIdentity(
+          adminContext.env,
+          "s3",
+          await ConfigService.getSystemConfig(adminContext),
+        ),
         key: "images/blog/old.png",
         url: `${PUBLIC_URL}/images/blog/old.png`,
         fileName: "old.png",
@@ -415,6 +442,11 @@ describe("MediaService S3 media library", () => {
     it("should move the real object to the target folder", async () => {
       await MediaRepo.insertMedia(adminContext.db, {
         provider: "s3",
+        providerIdentity: await mediaProviderIdentity(
+          adminContext.env,
+          "s3",
+          await ConfigService.getSystemConfig(adminContext),
+        ),
         key: "images/blog/moveme.png",
         url: `${PUBLIC_URL}/images/blog/moveme.png`,
         fileName: "moveme.png",
@@ -447,6 +479,11 @@ describe("MediaService S3 media library", () => {
     it("should rename a folder in real storage and rewrite D1 keys + urls", async () => {
       await MediaRepo.insertMedia(adminContext.db, {
         provider: "s3",
+        providerIdentity: await mediaProviderIdentity(
+          adminContext.env,
+          "s3",
+          await ConfigService.getSystemConfig(adminContext),
+        ),
         key: "images/blog/nested/deep.png",
         url: `${PUBLIC_URL}/images/blog/nested/deep.png`,
         fileName: "deep.png",

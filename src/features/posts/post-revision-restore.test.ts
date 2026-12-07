@@ -23,6 +23,16 @@ vi.mock("@/features/media/service/post-media-access.service", () => ({
 vi.mock("@/features/posts/data/post-media.data", () => ({
   syncPostMedia: vi.fn(async () => {}),
 }));
+vi.mock("@/features/search/service/search.service", () => ({
+  upsert: vi.fn(async () => ({})),
+  deleteIndex: vi.fn(async () => ({})),
+}));
+vi.mock("@/features/cache/cache.service", () => ({
+  bumpVersion: vi.fn(async () => undefined),
+}));
+vi.mock("@/lib/invalidate", () => ({
+  purgePostCDNCache: vi.fn(async () => undefined),
+}));
 const env = {
   ADMIN_EMAIL: "super@example.com",
   BETTER_AUTH_SECRET: "node-revision-test-secret-at-least-32-characters",
@@ -33,6 +43,7 @@ const env = {
   ENVIRONMENT: "test",
 } as Env;
 let storage: ReturnType<typeof createNodeD1>;
+let background: Promise<unknown>[];
 const body = (text: string) => ({
   type: "doc",
   content: [{ type: "paragraph", content: [{ type: "text", text }] }],
@@ -42,7 +53,9 @@ function context(id = "owner") {
     db: storage.db,
     env,
     session: { user: { id, email: `${id}@example.com`, role: "admin" } },
-    executionCtx: { waitUntil: vi.fn() },
+    executionCtx: {
+      waitUntil: (task: Promise<unknown>) => background.push(task),
+    },
   } as unknown as Parameters<typeof RevisionService.restorePostRevision>[0];
 }
 async function fixture() {
@@ -107,6 +120,7 @@ async function snapshot(id: number) {
 }
 beforeEach(async () => {
   storage = createNodeD1();
+  background = [];
   media.readable.mockReset().mockResolvedValue(true);
   await storage.db.insert(user).values(
     ["owner", "other", "super"].map((id) => ({
@@ -116,7 +130,9 @@ beforeEach(async () => {
     })),
   );
 });
-afterEach(() => {
+afterEach(async () => {
+  for (let index = 0; index < background.length; index++)
+    await background[index];
   storage.close();
   vi.restoreAllMocks();
 });

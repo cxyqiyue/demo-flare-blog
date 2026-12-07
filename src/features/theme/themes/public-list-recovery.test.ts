@@ -113,8 +113,11 @@ describe.each([
         currentUserId: null,
         onToggleLike: async () => true,
         onCreateMoment: async () => true,
-        onUpdateMoment: async () => true,
-        onDeleteMoment: async () => true,
+        onUpdateMoment: async () => ({
+          saved: true as const,
+          saveToken: "saved-token",
+        }),
+        onDeleteMoment: async () => ({ deleted: true as const }),
       }),
     );
     fireEvent.click(screen.getByRole("button", { name: "pagination_prev" }));

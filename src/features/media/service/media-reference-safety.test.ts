@@ -42,9 +42,14 @@ function run(query: string, ...params: unknown[]) {
     .bind(...params)
     .run();
 }
-function seed(provider = "r2", key = "protected.png", reference = url) {
+async function seed(provider = "r2", key = "protected.png", reference = url) {
   return Media.insertMedia(storage.db, {
     provider,
+    providerIdentity: await Cleanup.mediaProviderIdentity(
+      context().env,
+      provider,
+      await ConfigService.getSystemConfig(context()),
+    ),
     key,
     url: reference,
     fileName: key,

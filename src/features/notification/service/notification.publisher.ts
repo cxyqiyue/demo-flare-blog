@@ -141,18 +141,18 @@ export async function publishNotificationEvent(
   }
 
   if (isAdminNotificationEvent(parsed)) {
-    const deliveries: Array<Promise<void>> = [];
-
-    if (adminEmailEnabled) {
-      deliveries.push(enqueueEmailNotification(context, parsed));
-    }
-
+    // Complete asynchronous access checks before starting any channel. Once a
+    // delivery starts, Promise.all must observe its rejection in the same turn.
     const replyWebhookAllowed =
       !("postTitle" in parsed.data) ||
       (await canDeliverComment(context, parsed.data.commentDeliveryAccess, {
         publicOnly: true,
       }));
     const deliverWebhook = adminWebhookEnabled && replyWebhookAllowed;
+    const deliveries: Array<Promise<void>> = [];
+    if (adminEmailEnabled) {
+      deliveries.push(enqueueEmailNotification(context, parsed));
+    }
     if (deliverWebhook && isNotificationWebhookEventType(parsed)) {
       deliveries.push(enqueueWebhookNotification(context, parsed, config));
     }

@@ -32,6 +32,8 @@ interface SendReplyNotificationParams {
         title: string;
       };
   skipNotifyUserId?: string;
+  /** Durable workflow steps retry transient failures; direct callers stay best-effort. */
+  retryOnFailure?: boolean;
 }
 
 export async function sendReplyNotification(
@@ -107,6 +109,9 @@ export async function sendReplyNotification(
         reason: "access_check_failed",
       }),
     );
+    if (params.retryOnFailure) {
+      throw new Error("Reply notification access check failed");
+    }
     return;
   }
 
@@ -171,5 +176,10 @@ export async function sendReplyNotification(
         reason: "queue_failed",
       }),
     );
+    if (params.retryOnFailure) {
+      // Fanout may already have accepted another channel. Retrying this step is
+      // intentionally at-least-once, not an exactly-once delivery guarantee.
+      throw new Error("Reply notification queue failed");
+    }
   }
 }

@@ -31,6 +31,8 @@ const serverEnvSchema = z.object({
   TURNSTILE_SECRET_KEY: z.string().optional(),
   GITHUB_TOKEN: z.string().optional(),
   CLOUDFLARE_ACCOUNT_ID: z.string().optional(),
+  // Deprecated, accepted for legacy deployments only; usage/alerts read the
+  // token saved in admin Settings → Cloudflare. This is never a fallback.
   CLOUDFLARE_ANALYTICS_API_TOKEN: z.string().optional(),
 });
 

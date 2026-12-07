@@ -24,6 +24,7 @@ const VISIBILITY_OPTIONS = [
 
 interface PostEditorMetadataProps {
   post: PostEditorData;
+  editorSessionKey: number;
   isGeneratingSlug: boolean;
   isCalculatingReadTime: boolean;
   isGeneratingSummary: boolean;
@@ -41,6 +42,7 @@ interface PostEditorMetadataProps {
 
 export function PostEditorMetadata({
   post,
+  editorSessionKey,
   isGeneratingSlug,
   isCalculatingReadTime,
   isGeneratingSummary,
@@ -66,6 +68,7 @@ export function PostEditorMetadata({
   if (isFlare)
     return (
       <FlareEditorMetadata
+        editorSessionKey={editorSessionKey}
         post={post}
         isGeneratingSlug={isGeneratingSlug}
         isCalculatingReadTime={isCalculatingReadTime}
@@ -358,6 +361,7 @@ export function PostEditorMetadata({
               </button>
             </div>
             <TagSelector
+              editorSessionKey={editorSessionKey}
               disabled={!canEditAuthor}
               value={post.tagIds}
               onChange={(tagIds) => onPostChange({ tagIds })}
@@ -674,6 +678,7 @@ export function PostEditorMetadata({
             </button>
           </div>
           <TagSelector
+            editorSessionKey={editorSessionKey}
             disabled={!canEditAuthor}
             value={post.tagIds}
             onChange={(tagIds) => onPostChange({ tagIds })}

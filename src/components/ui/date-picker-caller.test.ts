@@ -37,6 +37,7 @@ function mountMetadata(iso: string | null) {
   const onPostChange = vi.fn();
   const props: ComponentProps<typeof PostEditorMetadata> = {
     post: { ...defaultPostData, publishedAt: iso ? new Date(iso) : null },
+    editorSessionKey: 1,
     isGeneratingSlug: false,
     isCalculatingReadTime: false,
     isGeneratingSummary: false,

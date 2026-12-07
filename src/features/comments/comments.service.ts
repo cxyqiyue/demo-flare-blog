@@ -103,7 +103,10 @@ async function getTargetContext(
   },
 ) {
   if (comment.postId != null) {
-    const post = await PostRepo.findPublishedSnapshotById(context.db, comment.postId);
+    const post = await PostRepo.findPublishedSnapshotById(
+      context.db,
+      comment.postId,
+    );
     if (post) {
       return {
         kind: "post" as const,
@@ -550,18 +553,36 @@ export async function moderateComment(
     return err({ reason: "COMMENT_NOT_FOUND" });
   }
 
-  const updatedComment = await CommentRepo.updateComment(context.db, data.id, {
-    status: data.status,
-  });
+  const updatedComment = await CommentRepo.updateComment(
+    context.db,
+    data.id,
+    { status: data.status },
+    comment.status,
+  );
 
-  // Send reply notification when manually approving a reply comment
-  // Guard: only on first approval (comment.status !== "published") to prevent duplicates
+  if (!updatedComment) {
+    // A concurrent moderation or deletion won. Return its current state without
+    // publishing a notification for a transition this request did not make.
+    const currentComment = await CommentRepo.findCommentById(
+      context.db,
+      data.id,
+    );
+    return currentComment
+      ? ok(currentComment)
+      : err({ reason: "COMMENT_NOT_FOUND" });
+  }
+
+  // Only the compare-and-set winner can notify for this approval transition.
   if (
     data.status === "published" &&
     comment.status !== "published" &&
-    comment.replyToCommentId
+    updatedComment.replyToCommentId
   ) {
-    await sendReplyNotificationForTarget(context, comment, moderatorUserId);
+    await sendReplyNotificationForTarget(
+      context,
+      updatedComment,
+      moderatorUserId,
+    );
   }
 
   return ok(updatedComment);

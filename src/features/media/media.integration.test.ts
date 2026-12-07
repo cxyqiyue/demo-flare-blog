@@ -51,6 +51,7 @@ describe("MediaService", () => {
           fileName: file.name,
           mimeType: file.type,
           sizeInBytes: file.size,
+          remoteVersion: `version:${key}`,
         };
       },
     );
@@ -138,6 +139,7 @@ describe("MediaService", () => {
         fileName: file.name,
         mimeType: file.type,
         sizeInBytes: file.size,
+        remoteVersion: "",
       });
 
       // Import and mock the repo

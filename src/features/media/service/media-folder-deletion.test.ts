@@ -9,6 +9,7 @@ import { createNodeD1 } from "../../../../tests/node-d1";
 import * as Media from "../data/media.data";
 import * as References from "../data/media-references.data";
 import * as Service from "./media.service";
+import { mediaProviderIdentity } from "./media-provider.service";
 
 vi.mock("@/lib/env/server.env", () => ({ serverEnv: (env: Env) => env }));
 vi.mock("@/features/config/service/config.service", () => ({
@@ -72,9 +73,14 @@ function context(keys: string[] = []) {
   } as unknown as Parameters<typeof Service.deleteFolders>[0];
   return { ctx, objects, head, remove, list };
 }
-function seed(key: string, provider = "r2") {
+async function seed(key: string, provider = "r2") {
   return Media.insertMedia(storage.db, {
     provider,
+    providerIdentity: await mediaProviderIdentity(
+      context().ctx.env,
+      provider,
+      config,
+    ),
     key,
     url: provider === "r2" ? `/images/${key}` : `https://dav.test/root/${key}`,
     fileName: key,

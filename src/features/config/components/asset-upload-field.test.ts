@@ -445,3 +445,54 @@ describe("SocialLinksEditor asset storage identity", () => {
     expect(form.getValues("site.social.1.icon")).toBe("/images/c.png");
   });
 });
+
+describe.each([
+  "default",
+  "flare",
+  "fuwari",
+])("asset preview recovery (%s)", (theme) => {
+  beforeEach(() => {
+    mocks.theme = theme;
+  });
+  it.each([
+    "manual",
+    "upload",
+    "reset",
+  ])("replaces a failed image after a %s URL change", async (change) => {
+    const view = assetHarness();
+    const oldImage = view.container.querySelector("img")!;
+    fireEvent.error(oldImage);
+    expect(
+      oldImage.style.display === "none" ||
+        oldImage.style.visibility === "hidden",
+    ).toBe(true);
+    if (change === "manual") {
+      fireEvent.change(
+        view.container.querySelector('input[name="site.logo"]')!,
+        { target: { value: "/images/recovered.png" } },
+      );
+    } else if (change === "reset") {
+      act(() =>
+        view.form.reset({
+          site: {
+            logo: "/images/recovered.png",
+            other: original,
+            social: initialRows,
+          },
+        }),
+      );
+    } else {
+      const request = deferred<{ url: string }>();
+      mocks.upload.mockReturnValueOnce(request.promise);
+      startUpload(view.container);
+      await waitFor(() => expect(mocks.upload).toHaveBeenCalledOnce());
+      await finish(request, "/images/recovered.png");
+    }
+    const image = view.container.querySelector("img")!;
+    expect(image).not.toBe(oldImage);
+    expect(image.getAttribute("src")).toBe("/images/recovered.png");
+    fireEvent.load(image);
+    expect(image.style.display).toBe("");
+    expect(image.style.visibility).toBe("");
+  });
+});

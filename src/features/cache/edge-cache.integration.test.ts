@@ -1,4 +1,4 @@
-﻿import { createTestContext, waitForBackgroundTasks } from "tests/test-utils";
+import { createTestContext, waitForBackgroundTasks } from "tests/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import * as CacheService from "@/features/cache/cache.service";
@@ -10,10 +10,6 @@ import { CACHE_NAMESPACES } from "@/features/cache/types";
  * 閲嶇偣楠岃瘉锛氭暟鎹湰浣撲笉钀?KV锛堥浂 KV 鍐欏叆锛夈€佺増鏈寚閽堜粛鐢?KV 鎺у埗銆? */
 
 const PayloadSchema = z.object({ items: z.array(z.string()) });
-
-function edgeTestRequest(path: string): Request {
-  return new Request(`https://edge-cache.flare-stack.internal/${path}`);
-}
 
 describe("EdgeCacheService.getJson", () => {
   let context: ReturnType<typeof createTestContext>;
@@ -51,10 +47,17 @@ describe("EdgeCacheService.getJson", () => {
   });
 
   it("refetches when cached value fails schema validation", async () => {
-    // 鐩存帴鍚?Cache API 濉炰竴浠戒笉绗﹀悎 schema 鐨勮剰鏁版嵁
     const cache = (caches as unknown as { default: Cache }).default;
+    const match = vi.spyOn(cache, "match");
+    await EdgeCacheService.getJson(
+      context,
+      ["edge-cache-test", "dirty"],
+      PayloadSchema,
+      async () => ({ items: ["original"] }),
+    );
+    await waitForBackgroundTasks(context.executionCtx);
     await cache.put(
-      edgeTestRequest("edge-cache-test:dirty"),
+      match.mock.calls.at(-1)![0],
       Response.json({ unexpected: true }),
     );
 

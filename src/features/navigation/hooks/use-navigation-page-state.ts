@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import type { NavigationPublicData } from "../navigation.schema";
+import { buildSearchEngineUrl } from "../utils/search-engine-url";
 
 type Folder = NavigationPublicData["folders"][number];
 type Bookmark = NavigationPublicData["bookmarks"][number];
@@ -76,11 +77,8 @@ export function useNavigationPageState(
   const submitSearch = () => {
     const keyword = query.trim();
     if (!selectedEngine || !keyword) return;
-    const url = selectedEngine.urlTemplate.replace(
-      "{query}",
-      encodeURIComponent(keyword),
-    );
-    window.open(url, "_blank", "noopener,noreferrer");
+    const url = buildSearchEngineUrl(selectedEngine.urlTemplate, keyword);
+    if (url) window.open(url, "_blank", "noopener,noreferrer");
   };
 
   const selectEngine = (id: number) => {

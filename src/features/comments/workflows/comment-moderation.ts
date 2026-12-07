@@ -92,7 +92,10 @@ export class CommentModerationWorkflow extends WorkflowEntrypoint<Env, Params> {
     >("fetch target context", async () => {
       const db = getDb(this.env);
       if (comment.postId != null) {
-        const post = await PostRepo.findPublishedSnapshotById(db, comment.postId);
+        const post = await PostRepo.findPublishedSnapshotById(
+          db,
+          comment.postId,
+        );
         if (!post) {
           console.log(
             JSON.stringify({
@@ -362,6 +365,7 @@ export class CommentModerationWorkflow extends WorkflowEntrypoint<Env, Params> {
               content: comment.content,
             },
             target: target.notificationTarget,
+            retryOnFailure: true,
           },
         );
       });

@@ -207,6 +207,7 @@ export function FlareEditorMetadata(
           </Button>
         </div>
         <TagSelector
+          editorSessionKey={props.editorSessionKey}
           disabled={!props.canEditAuthor}
           value={post.tagIds}
           onChange={(tagIds) => onPostChange({ tagIds })}

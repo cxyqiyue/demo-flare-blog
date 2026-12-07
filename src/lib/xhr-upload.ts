@@ -7,11 +7,11 @@
  * - 2xx: { ok: true, data: ... }
  * - non-2xx / parse failure: { ok: false, message }
  *
- * Transient failures (HTTP 429 / 5xx / network errors / timeouts) are
- * retried automatically with exponential backoff, honoring the
- * Retry-After response header when present. This keeps uploads working
- * when a fronting layer (e.g. Cloudflare rate limiting) throttles
- * bursts of requests.
+ * Upload POSTs are not idempotent. A lost response, timeout or server error
+ * can follow a successful remote write, so those outcomes are never retried.
+ * Only the application's ingress RATE_LIMITED response is safe to retry:
+ * that middleware rejects the request before the upload handler runs.
+ * Retries use exponential backoff and honor the Retry-After header.
  *
  * Every attempt also runs inside a global upload slot (see
  * ./upload-scheduler) so pasting/dropping many images paces requests
@@ -26,7 +26,7 @@ export interface XhrUploadOptions {
   onProgress?: (fraction: number) => void;
   /** Timeout in milliseconds; default 120s (applies per attempt) */
   timeoutMs?: number;
-  /** Total attempts including the first one; default 3. */
+  /** Total attempts for confirmed ingress rate limits; default 3. */
   maxAttempts?: number;
   /** Abort the current attempt and prevent retrying. */
   signal?: AbortSignal;
@@ -36,10 +36,19 @@ export type XhrUploadResult<T> =
   | { ok: true; data: T }
   | { ok: false; message: string };
 
+type UploadResponse<T> = {
+  ok?: boolean;
+  data?: T;
+  message?: string;
+  code?: string;
+};
+
 const MAX_BACKOFF_MS = 15_000;
 
-function isRetryableStatus(status: number): boolean {
-  return status === 429 || status >= 500;
+function isIngressRateLimit(status: number, code: unknown): boolean {
+  // A bare 429 or an upstream provider's rejection does not prove that the
+  // upload was never started. Only our pre-handler limiter uses this code.
+  return status === 429 && code === "RATE_LIMITED";
 }
 
 /** Parse the Retry-After header. Spec value is seconds; be lenient with ms values too. */
@@ -108,13 +117,9 @@ function attemptUpload<T>(
     };
 
     xhr.onload = () => {
-      let parsed: { ok?: boolean; data?: T; message?: string } | null = null;
+      let parsed: UploadResponse<T> | null = null;
       try {
-        parsed = JSON.parse(xhr.responseText) as {
-          ok?: boolean;
-          data?: T;
-          message?: string;
-        } | null;
+        parsed = JSON.parse(xhr.responseText) as UploadResponse<T> | null;
       } catch {
         parsed = null;
       }
@@ -133,7 +138,6 @@ function attemptUpload<T>(
         return;
       }
 
-      const retryable = isRetryableStatus(xhr.status);
       finish(
         {
           ok: false,
@@ -141,7 +145,7 @@ function attemptUpload<T>(
             (parsed && parsed.message) || `Upload failed (HTTP ${xhr.status})`,
         },
         {
-          retryable,
+          retryable: isIngressRateLimit(xhr.status, parsed?.code),
           retryAfterMs: parseRetryAfterMs(xhr.getResponseHeader("Retry-After")),
         },
       );
@@ -150,12 +154,12 @@ function attemptUpload<T>(
     xhr.onerror = () =>
       finish(
         { ok: false, message: "Network error" },
-        { retryable: true, retryAfterMs: null },
+        { retryable: false, retryAfterMs: null },
       );
     xhr.ontimeout = () =>
       finish(
         { ok: false, message: "Upload timed out" },
-        { retryable: true, retryAfterMs: null },
+        { retryable: false, retryAfterMs: null },
       );
     xhr.onabort = () =>
       finish(
@@ -175,7 +179,11 @@ export async function xhrUpload<T = unknown>(
   for (let attemptIndex = 0; ; attemptIndex++) {
     const outcome = await withUploadSlot(() => attemptUpload<T>(options));
 
-    if (!outcome.retryable || options.signal?.aborted || attemptIndex >= maxAttempts - 1) {
+    if (
+      !outcome.retryable ||
+      options.signal?.aborted ||
+      attemptIndex >= maxAttempts - 1
+    ) {
       return outcome.result;
     }
 

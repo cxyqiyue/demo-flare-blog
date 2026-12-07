@@ -79,6 +79,114 @@ function observeBindings() {
   });
   return counts;
 }
+describe("navigation default replacement", () => {
+  async function engine(
+    ownerId: string | null,
+    name: string,
+    values: { isDefault?: boolean; enabled?: boolean; sortOrder?: number } = {},
+  ) {
+    return repo.insertSearchEngine(storage.db, {
+      ownerId,
+      name,
+      domain: "search.example",
+      urlTemplate: "https://search.example?q={query}",
+      ...values,
+    });
+  }
+  it("prefers an enabled fallback by sort order then ID without changing another owner", async () => {
+    const source = await engine(adminA, "Current", { isDefault: true });
+    await engine(adminA, "Disabled first", { enabled: false, sortOrder: -100 });
+    const fallback = await engine(adminA, "Enabled first", { sortOrder: 2 });
+    await engine(adminA, "Enabled tied", { sortOrder: 2 });
+    await engine(adminA, "Enabled later", { sortOrder: 3 });
+    await engine(adminB, "Other default", { isDefault: true });
+    const foreign = await repo.getAllSearchEngines(storage.db, adminB);
+    const legacy = await repo.getAllSearchEngines(storage.db, null);
+    const batch = vi.spyOn(storage.binding, "batch");
+    const result = await service.updateSearchEngine(context(), {
+      id: source.id,
+      isDefault: false,
+      name: "Renamed",
+    });
+    expect(result).toMatchObject({
+      error: null,
+      data: { id: source.id, name: "Renamed", isDefault: false },
+    });
+    expect(batch).toHaveBeenCalledOnce();
+    expect(batch.mock.calls[0][0]).toHaveLength(2);
+    const rows = await repo.getAllSearchEngines(storage.db, adminA);
+    expect(rows.filter((row) => row.isDefault).map((row) => row.id)).toEqual([
+      fallback.id,
+    ]);
+    expect(await repo.getAllSearchEngines(storage.db, adminB)).toEqual(foreign);
+    expect(await repo.getAllSearchEngines(storage.db, null)).toEqual(legacy);
+  });
+  it("rejects unsetting the sole engine without applying its other edits", async () => {
+    const source = await engine(adminA, "Only", { isDefault: true });
+    const result = await service.updateSearchEngine(context(), {
+      id: source.id,
+      isDefault: false,
+      name: "Must not persist",
+    });
+    expect(result.error?.reason).toBe("LAST_DEFAULT_ENGINE");
+    expect(
+      await repo.findSearchEngineById(storage.db, source.id, adminA),
+    ).toEqual(source);
+  });
+  it("rolls back the source update if fallback promotion fails", async () => {
+    const source = await engine(adminA, "Current", { isDefault: true });
+    const fallback = await engine(adminA, "Fallback");
+    await storage.binding.exec(
+      `CREATE TRIGGER fail_default_promotion BEFORE UPDATE OF is_default ON search_engines WHEN OLD.id = ${fallback.id} AND NEW.is_default = 1 BEGIN SELECT RAISE(ABORT, 'synthetic promotion failure'); END`,
+    );
+    const before = await repo.getAllSearchEngines(storage.db, adminA);
+    await expect(
+      service.updateSearchEngine(context(), {
+        id: source.id,
+        isDefault: false,
+        name: "Must roll back",
+      }),
+    ).rejects.toThrow();
+    expect(await repo.getAllSearchEngines(storage.db, adminA)).toEqual(before);
+  });
+  it("includes legacy candidates only for the super administrator's own scope", async () => {
+    await repo.clearDefaultSearchEngine(storage.db, root, true);
+    const source = await engine(root, "Root default", { isDefault: true });
+    const fallback = await engine(null, "Legacy first", { sortOrder: -100 });
+    await engine(root, "Root fallback", { sortOrder: 10 });
+    await engine(adminB, "Other default", { isDefault: true });
+    const foreign = await repo.getAllSearchEngines(storage.db, adminB);
+    const result = await service.updateSearchEngine(context(root), {
+      id: source.id,
+      isDefault: false,
+    });
+    expect(result.error).toBeNull();
+    expect(
+      (await repo.getAllSearchEngines(storage.db, root, true))
+        .filter((row) => row.isDefault)
+        .map((row) => row.id),
+    ).toEqual([fallback.id]);
+    expect(await repo.getAllSearchEngines(storage.db, adminB)).toEqual(foreign);
+  });
+  it("limits an explicit super-administrator target to that owner's candidates", async () => {
+    const source = await engine(adminB, "Target default", { isDefault: true });
+    const fallback = await engine(adminB, "Target fallback");
+    const legacy = await repo.getAllSearchEngines(storage.db, null);
+    const result = await service.updateSearchEngine(
+      context(root),
+      { id: source.id, isDefault: false },
+      adminB,
+    );
+    expect(result.error).toBeNull();
+    expect(
+      (await repo.getAllSearchEngines(storage.db, adminB))
+        .filter((row) => row.isDefault)
+        .map((row) => row.id),
+    ).toEqual([fallback.id]);
+    expect(await repo.getAllSearchEngines(storage.db, null)).toEqual(legacy);
+  });
+});
+
 describe("navigation runtime update allowlists", () => {
   it.each([
     root,

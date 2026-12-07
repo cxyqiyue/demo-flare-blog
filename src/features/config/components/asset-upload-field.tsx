@@ -276,6 +276,7 @@ export function AssetUploadField({
             {previewUrl ? (
               <div className="w-12 h-12 rounded-xl overflow-hidden border border-(--fuwari-input-border) bg-(--fuwari-input-bg)">
                 <img
+                  key={previewUrl}
                   src={previewUrl}
                   alt=""
                   className="w-full h-full object-contain"
@@ -345,6 +346,7 @@ export function AssetUploadField({
           {previewUrl ? (
             <div className="w-12 h-12 rounded overflow-hidden border border-border/30 bg-muted/30">
               <img
+                key={previewUrl}
                 src={previewUrl}
                 alt=""
                 className="w-full h-full object-contain"

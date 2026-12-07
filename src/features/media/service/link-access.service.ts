@@ -12,6 +12,7 @@
  * 经代理按 messageId 现取现用才能保证长期可用（同 ImgBed 的做法）。
  */
 
+import { eq, inArray } from "drizzle-orm";
 import type { SystemConfig } from "@/features/config/config.schema";
 import * as ConfigService from "@/features/config/service/config.service";
 import * as DiscordChannelApi from "@/features/image-hosting/channels/discord";
@@ -23,9 +24,14 @@ import {
   resolveValidatedS3Config,
   type S3Config,
 } from "@/features/image-hosting/s3/s3-upload";
+import { MediaTable } from "@/lib/db/schema/media.table";
 import { err, ok, type Result } from "@/lib/errors";
 import { getMediaByKey } from "../data/media.data";
 import { normalizeMediaIdentity } from "../utils/post-media-access";
+import {
+  mediaProviderIdentity,
+  registeredMediaIdentityError,
+} from "./media-provider.service";
 
 export interface LinkAccessSettings {
   mode: "direct" | "protected";
@@ -301,8 +307,9 @@ async function resolveWebDavUpstream(
     );
     headers.Authorization = `Basic ${credentials}`;
   }
-  return fetchUpstream(WebDavChannelApi.buildWebDavPublicUrl(dav, key), {
+  return fetchUpstream(WebDavChannelApi.buildWebDavUrl(dav, key), {
     headers,
+    redirect: "error",
   });
 }
 
@@ -314,10 +321,54 @@ export async function resolveProxiedMedia(
   context: DbContext & { executionCtx: ExecutionContext },
   provider: string,
   key: string,
+  expectedProviderIdentity?: string | null,
 ): Promise<Result<Response, ProxyResolveError>> {
   const identity = normalizeMediaIdentity(provider, key);
   if (!identity) return err(proxyError("INVALID_KEY", "Invalid media key"));
   const config = await ConfigService.getSystemConfig(context);
+  // Canonical aliases (message handles and DAV slashes) must share the same identity check.
+  const candidates = await context.db
+    .select()
+    .from(MediaTable)
+    .where(
+      identity.provider === "r2"
+        ? inArray(MediaTable.provider, ["r2", "r2-native"])
+        : eq(MediaTable.provider, identity.provider),
+    );
+  const registered = candidates.filter(
+    (row) =>
+      normalizeMediaIdentity(row.provider, row.key)?.key === identity.key,
+  );
+  const currentIdentity = await mediaProviderIdentity(
+    context.env,
+    identity.provider,
+    config,
+  );
+  if (expectedProviderIdentity !== undefined) {
+    const identityError = registeredMediaIdentityError(
+      identity.provider,
+      expectedProviderIdentity,
+      currentIdentity,
+    );
+    if (identityError)
+      return err(
+        proxyError(
+          identityError,
+          "Archive media connection is unproven or changed",
+        ),
+      );
+  }
+  for (const row of registered) {
+    const identityError = registeredMediaIdentityError(
+      identity.provider,
+      row.providerIdentity,
+      currentIdentity,
+    );
+    if (identityError)
+      return err(
+        proxyError(identityError, "Media connection is unproven or changed"),
+      );
+  }
   if (provider !== "telegram") key = identity.key;
 
   switch (provider) {
