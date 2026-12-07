@@ -1,10 +1,20 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  type QueryKey,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { Check, Hash, Loader2, Plus, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
+import {
+  isSessionTransitionPending,
+  sessionQueryIdentity,
+} from "@/features/auth/session-query-cache";
 import { createTagFn } from "@/features/tags/api/tags.api";
 import { TAGS_KEYS, tagsAdminQueryOptions } from "@/features/tags/queries";
+import { authClient } from "@/lib/auth/auth.client";
 import type { Tag } from "@/lib/db/schema";
 import { isFlare, isFuwari } from "@/lib/theme-mode";
 import { cn } from "@/lib/utils";
@@ -13,12 +23,22 @@ import { m } from "@/paraglide/messages";
 interface TagSelectorProps {
   value: Array<number>;
   onChange: (value: Array<number>) => void;
+  /** A different editor target must never consume an earlier create receipt. */
+  editorSessionKey: string | number;
   disabled?: boolean;
+}
+
+interface CreateTagRequest {
+  name: string;
+  session: object;
+  queryKey: QueryKey;
+  query: object | undefined;
 }
 
 export function TagSelector({
   value = [],
   onChange,
+  editorSessionKey,
   disabled,
 }: TagSelectorProps) {
   const [open, setOpen] = useState(false);
@@ -27,61 +47,74 @@ export function TagSelector({
   const inputRef = useRef<HTMLInputElement>(null);
   const queryClient = useQueryClient();
 
-  // Use admin query options (Infinity staleTime)
+  const { data: authSession, isPending: isSessionPending } =
+    authClient.useSession();
+  const viewer = isSessionPending
+    ? null
+    : sessionQueryIdentity(authSession?.user);
+  // Keep metadata from one viewer out of a newly mounted viewer's observer.
+  // The session id also fences signing back in as the same account.
+  const viewerSession = viewer
+    ? JSON.stringify([viewer, authSession?.session?.id ?? null])
+    : null;
+  const adminQuery = tagsAdminQueryOptions({}, viewerSession);
+  const { queryKey } = adminQuery;
   const {
-    data: tags = [],
+    data: queriedTags = [],
     isLoading: isTagsLoading,
     isError,
-  } = useQuery(tagsAdminQueryOptions());
+  } = useQuery({
+    ...adminQuery,
+    queryKey,
+    enabled: viewerSession !== null,
+  });
+  const tags = viewerSession === null ? [] : queriedTags;
+  const [isCreating, setIsCreating] = useState(false);
+  const editorSessionRef = useRef<object | null>(null);
+  const createLockRef = useRef<CreateTagRequest | null>(null);
+  const latestRef = useRef({ value, onChange, disabled });
 
-  // Strict optimistic update following TanStack Query best practices
+  useLayoutEffect(() => {
+    latestRef.current = { value, onChange, disabled };
+  });
+
+  useLayoutEffect(() => {
+    const session = {};
+    editorSessionRef.current = session;
+    createLockRef.current = null;
+    setIsCreating(false);
+    setSearchTerm("");
+    setOpen(false);
+    return () => {
+      editorSessionRef.current = null;
+      createLockRef.current = null;
+    };
+  }, [editorSessionKey, viewerSession, disabled]);
+
+  const isCurrentRequest = (request: CreateTagRequest) =>
+    editorSessionRef.current === request.session &&
+    createLockRef.current === request &&
+    !latestRef.current.disabled &&
+    !isSessionTransitionPending(queryClient) &&
+    // A logout can clear queries before the auth atom changes. Do not recreate
+    // the removed cache entry from a late mutation callback in that interval.
+    queryClient.getQueryCache().find({
+      queryKey: request.queryKey,
+      exact: true,
+    }) === request.query;
+
+  const updateSelection = (next: Array<number>) => {
+    latestRef.current.value = next;
+    latestRef.current.onChange(next);
+  };
+
   const createTagMutation = useMutation({
-    mutationFn: async (name: string) => createTagFn({ data: { name } }),
-
-    // When mutate is called (BEFORE the request)
-    onMutate: async (newTagName) => {
-      // 1. Cancel any outgoing refetches (so they don't overwrite our optimistic update)
-      await queryClient.cancelQueries({
-        queryKey: TAGS_KEYS.adminList({}),
-      });
-
-      // 2. Snapshot the previous value for rollback
-      const previousTags = queryClient.getQueryData<Array<Tag>>(
-        TAGS_KEYS.adminList({}),
-      );
-
-      // 3. Optimistically update the cache with a temporary tag
-      const tempId = -Math.round(Math.random() * 1000000); // Random negative ID
-      const optimisticTag: Tag = {
-        id: tempId,
-        name: newTagName,
-        createdAt: new Date(),
-      };
-
-      queryClient.setQueryData(
-        TAGS_KEYS.adminList({}),
-        (old: Array<Tag> | undefined) => {
-          if (!old) return [optimisticTag];
-          return [...old, optimisticTag].sort((a, b) =>
-            a.name.localeCompare(b.name),
-          );
-        },
-      );
-
-      // 4. Update selection with optimistic ID immediately
-      // This makes it feel instant to the user
-      onChange([...value, optimisticTag.id]);
-      setSearchTerm("");
-
-      // Return context with snapshot and tempId
-      return { previousTags, optimisticTagId: optimisticTag.id };
-    },
-
-    // If mutation succeeds, we need to swap the optimistic ID with the real ID
-    onSuccess: (result, _variables, context) => {
+    mutationFn: (request: CreateTagRequest) =>
+      createTagFn({ data: { name: request.name } }),
+    retry: false,
+    onSuccess: (result, request) => {
+      if (!isCurrentRequest(request)) return;
       if (result.error) {
-        queryClient.setQueryData(TAGS_KEYS.adminList({}), context.previousTags);
-        onChange(value.filter((id) => id !== context.optimisticTagId));
         toast.error(m.tag_selector_create_fail(), {
           description: m.tag_selector_create_fail_desc(),
         });
@@ -89,44 +122,62 @@ export function TagSelector({
       }
 
       const newTag = result.data;
-      // 1. Update the cache to replace the temp tag with the real one
       queryClient.setQueryData(
-        TAGS_KEYS.adminList({}),
-        (old: Array<Tag> | undefined) => {
-          if (!old) return [newTag];
-          return old
-            .map((t) => (t.id === context.optimisticTagId ? newTag : t))
-            .sort((a, b) => a.name.localeCompare(b.name));
-        },
+        request.queryKey,
+        (current: Array<Tag> | undefined) =>
+          [
+            ...(current ?? []).filter((tag) => tag.id !== newTag.id),
+            newTag,
+          ].sort((a, b) => a.name.localeCompare(b.name)),
       );
-
-      // 2. Update the parent selection to swap ID
-      // This loop is critical to prevent "flicker" or losing selection
-      onChange(
-        value.map((id) => (id === context.optimisticTagId ? newTag.id : id)),
-      );
-    },
-
-    // Always refetch after error or success for consistency
-    onSettled: (_data, settledError, _newTagName, context) => {
-      if (settledError) {
-        // If mutation fails, roll back to snapshot
-        if (context?.previousTags) {
-          queryClient.setQueryData(
-            TAGS_KEYS.adminList({}),
-            context.previousTags,
-          );
-        }
-        if (context?.optimisticTagId) {
-          onChange(value.filter((id) => id !== context.optimisticTagId));
-        }
+      const selection = latestRef.current.value;
+      if (!selection.includes(newTag.id)) {
+        updateSelection([...selection, newTag.id]);
       }
-
-      queryClient.invalidateQueries({
-        queryKey: TAGS_KEYS.adminList({}),
+      void queryClient.invalidateQueries({
+        queryKey: TAGS_KEYS.admin,
+        refetchType: "none",
       });
     },
+    onError: (_error, request) => {
+      if (!isCurrentRequest(request)) return;
+      toast.error(m.tag_selector_create_fail(), {
+        description: m.tag_selector_create_fail_desc(),
+      });
+    },
+    onSettled: (_result, _error, request) => {
+      if (createLockRef.current !== request) return;
+      createLockRef.current = null;
+      if (editorSessionRef.current === request.session) setIsCreating(false);
+    },
   });
+
+  const createTag = () => {
+    const name = searchTerm.trim();
+    const session = editorSessionRef.current;
+    if (
+      !name ||
+      !session ||
+      !viewerSession ||
+      disabled ||
+      isTagsLoading ||
+      isError ||
+      createLockRef.current ||
+      isSessionTransitionPending(queryClient)
+    )
+      return;
+    const request: CreateTagRequest = {
+      name,
+      session,
+      queryKey,
+      query: queryClient.getQueryCache().find({ queryKey, exact: true }),
+    };
+    if (!request.query) return;
+    createLockRef.current = request;
+    setIsCreating(true);
+    setSearchTerm("");
+    createTagMutation.mutate(request);
+  };
 
   const selectedTags = useMemo(
     () => tags.filter((tag) => value.includes(tag.id)),
@@ -142,16 +193,19 @@ export function TagSelector({
   );
 
   const toggleTag = (tagId: number) => {
-    if (value.includes(tagId)) {
-      onChange(value.filter((id) => id !== tagId));
-    } else {
-      onChange([...value, tagId]);
-    }
+    if (disabled || !viewerSession) return;
+    const selection = latestRef.current.value;
+    updateSelection(
+      selection.includes(tagId)
+        ? selection.filter((id) => id !== tagId)
+        : [...selection, tagId],
+    );
     setSearchTerm("");
     inputRef.current?.focus();
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (disabled || !viewerSession || e.nativeEvent.isComposing) return;
     if (e.key === "Enter") {
       e.preventDefault();
       const trimmedTerm = searchTerm.trim();
@@ -168,7 +222,7 @@ export function TagSelector({
           setSearchTerm("");
         }
       } else {
-        createTagMutation.mutate(trimmedTerm);
+        createTag();
       }
     } else if (
       e.key === "Backspace" &&
@@ -176,7 +230,9 @@ export function TagSelector({
       selectedTags.length > 0
     ) {
       const lastTag = selectedTags[selectedTags.length - 1];
-      onChange(value.filter((id) => id !== lastTag.id));
+      updateSelection(
+        latestRef.current.value.filter((id) => id !== lastTag.id),
+      );
     }
   };
 
@@ -208,7 +264,7 @@ export function TagSelector({
           type="search"
           aria-label={m.tag_selector_search_placeholder()}
           value={searchTerm}
-          disabled={disabled || isInitialLoading}
+          disabled={disabled || !viewerSession || isInitialLoading}
           onChange={(event) => setSearchTerm(event.target.value)}
           onKeyDown={(event) => {
             if (!event.nativeEvent.isComposing) handleKeyDown(event);
@@ -229,7 +285,7 @@ export function TagSelector({
                 <span className="min-w-0 break-words">#{tag.name}</span>
                 <button
                   type="button"
-                  disabled={disabled}
+                  disabled={disabled || !viewerSession}
                   onClick={() => toggleTag(tag.id)}
                   aria-label={m.tag_remove({ name: tag.name })}
                   className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full hover:bg-destructive/10 hover:text-destructive focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50"
@@ -258,7 +314,7 @@ export function TagSelector({
               <button
                 type="button"
                 key={tag.id}
-                disabled={disabled}
+                disabled={disabled || !viewerSession}
                 aria-pressed={value.includes(tag.id)}
                 onClick={() => toggleTag(tag.id)}
                 className={`flex min-h-11 max-w-full items-center gap-2 rounded-lg border px-3 py-2 text-left text-sm ${value.includes(tag.id) ? "border-primary/40 bg-primary/10 text-primary" : "border-border hover:bg-muted"}`}
@@ -282,11 +338,11 @@ export function TagSelector({
         ) ? (
           <button
             type="button"
-            disabled={disabled || createTagMutation.isPending || isError}
-            onClick={() => createTagMutation.mutate(searchTerm.trim())}
+            disabled={disabled || !viewerSession || isCreating || isError}
+            onClick={createTag}
             className="inline-flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm font-medium text-primary hover:bg-primary/10"
           >
-            {createTagMutation.isPending ? (
+            {isCreating ? (
               <Loader2 size={16} className="animate-spin" />
             ) : (
               <Plus size={16} />
@@ -343,6 +399,7 @@ export function TagSelector({
         <input
           ref={inputRef}
           type="text"
+          aria-label={m.tag_selector_search_placeholder()}
           className="flex-1 min-w-20 bg-transparent outline-none placeholder:text-muted-foreground text-sm h-6"
           placeholder={
             selectedTags.length === 0 ? m.tag_selector_search_placeholder() : ""
@@ -354,11 +411,11 @@ export function TagSelector({
           }}
           onKeyDown={handleKeyDown}
           onFocus={() => !isInitialLoading && setOpen(true)}
-          disabled={disabled || isInitialLoading}
+          disabled={disabled || !viewerSession || isInitialLoading}
         />
 
         {/* Loading Spinner */}
-        {(isInitialLoading || createTagMutation.isPending) && (
+        {(isInitialLoading || isCreating) && (
           <div className="animate-spin text-muted-foreground mr-1">
             <Loader2 size={12} />
           </div>
@@ -380,17 +437,19 @@ export function TagSelector({
               !tags.some(
                 (t) => t.name.toLowerCase() === searchTerm.toLowerCase(),
               ) && (
-                <div
+                <button
+                  type="button"
+                  disabled={isCreating || isError || !viewerSession}
                   className={
                     isFuwari
-                      ? "relative flex cursor-pointer select-none items-center rounded-lg px-2 py-1.5 text-sm outline-none transition-colors hover:bg-(--fuwari-btn-plain-bg-hover) hover:text-(--fuwari-primary) fuwari-text-75"
-                      : "relative flex cursor-pointer select-none items-center rounded-sm px-2 py-1.5 text-sm outline-none hover:bg-accent hover:text-accent-foreground"
+                      ? "relative flex w-full cursor-pointer select-none items-center rounded-lg px-2 py-1.5 text-left text-sm outline-none transition-colors hover:bg-(--fuwari-btn-plain-bg-hover) hover:text-(--fuwari-primary) fuwari-text-75"
+                      : "relative flex w-full cursor-pointer select-none items-center rounded-sm px-2 py-1.5 text-left text-sm outline-none hover:bg-accent hover:text-accent-foreground"
                   }
-                  onClick={() => createTagMutation.mutate(searchTerm)}
+                  onClick={createTag}
                 >
                   <Plus className="mr-2 h-4 w-4 text-muted-foreground" />
                   <span>{m.tag_selector_create_action({ searchTerm })}</span>
-                </div>
+                </button>
               )}
 
             {/* Filtered List */}
@@ -412,7 +471,7 @@ export function TagSelector({
               </p>
             ) : availableTags.length === 0 &&
               searchTerm &&
-              !createTagMutation.isPending ? null : (
+              !isCreating ? null : (
               availableTags.map((tag) => {
                 const isSelected = value.includes(tag.id);
                 return (

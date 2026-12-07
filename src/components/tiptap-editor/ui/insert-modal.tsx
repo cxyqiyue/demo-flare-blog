@@ -10,13 +10,21 @@ import {
   X,
 } from "lucide-react";
 import type React from "react";
-import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  memo,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import { useArticleImageHostingConfig } from "@/features/image-hosting/hooks/use-article-image-hosting-config";
 import { useMediaPicker } from "@/features/media/components/media-library/hooks";
 import type { MediaAsset } from "@/features/media/components/media-library/types";
 import { getOptimizedImageUrl } from "@/features/media/utils/media.utils";
 import { useDelayUnmount } from "@/hooks/use-delay-unmount";
+import { useDialogLifecycle } from "@/hooks/use-dialog-lifecycle";
 import { m } from "@/paraglide/messages";
 
 export type ModalType = "LINK" | "IMAGE" | null;
@@ -55,10 +63,13 @@ const MediaItem = memo(
     const [isLoaded, setIsLoaded] = useState(false);
 
     return (
-      <div
+      <button
+        type="button"
+        aria-label={media.fileName}
+        aria-pressed={isSelected}
         onClick={() => onSelect(media)}
         className={`
-                relative aspect-square border cursor-pointer transition-all duration-500 bg-muted/30 group overflow-hidden rounded-sm
+                relative aspect-square border cursor-pointer transition-all duration-500 bg-muted/30 group overflow-hidden rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary
                 ${
                   isSelected
                     ? "border-primary opacity-100 shadow-lg"
@@ -93,7 +104,7 @@ const MediaItem = memo(
             </div>
           </div>
         )}
-      </div>
+      </button>
     );
   },
 );
@@ -112,6 +123,11 @@ const InsertModalInternal: React.FC<InsertModalProps> = ({
   const isMounted = !!type;
   const shouldRender = useDelayUnmount(isMounted, 500);
   const [activeType, setActiveType] = useState<ModalType>(type);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const urlInputRef = useRef<HTMLInputElement>(null);
+  const titleId = useId();
+  const urlInputId = useId();
 
   useEffect(() => {
     if (type) setActiveType(type);
@@ -145,6 +161,13 @@ const InsertModalInternal: React.FC<InsertModalProps> = ({
     uploadingRef.current = false;
     onClose();
   };
+
+  useDialogLifecycle(
+    isMounted && shouldRender,
+    panelRef,
+    handleClose,
+    type === "LINK" ? urlInputRef : searchInputRef,
+  );
 
   const { enabled: articleImageHostingEnabled } =
     useArticleImageHostingConfig();
@@ -318,6 +341,13 @@ const InsertModalInternal: React.FC<InsertModalProps> = ({
 
       {/* Modal Content - Command Palette Style */}
       <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-hidden={!isMounted}
+        inert={!isMounted}
+        tabIndex={-1}
         className={`
             relative w-full max-w-2xl bg-background border border-border shadow-2xl 
             flex flex-col overflow-hidden rounded-none max-h-[80vh] transition-all duration-300 ease-out transform
@@ -342,7 +372,10 @@ const InsertModalInternal: React.FC<InsertModalProps> = ({
               <span className="text-xs uppercase tracking-widest font-mono text-muted-foreground leading-none mb-1">
                 COMMAND
               </span>
-              <span className="text-base font-bold font-mono tracking-wider text-foreground uppercase">
+              <span
+                id={titleId}
+                className="text-base font-bold font-mono tracking-wider text-foreground uppercase"
+              >
                 {activeType === "LINK"
                   ? m.editor_insert_link_title()
                   : m.editor_insert_media_title()}
@@ -352,6 +385,7 @@ const InsertModalInternal: React.FC<InsertModalProps> = ({
           <button
             type="button"
             onClick={handleClose}
+            aria-label={m.common_close()}
             className="p-2 text-muted-foreground hover:text-foreground transition-colors hover:bg-muted/10"
           >
             <X size={18} strokeWidth={1.5} />
@@ -416,7 +450,9 @@ const InsertModalInternal: React.FC<InsertModalProps> = ({
                       size={14}
                     />
                     <input
+                      ref={searchInputRef}
                       type="text"
+                      aria-label={m.editor_insert_search_placeholder()}
                       placeholder={m.editor_insert_search_placeholder()}
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
@@ -478,7 +514,10 @@ const InsertModalInternal: React.FC<InsertModalProps> = ({
           <div className="p-6 space-y-4 border-t border-border/50 bg-background">
             <div className="flex items-center gap-2 mb-2">
               <Globe size={12} className="text-muted-foreground" />
-              <label className="text-xs uppercase tracking-widest font-mono text-muted-foreground">
+              <label
+                htmlFor={urlInputId}
+                className="text-xs uppercase tracking-widest font-mono text-muted-foreground"
+              >
                 {activeType === "IMAGE"
                   ? m.editor_insert_external_link()
                   : m.editor_insert_target_url()}
@@ -487,8 +526,9 @@ const InsertModalInternal: React.FC<InsertModalProps> = ({
             <div className="group relative">
               <span className="absolute left-0 top-1/2 -translate-y-1/2 text-muted-foreground font-mono text-sm pointer-events-none group-focus-within:text-foreground transition-colors"></span>
               <input
+                ref={urlInputRef}
+                id={urlInputId}
                 type="text"
-                autoFocus={activeType === "LINK"}
                 value={inputUrl}
                 onChange={(e) => {
                   setInputUrl(e.target.value);

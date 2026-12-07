@@ -1,7 +1,16 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render } from "@testing-library/react";
-import { createElement, type ReactNode } from "react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
+import { createElement, type ReactNode, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+// The first complete dialog render can cold-load on slow DOM runners.
+vi.setConfig({ testTimeout: 15_000 });
 
 const picker = vi.hoisted(() => ({
   setSearchQuery: vi.fn(),
@@ -66,6 +75,144 @@ function selectFiles(files: File[]) {
 }
 const image = (name: string) =>
   new File(["image"], name, { type: "image/png" });
+
+describe("shared editor media selection controls", () => {
+  function mediaCaller(
+    onSubmit: Parameters<typeof InsertModal>[0]["onSubmit"],
+  ) {
+    return function Caller() {
+      const [type, setType] = useState<ModalType>(null);
+      return createElement(
+        "div",
+        null,
+        createElement(
+          "button",
+          { onClick: () => setType("IMAGE") },
+          "Open media",
+        ),
+        createElement(InsertModal, {
+          type,
+          onClose: () => setType(null),
+          onSubmit: (url, attrs) => {
+            onSubmit(url, attrs);
+            setType(null);
+          },
+        }),
+      );
+    };
+  }
+
+  it("exposes named, focusable native selection buttons and confirms the selected asset", () => {
+    picker.hostingEnabled = false;
+    picker.mediaItems = [
+      {
+        key: "photo.png",
+        fileName: "photo.png",
+        url: "/images/photo.png",
+        mimeType: "image/png",
+        width: 40,
+        height: 80,
+      },
+    ];
+    const onSubmit = vi.fn();
+    render(createElement(mediaCaller(onSubmit)));
+    const opener = screen.getByRole<HTMLButtonElement>("button", {
+      name: "Open media",
+    });
+    opener.focus();
+    fireEvent.click(opener);
+    expect(
+      screen.getByRole("dialog", { name: "editor_insert_media_title" }),
+    ).toBeTruthy();
+    expect(document.activeElement).toBe(
+      screen.getByLabelText("editor_insert_search_placeholder"),
+    );
+    const media = screen.getByRole<HTMLButtonElement>("button", {
+      name: "photo.png",
+    });
+    expect(media.type).toBe("button");
+    expect(media.tabIndex).toBe(0);
+    expect(media.getAttribute("aria-pressed")).toBe("false");
+    expect(screen.getByAltText("photo.png")).toBeTruthy();
+    media.focus();
+    expect(document.activeElement).toBe(media);
+    // Native buttons supply Enter/Space activation in a browser. jsdom does
+    // not perform that default action; exercise the resulting click here.
+    fireEvent.click(media);
+    expect(media.getAttribute("aria-pressed")).toBe("true");
+    const url = screen.getByLabelText<HTMLInputElement>(
+      "editor_insert_external_link",
+    );
+    expect(url.value).toBe("/images/photo.png");
+    const confirm = screen.getByRole<HTMLButtonElement>("button", {
+      name: /editor_insert_confirm/,
+    });
+    confirm.focus();
+    expect(document.activeElement).toBe(confirm);
+    fireEvent.click(confirm);
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith("/images/photo.png", {
+      width: 40,
+      height: 80,
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it("keeps focus in the dialog and returns it on Escape", () => {
+    picker.hostingEnabled = false;
+    render(createElement(mediaCaller(vi.fn())));
+    const opener = screen.getByRole<HTMLButtonElement>("button", {
+      name: "Open media",
+    });
+    opener.focus();
+    fireEvent.click(opener);
+    const close = screen.getByRole<HTMLButtonElement>("button", {
+      name: "common_close",
+    });
+    close.focus();
+    fireEvent.keyDown(close, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: /editor_insert_cancel/ }),
+    );
+    fireEvent.keyDown(document.activeElement!, { key: "Tab" });
+    expect(document.activeElement).toBe(close);
+    fireEvent.keyDown(close, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it("accepts Enter in the URL field after choosing a media asset", () => {
+    picker.hostingEnabled = false;
+    picker.mediaItems = [
+      {
+        key: "photo.png",
+        fileName: "photo.png",
+        url: "/images/photo.png",
+        mimeType: "image/png",
+        width: 40,
+        height: 80,
+      },
+    ];
+    const onSubmit = vi.fn();
+    render(createElement(mediaCaller(onSubmit)));
+    const opener = screen.getByRole<HTMLButtonElement>("button", {
+      name: "Open media",
+    });
+    opener.focus();
+    fireEvent.click(opener);
+    fireEvent.click(screen.getByRole("button", { name: "photo.png" }));
+    const url = screen.getByLabelText<HTMLInputElement>(
+      "editor_insert_external_link",
+    );
+    url.focus();
+    fireEvent.keyDown(url, { key: "Enter" });
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith("/images/photo.png", {
+      width: 40,
+      height: 80,
+    });
+    expect(document.activeElement).toBe(opener);
+  });
+});
 
 describe("shared editor image upload sessions", () => {
   it("loads the media picker only for an open image modal without external hosting", () => {

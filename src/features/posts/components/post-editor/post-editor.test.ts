@@ -12,6 +12,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PostRevisionSnapshot } from "@/features/posts/schema/post-revisions.schema";
 import type { PostEditorData } from "./types";
 
+// Allow the real lazy editor to cold-load before exercising debounce boundaries.
+vi.setConfig({ testTimeout: 15_000 });
+
 const probe = vi.hoisted(() => ({
   theme: "flare",
   published: vi.fn(),

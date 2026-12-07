@@ -40,9 +40,15 @@ export const tagsQueryOptions = queryOptions({
   },
 });
 
-export function tagsAdminQueryOptions(options: GetTagsInput = {}) {
+export function tagsAdminQueryOptions(
+  options: GetTagsInput = {},
+  viewerSession?: string | null,
+) {
   return queryOptions({
-    queryKey: TAGS_KEYS.adminList(options),
+    queryKey:
+      viewerSession === undefined
+        ? TAGS_KEYS.adminList(options)
+        : ([...TAGS_KEYS.adminList(options), "viewer", viewerSession] as const),
     queryFn: () => getTagsAdminFn({ data: options }),
     staleTime: Infinity,
   });

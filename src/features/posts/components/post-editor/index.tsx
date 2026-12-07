@@ -478,6 +478,7 @@ export function PostEditor({
               />
             </div>
             <PostEditorMetadata
+              editorSessionKey={initialData.id}
               post={post}
               isGeneratingSlug={isGeneratingSlug}
               isCalculatingReadTime={isCalculatingReadTime}
@@ -649,6 +650,7 @@ export function PostEditor({
             </div>
 
             <PostEditorMetadata
+              editorSessionKey={initialData.id}
               post={post}
               isGeneratingSlug={isGeneratingSlug}
               isCalculatingReadTime={isCalculatingReadTime}
@@ -834,6 +836,7 @@ export function PostEditor({
             </div>
 
             <PostEditorMetadata
+              editorSessionKey={initialData.id}
               post={post}
               isGeneratingSlug={isGeneratingSlug}
               isCalculatingReadTime={isCalculatingReadTime}
