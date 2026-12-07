@@ -1114,6 +1114,10 @@ export async function deleteFolders(
     return err({ reason: "UNSUPPORTED_PROVIDER" });
   const config =
     provider === "r2" ? {} : await ConfigService.getSystemConfig(context);
+  const expectedRemoteIdentity =
+    provider === "r2"
+      ? undefined
+      : await mediaProviderIdentity(context.env, provider, config);
   const deletedFileKeys: string[] = [];
   const deletedFolderKeys: string[] = [];
   const failedFolderKeys = new Set<string>();
@@ -1187,10 +1191,11 @@ export async function deleteFolders(
           } else deletedFileKeys.push(key);
         }
       } else {
-        const result = await deleteExternalFiles(context, {
-          providerId: provider,
-          keys: fileKeys,
-        });
+        const result = await deleteExternalFiles(
+          context,
+          { providerId: provider, keys: fileKeys },
+          { expectedRemoteIdentity },
+        );
         deletedFileKeys.push(...result.deletedKeys);
         skipped = result.skipped;
         if (result.failedKeys.length > 0) failedFolderKeys.add(folder);
@@ -1205,10 +1210,11 @@ export async function deleteFolders(
             if ((await deleteImage(context, marker)).error)
               markersDeleted = false;
           } else if (provider === "s3") {
-            const result = await deleteExternalFiles(context, {
-              providerId: provider,
-              keys: [marker],
-            });
+            const result = await deleteExternalFiles(
+              context,
+              { providerId: provider, keys: [marker] },
+              { expectedRemoteIdentity },
+            );
             if (result.deleted !== 1) markersDeleted = false;
           }
         } catch {
@@ -1855,6 +1861,8 @@ async function listExternalDirectoryDirect(
 export async function deleteExternalFiles(
   context: DbContext & { executionCtx: ExecutionContext },
   data: DeleteExternalFilesInput,
+  // Captured by a parent service operation, never deserialized from client input.
+  options: { expectedRemoteIdentity?: string | null } = {},
 ): Promise<{
   deleted: number;
   skipped: number;
@@ -1908,6 +1916,7 @@ export async function deleteExternalFiles(
         key,
         url,
         media: record,
+        expectedRemoteIdentity: options.expectedRemoteIdentity,
       });
       if (reserved.error) {
         (reserved.error.reason === "MEDIA_IN_USE"

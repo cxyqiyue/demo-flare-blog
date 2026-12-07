@@ -84,29 +84,117 @@ app.route("/", siteDocumentsRoute);
 export type PublicApiType = typeof publicApi;
 
 /* ================================ 路由开始 ================================ */
+
+const ANALYTICS_REQUEST_HEADERS = [
+  "accept",
+  "accept-language",
+  "content-type",
+  "referer",
+  "user-agent",
+] as const;
+
+const ANALYTICS_RESPONSE_HEADERS = [
+  "cache-control",
+  "content-type",
+  "etag",
+  "expires",
+  "last-modified",
+  "vary",
+] as const;
+
+function analyticsRequestHeaders(request: Request): Headers {
+  const headers = new Headers();
+  for (const name of ANALYTICS_REQUEST_HEADERS) {
+    const value = request.headers.get(name);
+    if (value) headers.set(name, value);
+  }
+  return headers;
+}
+
+function sanitizeAnalyticsResponse(
+  response: Response,
+  cacheControl: string,
+): Response {
+  const headers = new Headers();
+  for (const name of ANALYTICS_RESPONSE_HEADERS) {
+    const value = response.headers.get(name);
+    if (value) headers.set(name, value);
+  }
+  headers.set("Cache-Control", cacheControl);
+  headers.delete("content-length");
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
+async function proxyAnalytics(
+  baseUrl: string,
+  pathname: "/script.js" | "/api/send",
+  request: Request | undefined,
+  cacheControl: string,
+): Promise<Response> {
+  try {
+    const url = new URL(pathname, baseUrl).toString();
+    // Hono merges these explicit headers AFTER raw request initialization, so
+    // only this allowlist crosses the analytics trust boundary. It also handles
+    // request-body streaming without changing the payload or HTTP method.
+    const response = await proxy(url, {
+      ...(request
+        ? { raw: request, headers: analyticsRequestHeaders(request) }
+        : {}),
+      redirect: "error",
+      credentials: "omit",
+    });
+    if (
+      response.status >= 300 &&
+      response.status < 400 &&
+      response.status !== 304
+    ) {
+      await response.body?.cancel();
+      throw new Error("Analytics redirects are not allowed");
+    }
+    return sanitizeAnalyticsResponse(
+      response,
+      response.ok || response.status === 304
+        ? cacheControl
+        : "private, no-store",
+    );
+  } catch {
+    return new Response("Analytics upstream unavailable", {
+      status: 502,
+      headers: { "Cache-Control": "private, no-store" },
+    });
+  }
+}
 app.get("/stats.js", async (c) => {
   const env = serverEnv(c.env);
   const umamiSrc = env.UMAMI_SRC;
   if (!umamiSrc) {
-    return c.text("Not Found", 404);
+    return new Response("Not Found", {
+      status: 404,
+      headers: { "Cache-Control": "private, no-store" },
+    });
   }
-  const scriptUrl = new URL("/script.js", umamiSrc).toString();
-  const response = await proxy(scriptUrl);
-  response.headers.set(
-    "Cache-Control",
+  return proxyAnalytics(
+    umamiSrc,
+    "/script.js",
+    undefined,
     "public, max-age=3600, stale-while-revalidate=86400",
   );
-  return response;
 });
 
 app.all("/api/send", async (c) => {
   const env = serverEnv(c.env);
   const umamiSrc = env.UMAMI_SRC;
   if (!umamiSrc) {
-    return c.text("Not Found", 404);
+    return new Response("Not Found", {
+      status: 404,
+      headers: { "Cache-Control": "private, no-store" },
+    });
   }
-  const sendUrl = new URL("/api/send", umamiSrc).toString();
-  return proxy(sendUrl, c.req);
+  return proxyAnalytics(umamiSrc, "/api/send", c.req.raw, "private, no-store");
 });
 
 /**

@@ -1,21 +1,31 @@
 import { ArrowLeft, Keyboard, Loader2, Search } from "lucide-react";
 import { useEffect, useRef } from "react";
 import type { SearchPageProps } from "@/features/theme/contract/pages";
+import { useCompositionInput } from "@/hooks/use-composition-input";
 import { m } from "@/paraglide/messages";
 
 export function SearchPage({
   query,
   results,
-  isSearching,
-  isError,
+  isSearching: isQuerySearching,
+  isError: isQueryError,
   onRetry,
   onQueryChange,
+  onQueryCompositionStart,
   onSelectPost,
   onBack,
 }: SearchPageProps) {
   const inputRef = useRef<HTMLInputElement>(null);
-  const hasQuery = query.trim() !== "";
-  const visibleResults = hasQuery && !isError ? results : [];
+  const input = useCompositionInput(
+    query,
+    onQueryChange,
+    onQueryCompositionStart,
+  );
+  const hasQuery = input.value.trim() !== "";
+  const isSearching = isQuerySearching || input.isInputAhead;
+  const isError = !input.isInputAhead && isQueryError;
+  const visibleResults =
+    hasQuery && !input.isInputAhead && !isError ? results : [];
 
   useEffect(() => {
     const timer = setTimeout(() => inputRef.current?.focus(), 150);
@@ -46,8 +56,16 @@ export function SearchPage({
             type="search"
             aria-label={m.search_input_label()}
             aria-controls="fuwari-search-results"
-            value={query}
-            onChange={(e) => onQueryChange(e.target.value)}
+            value={input.value}
+            onChange={(e) =>
+              input.onChange(e.currentTarget.value, e.nativeEvent as InputEvent)
+            }
+            onCompositionStart={input.onCompositionStart}
+            onCompositionEnd={(e) => {
+              e.currentTarget.value = input.onCompositionEnd(
+                e.currentTarget.value,
+              );
+            }}
             placeholder={m.search_placeholder()}
             className="w-full pl-12 pr-12 py-3 rounded-xl border border-(--fuwari-input-border) bg-(--fuwari-input-bg) focus:outline-none focus:border-(--fuwari-primary)/50 focus:bg-(--fuwari-primary)/5 transition-all fuwari-text-90 text-lg md:text-xl placeholder:text-black/30 dark:placeholder:text-white/30"
           />
@@ -69,7 +87,7 @@ export function SearchPage({
             {m.posts_loading()}
           </p>
         )}
-        {query.trim() === "" && (
+        {!hasQuery && (
           <div
             className="fuwari-card-base p-16 flex flex-col items-center justify-center text-center fuwari-onload-animation"
             style={{ animationDelay: "200ms" }}

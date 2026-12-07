@@ -57,7 +57,8 @@ export function usePostActions({
     return { chars, words: cjkChars + englishWords, cjkChars, englishWords };
   }, [post.contentJson]);
 
-  const [isCalculatingReadTime, setIsCalculatingReadTime] = useState(false);
+  // Calculation is synchronous; retain the presentation contract without a timer.
+  const isCalculatingReadTime = false;
   const [isGeneratingSummary, setIsGeneratingSummary] = useState(false);
   const [isGeneratingTags, setIsGeneratingTags] = useState(false);
   const [processState, setProcessState] = useState<
@@ -95,36 +96,55 @@ export function usePostActions({
     postId,
     session: 0,
     initialTitle: initialData.title,
+    initialContent: initialData.contentJson,
     titleReady: true,
+    contentReady: true,
     title: post.title,
     content: post.contentJson,
     slug: post.slug,
     summary: post.summary,
+    tagSelection: JSON.stringify(post.tagIds),
+    readTimeInMinutes: post.readTimeInMinutes,
     titleRevision: 0,
     contentRevision: 0,
     slugRevision: 0,
     summaryRevision: 0,
+    tagSelectionRevision: 0,
+    readTimeRevision: 0,
+    contentReadTimeRevision: 0,
     titleSlugRevision: 0,
   });
   const generation = generationRef.current;
+  const tagSelection = JSON.stringify(post.tagIds);
   if (generation.postId !== postId) {
     generation.postId = postId;
     generation.session += 1;
     generation.initialTitle = initialData.title;
+    generation.initialContent = initialData.contentJson;
     generation.titleReady = false;
+    generation.contentReady = false;
   }
   if (generation.title !== post.title) {
     generation.titleRevision += 1;
     generation.titleSlugRevision = generation.slugRevision;
   }
-  if (generation.content !== post.contentJson) generation.contentRevision += 1;
+  if (generation.content !== post.contentJson) {
+    generation.contentRevision += 1;
+    generation.contentReadTimeRevision = generation.readTimeRevision;
+  }
   if (generation.slug !== post.slug) generation.slugRevision += 1;
   if (generation.summary !== post.summary) generation.summaryRevision += 1;
+  if (generation.tagSelection !== tagSelection)
+    generation.tagSelectionRevision += 1;
+  if (generation.readTimeInMinutes !== post.readTimeInMinutes)
+    generation.readTimeRevision += 1;
   Object.assign(generation, {
     title: post.title,
     content: post.contentJson,
     slug: post.slug,
     summary: post.summary,
+    tagSelection,
+    readTimeInMinutes: post.readTimeInMinutes,
   });
   type GenerationRequest = {
     postId: number;
@@ -137,8 +157,38 @@ export function usePostActions({
     summary: string;
     mode: "manual" | "auto";
   };
+  type TagsGenerationRequest = {
+    postId: number;
+    session: number;
+    titleRevision: number;
+    summaryRevision: number;
+    contentRevision: number;
+    tagSelectionRevision: number;
+    title: string;
+    summary: string;
+    contentJson: PostEditorData["contentJson"];
+    tagSelection: string;
+    tagIds: Array<number>;
+    allTags: Array<Tag>;
+  };
   const slugRequestRef = useRef<GenerationRequest | null>(null);
   const summaryRequestRef = useRef<GenerationRequest | null>(null);
+  const tagsRequestRef = useRef<TagsGenerationRequest | null>(null);
+  const canApplyTagsGeneration = (request: TagsGenerationRequest) => {
+    const current = generationRef.current;
+    return (
+      current.postId === request.postId &&
+      current.session === request.session &&
+      current.titleRevision === request.titleRevision &&
+      current.summaryRevision === request.summaryRevision &&
+      current.contentRevision === request.contentRevision &&
+      current.tagSelectionRevision === request.tagSelectionRevision &&
+      current.title === request.title &&
+      current.summary === request.summary &&
+      current.content === request.contentJson &&
+      current.tagSelection === request.tagSelection
+    );
+  };
   const canApplyGeneration = (
     request: GenerationRequest,
     field: "slug" | "summary",
@@ -179,6 +229,7 @@ export function usePostActions({
       generationRef.current.session += 1;
       slugRequestRef.current = null;
       summaryRequestRef.current = null;
+      tagsRequestRef.current = null;
     },
     [],
   );
@@ -206,7 +257,11 @@ export function usePostActions({
       });
       if (result.error) throw new Error(result.error.reason);
       const committed = { ...savedPost, saveToken: result.data.saveToken };
-      setPost((current) => current.saveToken === savedPost.saveToken ? { ...current, saveToken: committed.saveToken } : current);
+      setPost((current) =>
+        current.saveToken === savedPost.saveToken
+          ? { ...current, saveToken: committed.saveToken }
+          : current,
+      );
       return committed;
     },
     onSuccess: (savedPost) => {
@@ -309,8 +364,10 @@ export function usePostActions({
   useEffect(() => {
     slugRequestRef.current = null;
     summaryRequestRef.current = null;
+    tagsRequestRef.current = null;
     setIsGeneratingSlug(false);
     setIsGeneratingSummary(false);
+    setIsGeneratingTags(false);
     prevTitleRef.current = initialData.title;
     setKvSnapshot(initialData);
     setSessionSynced(false);
@@ -358,50 +415,71 @@ export function usePostActions({
       }
       return;
     }
-    setIsCalculatingReadTime(true);
-
-    setTimeout(() => {
-      const { cjkChars, englishWords, words } = contentStats;
-
-      // Reading speed: ~400 CJK chars/min, ~200 English words/min
-      const cjkMinutes = cjkChars / 400;
-      const englishMinutes = englishWords / 200;
-      const mins = Math.max(1, Math.ceil(cjkMinutes + englishMinutes));
-
-      setPost((prev) => ({ ...prev, readTimeInMinutes: mins }));
-      setIsCalculatingReadTime(false);
-
-      if (!silent) {
-        toast.success(m.editor_action_read_time_done(), {
-          description: m.editor_action_read_time_desc({
-            mins: String(mins),
-            words: String(words),
-          }),
-        });
-      }
-    }, 400);
+    const request = {
+      postId,
+      session: generationRef.current.session,
+      contentRevision: generationRef.current.contentRevision,
+      readTimeRevision: generationRef.current.readTimeRevision,
+      contentJson: post.contentJson,
+      readTimeInMinutes: post.readTimeInMinutes,
+    };
+    const canApply = () => {
+      const current = generationRef.current;
+      return (
+        current.postId === request.postId &&
+        current.session === request.session &&
+        current.contentRevision === request.contentRevision &&
+        current.readTimeRevision === request.readTimeRevision
+      );
+    };
+    if (!canApply()) return;
+    const { cjkChars, englishWords, words } = contentStats;
+    // Reading speed: ~400 CJK chars/min, ~200 English words/min.
+    const mins = Math.max(1, Math.ceil(cjkChars / 400 + englishWords / 200));
+    setPost((prev) =>
+      canApply() &&
+      prev.contentJson === request.contentJson &&
+      prev.readTimeInMinutes === request.readTimeInMinutes
+        ? { ...prev, readTimeInMinutes: mins }
+        : prev,
+    );
+    if (!silent) {
+      toast.success(m.editor_action_read_time_done(), {
+        description: m.editor_action_read_time_desc({
+          mins: String(mins),
+          words: String(words),
+        }),
+      });
+    }
   };
 
-  // Auto-calculate read time on content changes (debounced)
+  // Debounce the source, but never apply an old body or erase a later manual value.
   useEffect(() => {
-    // Skip first mount
+    const current = generationRef.current;
+    if (!current.contentReady) {
+      if (post.contentJson !== current.initialContent) return;
+      current.contentReady = true;
+      prevContentRef.current = post.contentJson;
+      return;
+    }
     if (isFirstContentMount.current) {
       isFirstContentMount.current = false;
       prevContentRef.current = debouncedContentJson;
       return;
     }
-
-    // Only run if content actually changed
-    if (debouncedContentJson === prevContentRef.current) {
+    if (
+      debouncedContentJson !== post.contentJson ||
+      debouncedContentJson === prevContentRef.current
+    )
       return;
-    }
     prevContentRef.current = debouncedContentJson;
-
-    if (!debouncedContentJson) {
+    if (
+      !debouncedContentJson ||
+      current.readTimeRevision !== current.contentReadTimeRevision
+    )
       return;
-    }
     runReadTimeCalculation({ silent: true });
-  }, [debouncedContentJson]);
+  }, [debouncedContentJson, post.contentJson, postId]);
 
   const handleGenerateSlug = () => {
     if (!post.title.trim()) {
@@ -435,59 +513,88 @@ export function usePostActions({
   };
 
   const handleGenerateTags = async () => {
+    if (tagsRequestRef.current) return;
+    const current = generationRef.current;
+    const request: TagsGenerationRequest = {
+      postId,
+      session: current.session,
+      titleRevision: current.titleRevision,
+      summaryRevision: current.summaryRevision,
+      contentRevision: current.contentRevision,
+      tagSelectionRevision: current.tagSelectionRevision,
+      title: post.title,
+      summary: post.summary,
+      contentJson: post.contentJson,
+      tagSelection: JSON.stringify(post.tagIds),
+      tagIds: [...post.tagIds],
+      allTags: [...allTags],
+    };
+    if (!canApplyTagsGeneration(request)) return;
+    tagsRequestRef.current = request;
+    setIsGeneratingTags(true);
     try {
-      setIsGeneratingTags(true);
       const generatedTagNames = await generateTagsFn({
         data: {
-          title: post.title,
-          summary: post.summary,
+          title: request.title,
+          summary: request.summary,
           content:
-            typeof post.contentJson === "string"
-              ? post.contentJson
-              : JSON.stringify(post.contentJson),
-          existingTags: allTags.map((t) => t.name),
+            typeof request.contentJson === "string"
+              ? request.contentJson
+              : JSON.stringify(request.contentJson),
+          existingTags: request.allTags.map((tag) => tag.name),
         },
       });
+      if (!canApplyTagsGeneration(request)) return;
 
-      // Match or Create Tags
       const newTagIds: Array<number> = [];
-      const currentTagIds = new Set(post.tagIds);
-
+      const currentTagIds = new Set(request.tagIds);
+      const processedNames = new Set<string>();
       for (const name of generatedTagNames) {
-        const existingTag = allTags.find(
-          (t) => t.name.toLowerCase() === name.toLowerCase(),
+        if (!canApplyTagsGeneration(request)) return;
+        const normalizedName = name.toLowerCase();
+        if (processedNames.has(normalizedName)) continue;
+        processedNames.add(normalizedName);
+        const existingTag = request.allTags.find(
+          (tag) => tag.name.toLowerCase() === normalizedName,
         );
-
+        let tagId: number;
         if (existingTag) {
-          if (!currentTagIds.has(existingTag.id)) {
-            newTagIds.push(existingTag.id);
-            currentTagIds.add(existingTag.id);
-          }
+          tagId = existingTag.id;
         } else {
+          // An already-admitted create cannot be cancelled; do not start another
+          // create or apply its receipt once this editor snapshot is obsolete.
           const result = await createTagFn({ data: { name } });
+          if (!canApplyTagsGeneration(request)) return;
           if (result.error) {
-            // 当前仅会返回 TAG_NAME_ALREADY_EXISTS，直接跳过即可
+            // A concurrent name creation is an expected conflict; skip it.
             continue;
           }
-          newTagIds.push(result.data.id);
-          currentTagIds.add(result.data.id);
+          tagId = result.data.id;
+        }
+        if (!currentTagIds.has(tagId)) {
+          newTagIds.push(tagId);
+          currentTagIds.add(tagId);
         }
       }
-
+      if (!canApplyTagsGeneration(request)) return;
       if (newTagIds.length > 0) {
-        setPost((prev) => ({
-          ...prev,
-          tagIds: [...prev.tagIds, ...newTagIds],
-        }));
-
-        await queryClient.invalidateQueries({
-          queryKey: TAGS_KEYS.adminList({}),
-        });
-
+        setPost((prev) =>
+          canApplyTagsGeneration(request) &&
+          prev.title === request.title &&
+          prev.summary === request.summary &&
+          prev.contentJson === request.contentJson &&
+          JSON.stringify(prev.tagIds) === request.tagSelection
+            ? { ...prev, tagIds: [...new Set([...prev.tagIds, ...newTagIds])] }
+            : prev,
+        );
+        // Feedback belongs to the accepted snapshot, before any further await.
         toast.success(m.editor_action_tags_done(), {
           description: m.editor_action_tags_added({
             count: String(newTagIds.length),
           }),
+        });
+        await queryClient.invalidateQueries({
+          queryKey: TAGS_KEYS.adminList({}),
         });
       } else {
         toast.info(m.editor_action_tags_done(), {
@@ -495,6 +602,7 @@ export function usePostActions({
         });
       }
     } catch (error) {
+      if (!canApplyTagsGeneration(request)) return;
       console.error("Failed to generate tags:", error);
       toast.error(m.editor_action_tags_error(), {
         description:
@@ -503,7 +611,15 @@ export function usePostActions({
             : m.editor_action_unknown_error(),
       });
     } finally {
-      setIsGeneratingTags(false);
+      if (tagsRequestRef.current === request) {
+        tagsRequestRef.current = null;
+        const latest = generationRef.current;
+        if (
+          latest.postId === request.postId &&
+          latest.session === request.session
+        )
+          setIsGeneratingTags(false);
+      }
     }
   };
 

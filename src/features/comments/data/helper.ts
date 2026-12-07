@@ -1,6 +1,42 @@
 import { and, eq, inArray, isNull, or } from "drizzle-orm";
+import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 import type { CommentStatus } from "@/lib/db/schema";
 import { CommentsTable } from "@/lib/db/schema";
+
+type CommentVisibilityColumns = {
+  status: AnySQLiteColumn;
+  userId: AnySQLiteColumn;
+};
+
+/** Public readers, including admins, see only published/tombstoned or their own review-state Comments. */
+export function buildPublicCommentVisibility(
+  viewerId?: string,
+  table: CommentVisibilityColumns = CommentsTable,
+) {
+  const publicStatus = inArray(table.status, ["published", "deleted"]);
+  return viewerId
+    ? or(
+        publicStatus,
+        and(
+          eq(table.userId, viewerId),
+          inArray(table.status, ["pending", "verifying"]),
+        ),
+      )!
+    : publicStatus;
+}
+
+export function isCommentVisibleToViewer(
+  comment: { status: CommentStatus; userId: string | null },
+  viewerId?: string,
+) {
+  return (
+    comment.status === "published" ||
+    comment.status === "deleted" ||
+    (!!viewerId &&
+      comment.userId === viewerId &&
+      (comment.status === "pending" || comment.status === "verifying"))
+  );
+}
 
 export function buildCommentWhereClause(options: {
   status?: CommentStatus | Array<CommentStatus>;
@@ -56,15 +92,7 @@ export function buildCommentWhereClause(options: {
   // 2. If status is explicitly provided, we use that.
 
   if (viewerId && !status && !userId) {
-    whereClauses.push(
-      or(
-        inArray(CommentsTable.status, ["published", "deleted"]),
-        and(
-          eq(CommentsTable.userId, viewerId),
-          inArray(CommentsTable.status, ["pending", "verifying"]),
-        ),
-      ),
-    );
+    whereClauses.push(buildPublicCommentVisibility(viewerId));
   } else if (status) {
     if (Array.isArray(status)) {
       whereClauses.push(inArray(CommentsTable.status, status));

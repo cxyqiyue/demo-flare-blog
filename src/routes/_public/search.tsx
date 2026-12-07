@@ -26,9 +26,12 @@ function SearchRoute() {
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   const urlQuery = search.q ?? "";
-  const [query, setQuery] = useUrlSearchInput(search.q, (value) => {
-    navigate({ search: { q: value || undefined }, replace: true });
-  });
+  const [query, setQuery, cancelPendingQuery] = useUrlSearchInput(
+    search.q,
+    (value) => {
+      navigate({ search: { q: value || undefined }, replace: true });
+    },
+  );
 
   const metaQuery = useQuery({
     ...searchMetaQuery,
@@ -67,6 +70,7 @@ function SearchRoute() {
         else void searchQuery.refetch();
       }}
       onQueryChange={setQuery}
+      onQueryCompositionStart={cancelPendingQuery}
       onSelectPost={(slug) => navigate({ to: "/post/$slug", params: { slug } })}
       onBack={() => navigate({ to: "/" })}
     />

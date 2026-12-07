@@ -66,7 +66,12 @@ const InsertModalInternal: React.FC<InsertModalProps> = ({
       />
 
       {/* Modal Content */}
-      <div ref={panelRef} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}
+      <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
         className={`
             relative w-full max-w-lg bg-background border border-border/20 shadow-2xl
             flex flex-col overflow-hidden transition-all duration-500 ease-[cubic-bezier(0.23,1,0.32,1)] transform
@@ -79,7 +84,10 @@ const InsertModalInternal: React.FC<InsertModalProps> = ({
       >
         <div className="flex justify-between items-center px-4 sm:px-8 py-6 border-b border-border/10">
           <div className="flex items-center gap-3">
-            <span id={titleId} className="text-xs font-mono text-foreground tracking-widest uppercase">
+            <span
+              id={titleId}
+              className="text-xs font-mono text-foreground tracking-widest uppercase"
+            >
               {activeType === "LINK"
                 ? m.comments_editor_modal_link_title()
                 : m.comments_editor_modal_image_title()}
@@ -98,7 +106,10 @@ const InsertModalInternal: React.FC<InsertModalProps> = ({
         <div className="p-4 sm:p-8 space-y-8">
           {/* URL Input */}
           <div className="space-y-3 group">
-            <label htmlFor={inputId} className="text-[10px] font-mono text-muted-foreground uppercase tracking-widest group-focus-within:text-foreground transition-colors">
+            <label
+              htmlFor={inputId}
+              className="text-[10px] font-mono text-muted-foreground uppercase tracking-widest group-focus-within:text-foreground transition-colors"
+            >
               {activeType === "IMAGE"
                 ? m.comments_editor_modal_image_label()
                 : m.comments_editor_modal_link_label()}
@@ -111,7 +122,16 @@ const InsertModalInternal: React.FC<InsertModalProps> = ({
               onChange={(e) => {
                 setInputUrl(e.target.value);
               }}
-              onKeyDown={(e) => e.key === "Enter" && handleSubmit()}
+              onKeyDown={(e) => {
+                if (
+                  e.key === "Enter" &&
+                  !e.nativeEvent.isComposing &&
+                  e.nativeEvent.keyCode !== 229
+                ) {
+                  e.preventDefault();
+                  handleSubmit();
+                }
+              }}
               placeholder="https://..."
               className="w-full bg-transparent border-0 border-b border-border/40 text-foreground font-mono text-sm py-2 focus:border-foreground focus:outline-none transition-all placeholder:text-muted-foreground/20 rounded-none shadow-none"
             />

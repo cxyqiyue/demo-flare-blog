@@ -6,6 +6,7 @@ import {
   useFaviconSource,
 } from "@/features/navigation/components/favicon";
 import { MaskedName } from "@/features/navigation/components/masked-name";
+import { NavigationQueryStatus } from "@/features/navigation/components/query-status";
 import { useGridPagination } from "@/features/navigation/hooks/use-grid-pagination";
 import { useNavigationPageState } from "@/features/navigation/hooks/use-navigation-page-state";
 import type { NavigationPageProps } from "@/features/theme/contract/pages";
@@ -17,6 +18,8 @@ export function NavigationPage({
   data,
   isAdmin,
   showBookmarks,
+  publicState,
+  bookmarksState,
 }: NavigationPageProps) {
   const grid = useGridPagination();
   const state = useNavigationPageState(data, grid.pageSize);
@@ -43,6 +46,10 @@ export function NavigationPage({
 
       {/* Search Area */}
       <div className="border border-border/40 bg-background/50 rounded-lg p-6 md:p-8 space-y-6">
+        <NavigationQueryStatus
+          state={publicState}
+          label={m.navigation_title()}
+        />
         {/* Engine buttons (horizontal, responsive) */}
         {state.engines.length > 0 ? (
           <div className="flex flex-nowrap gap-2 overflow-x-auto overscroll-x-contain no-scrollbar md:flex-wrap md:justify-center">
@@ -55,11 +62,11 @@ export function NavigationPage({
               />
             ))}
           </div>
-        ) : (
+        ) : !publicState.isPending && !publicState.isError ? (
           <p className="text-sm text-muted-foreground/50 text-center">
             {m.navigation_no_engines()}
           </p>
-        )}
+        ) : null}
 
         {/* Search form */}
         <form
@@ -89,6 +96,12 @@ export function NavigationPage({
         </form>
       </div>
 
+      {isAdmin && (
+        <NavigationQueryStatus
+          state={bookmarksState}
+          label={m.navigation_bookmarks()}
+        />
+      )}
       {/* Bookmarks（仅管理员可见） */}
       {showBookmarks && (
         <section className="mt-14 space-y-6">

@@ -6,6 +6,7 @@ import {
   useFaviconSource,
 } from "@/features/navigation/components/favicon";
 import { MaskedName } from "@/features/navigation/components/masked-name";
+import { NavigationQueryStatus } from "@/features/navigation/components/query-status";
 import { useGridPagination } from "@/features/navigation/hooks/use-grid-pagination";
 import { useNavigationPageState } from "@/features/navigation/hooks/use-navigation-page-state";
 import type { NavigationPageProps } from "@/features/theme/contract/pages";
@@ -17,6 +18,8 @@ export function NavigationPage({
   data,
   isAdmin,
   showBookmarks,
+  publicState,
+  bookmarksState,
 }: NavigationPageProps) {
   const grid = useGridPagination();
   const state = useNavigationPageState(data, grid.pageSize);
@@ -39,6 +42,10 @@ export function NavigationPage({
           />
 
           <div className="space-y-4">
+            <NavigationQueryStatus
+              state={publicState}
+              label={m.navigation_title()}
+            />
             {state.engines.length > 0 ? (
               <div className="no-scrollbar flex flex-nowrap gap-2 overflow-x-auto overscroll-x-contain md:flex-wrap">
                 {state.engines.map((engine) => (
@@ -50,11 +57,11 @@ export function NavigationPage({
                   />
                 ))}
               </div>
-            ) : (
+            ) : !publicState.isPending && !publicState.isError ? (
               <p className="text-sm text-muted-foreground/60">
                 {m.navigation_no_engines()}
               </p>
-            )}
+            ) : null}
 
             <form
               onSubmit={(e) => {
@@ -84,6 +91,12 @@ export function NavigationPage({
           </div>
         </div>
 
+        {isAdmin && (
+          <NavigationQueryStatus
+            state={bookmarksState}
+            label={m.navigation_bookmarks()}
+          />
+        )}
         {/* Bookmarks（仅管理员可见） */}
         {showBookmarks && (
           <div className="space-y-6 border-t border-border/50 p-5 md:p-8">

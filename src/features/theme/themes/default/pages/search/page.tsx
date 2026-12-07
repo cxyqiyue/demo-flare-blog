@@ -1,22 +1,32 @@
 import { ArrowLeft } from "lucide-react";
 import { useEffect, useId, useRef } from "react";
 import type { SearchPageProps } from "@/features/theme/contract/pages";
+import { useCompositionInput } from "@/hooks/use-composition-input";
 import { m } from "@/paraglide/messages";
 
 export function SearchPage({
   query,
   results,
-  isSearching,
-  isError,
+  isSearching: isQuerySearching,
+  isError: isQueryError,
   onRetry,
   onQueryChange,
+  onQueryCompositionStart,
   onSelectPost,
   onBack,
 }: SearchPageProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const inputId = useId();
-  const hasQuery = query.trim() !== "";
-  const visibleResults = hasQuery && !isError ? results : [];
+  const input = useCompositionInput(
+    query,
+    onQueryChange,
+    onQueryCompositionStart,
+  );
+  const hasQuery = input.value.trim() !== "";
+  const isSearching = isQuerySearching || input.isInputAhead;
+  const isError = !input.isInputAhead && isQueryError;
+  const visibleResults =
+    hasQuery && !input.isInputAhead && !isError ? results : [];
 
   useEffect(() => {
     const timer = setTimeout(() => inputRef.current?.focus(), 100);
@@ -55,8 +65,19 @@ export function SearchPage({
               id={inputId}
               type="search"
               aria-controls={`${inputId}-results`}
-              value={query}
-              onChange={(e) => onQueryChange(e.target.value)}
+              value={input.value}
+              onChange={(e) =>
+                input.onChange(
+                  e.currentTarget.value,
+                  e.nativeEvent as InputEvent,
+                )
+              }
+              onCompositionStart={input.onCompositionStart}
+              onCompositionEnd={(e) => {
+                e.currentTarget.value = input.onCompositionEnd(
+                  e.currentTarget.value,
+                );
+              }}
               placeholder="..."
               className="w-full bg-transparent text-4xl md:text-5xl font-serif text-foreground placeholder:text-muted-foreground/10 focus:outline-none rounded-none selection:bg-foreground selection:text-background"
             />
