@@ -19,6 +19,10 @@ import {
   getMomentPageFn,
   toggleMomentLikeFn,
 } from "@/features/moments/api/moments.user.api";
+import type {
+  MomentDeleteReceipt,
+  MomentUpdateReceipt,
+} from "@/features/moments/moment-management";
 import type { MomentLikeState } from "@/features/moments/moments.schema";
 import {
   MOMENTS_KEYS,
@@ -203,22 +207,22 @@ function MomentsPage() {
   );
 
   const onDeleteMoment = useCallback(
-    async (id: number, saveToken?: string): Promise<boolean> => {
+    async (id: number, saveToken: string): Promise<MomentDeleteReceipt> => {
       try {
         const result = await deleteMomentFn({ data: { id, saveToken } });
         if (result.error) {
           toast.error(m.moments_delete_error());
-          return false;
+          return { deleted: false };
         }
         await queryClient.invalidateQueries({
           queryKey: MOMENTS_KEYS.publicPage,
           refetchType: "all",
         });
         toast.success(m.moments_delete_success());
-        return true;
+        return { deleted: true };
       } catch {
         toast.error(m.moments_delete_error());
-        return false;
+        return { deleted: false };
       }
     },
     [queryClient],
@@ -229,16 +233,16 @@ function MomentsPage() {
       id: number,
       content: JSONContent,
       images: string[],
-      videoUrl?: string | null,
-      saveToken?: string,
-    ): Promise<boolean> => {
+      videoUrl: string | null,
+      saveToken: string,
+    ): Promise<MomentUpdateReceipt> => {
       try {
         const result = await updateMomentFn({
           data: { id, content, images, videoUrl, saveToken },
         });
-        if (result.error) {
+        if (result.error || !result.data.saveToken?.trim()) {
           toast.error(m.moments_update_error());
-          return false;
+          return { saved: false };
         }
         // 服务端已在响应前同步轮换缓存 generation，这里立即 refetch
         // 即可拿到最新数据；成功后给出明确反馈
@@ -246,10 +250,10 @@ function MomentsPage() {
           queryKey: MOMENTS_KEYS.publicPage,
         });
         toast.success(m.moments_update_success());
-        return true;
+        return { saved: true, saveToken: result.data.saveToken };
       } catch {
         toast.error(m.moments_update_error());
-        return false;
+        return { saved: false };
       }
     },
     [queryClient],

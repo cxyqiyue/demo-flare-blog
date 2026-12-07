@@ -202,8 +202,11 @@ describe.each([
         isAdmin: false,
         isSuperAdmin: false,
         onToggleLike: vi.fn(async () => true),
-        onDelete: vi.fn(async () => true),
-        onUpdate: vi.fn(async () => true),
+        onDelete: vi.fn(async () => ({ deleted: true as const })),
+        onUpdate: vi.fn(async () => ({
+          saved: true as const,
+          saveToken: "saved-token",
+        })),
       }),
     );
     const trigger = screen.getByRole("button", {

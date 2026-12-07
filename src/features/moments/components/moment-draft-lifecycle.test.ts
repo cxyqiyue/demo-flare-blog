@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
   cleanup,
@@ -10,7 +12,38 @@ import {
 import type { JSONContent } from "@tiptap/react";
 import { createElement, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { MomentsPageProps } from "@/features/theme/contract/pages/moments";
+import type { MomentUpdateReceipt } from "../moment-management";
 import type { MomentWithStats } from "../moments.schema";
+
+// Real lazy editor and three-theme route integration can cold-load on slow runners.
+vi.setConfig({ testTimeout: 15_000 });
+
+const routeProbe = vi.hoisted(() => ({
+  update: vi.fn(),
+  readPage: vi.fn(),
+  navigate: vi.fn(),
+  render: (_props: MomentsPageProps): ReactNode => null,
+}));
+vi.mock("@/features/auth/queries", () => ({
+  sessionQuery: {
+    queryKey: ["moment-receipt-session"],
+    queryFn: async () => null,
+    staleTime: Infinity,
+  },
+}));
+vi.mock("@/features/moments/api/moments.user.api", () => ({
+  getPublicMomentsPageFn: routeProbe.readPage,
+  getMomentLikeStateFn: async () => ({ likedIds: [], likeCounts: {} }),
+  getMomentPageFn: vi.fn(),
+  toggleMomentLikeFn: vi.fn(),
+}));
+vi.mock("@theme", () => ({
+  default: {
+    MomentsPageSkeleton: () => null,
+    MomentsPage: (props: MomentsPageProps) => routeProbe.render(props),
+  },
+}));
 
 type TestEditor = {
   isDestroyed: boolean;
@@ -108,6 +141,13 @@ vi.mock("@/lib/theme-mode", () => ({ isFlare: false, isFuwari: false }));
 vi.mock("@tanstack/react-router", () => ({
   ClientOnly: ({ children }: { children: ReactNode }) => children,
   useSearch: () => ({}),
+  createFileRoute: () => (options: unknown) => ({
+    options,
+    fullPath: "/_public/moments",
+    useSearch: () => ({}),
+  }),
+  useNavigate: () => routeProbe.navigate,
+  redirect: (options: unknown) => options,
 }));
 vi.mock("@/paraglide/messages", () => ({
   m: new Proxy({}, { get: (_, key) => () => String(key) }),
@@ -135,6 +175,9 @@ vi.mock("@/features/import-export/utils/markdown-serializer", () => ({
 vi.mock("@/features/moments/components/moment-editor-config", () => ({
   getMomentExtensions: () => [],
   collectImageUrls: () => [],
+}));
+vi.mock("@/features/moments/components/moment-render", () => ({
+  renderMomentReact: () => null,
 }));
 vi.mock("@/features/moments/components/moment-video", () => ({
   MomentVideo: () => null,
@@ -169,6 +212,9 @@ vi.mock(
 );
 
 vi.mock("@/features/moments/api/moments.admin.api", () => ({
+  updateMomentFn: routeProbe.update,
+  createMomentFn: vi.fn(),
+  deleteMomentFn: vi.fn(),
   getMomentForEditFn: vi.fn(async () => ({
     data: { ...moment, saveToken: "edit-baseline" },
     error: null,
@@ -181,12 +227,15 @@ import { MomentCard as FlareCard } from "@/features/theme/themes/flare/pages/mom
 import { MomentComposer as FlareComposer } from "@/features/theme/themes/flare/pages/moments/moment-composer";
 import { MomentCard as FuwariCard } from "@/features/theme/themes/fuwari/pages/moments/moment-card";
 import { MomentComposer as FuwariComposer } from "@/features/theme/themes/fuwari/pages/moments/moment-composer";
+import { Route } from "@/routes/_public/moments";
+import { getMomentForEditFn } from "../api/moments.admin.api";
+import { publicMomentsPageQuery } from "../queries";
 import { MomentEditor } from "./moment-editor";
 
 afterEach(cleanup);
-function deferred() {
-  let resolve!: (value: boolean) => void;
-  const promise = new Promise<boolean>((yes) => {
+function deferred<T = boolean>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((yes) => {
     resolve = yes;
   });
   return { promise, resolve };
@@ -201,7 +250,7 @@ function doc(text: string): JSONContent {
 }
 const oldVideo = "https://cdn.example.com/submitted.mp4";
 const nextVideo = "https://cdn.example.com/next.mp4";
-const moment: MomentWithStats = {
+const moment: MomentWithStats & { videoUrl: string } = {
   id: 7,
   authorUserId: "owner",
   content: doc("published"),
@@ -244,7 +293,7 @@ async function ready(mode: Mode) {
   if (mode === "markdown")
     fireEvent.click(screen.getByTitle("editor_mode_markdown"));
 }
-async function complete(pending: ReturnType<typeof deferred>) {
+async function complete(pending: ReturnType<typeof deferred<boolean>>) {
   await act(async () => {
     pending.resolve(true);
     await pending.promise;
@@ -323,11 +372,11 @@ describe.each([
   it.each(
     changes,
   )("keeps a newer %s edited %s mounted after an older update succeeds", async (mode, field) => {
-    const pending = deferred();
+    const pending = deferred<MomentUpdateReceipt>();
     const onUpdate = vi
       .fn()
       .mockImplementationOnce(() => pending.promise)
-      .mockResolvedValue(true);
+      .mockResolvedValue({ saved: true, saveToken: "next-token" });
     const view = render(
       createElement(Card, {
         moment,
@@ -335,7 +384,7 @@ describe.each([
         isSuperAdmin: true,
         currentUserId: "owner",
         onUpdate,
-        onDelete: async () => true,
+        onDelete: async () => ({ deleted: true as const }),
         onToggleLike: async () => true,
       }),
     );
@@ -357,11 +406,13 @@ describe.each([
         isSuperAdmin: true,
         currentUserId: "owner",
         onUpdate,
-        onDelete: async () => true,
+        onDelete: async () => ({ deleted: true as const }),
         onToggleLike: async () => true,
       }),
     );
-    await complete(pending);
+    await act(async () =>
+      pending.resolve({ saved: true, saveToken: "saved-token" }),
+    );
     const expectedText = field === "body" ? "next draft" : "submitted";
     const expectedVideo = field === "video" ? nextVideo : oldVideo;
     expect(body(mode).value).toBe(expectedText);
@@ -376,7 +427,7 @@ describe.each([
       doc(expectedText),
       [],
       expectedVideo,
-      ...(_theme === "Flare" ? ["edit-baseline"] : []),
+      "saved-token",
     );
     await waitFor(() =>
       expect(screen.queryByLabelText("moments_video_input_label")).toBeNull(),
@@ -384,7 +435,7 @@ describe.each([
   });
 
   it("does not close a reopened edit session when the cancelled request completes", async () => {
-    const pending = deferred();
+    const pending = deferred<MomentUpdateReceipt>();
     const onUpdate = vi.fn(() => pending.promise);
     const view = render(
       createElement(Card, {
@@ -393,7 +444,7 @@ describe.each([
         isSuperAdmin: true,
         currentUserId: "owner",
         onUpdate,
-        onDelete: async () => true,
+        onDelete: async () => ({ deleted: true as const }),
         onToggleLike: async () => true,
       }),
     );
@@ -404,17 +455,18 @@ describe.each([
     fireEvent.click(
       screen.getByRole("button", { name: "comments_editor_cancel" }),
     );
-    if (_theme === "Flare") {
+    {
       const edit = view.container
         .querySelector("svg.lucide-pencil")
         ?.closest("button");
       expect(edit?.disabled).toBe(true);
-      await complete(pending);
+      await act(async () =>
+        pending.resolve({ saved: true, saveToken: "cancelled-token" }),
+      );
     }
     openEdit(view.container);
     await ready("rich");
     typeBody("rich", "new session");
-    if (_theme !== "Flare") await complete(pending);
     expect(body("rich").value).toBe("new session");
     expect(screen.getByLabelText("moments_video_input_label")).toBeTruthy();
   });
@@ -509,4 +561,175 @@ describe("shared Moment editor completion", () => {
     await complete(pending);
     expect(onSaved).not.toHaveBeenCalled();
   });
+});
+
+// Keep the actual route callbacks, shared management hook and real MomentEditor
+// together: a constant-true caller cannot prove that a receipt advances its CAS token.
+describe.each([
+  ["Default", DefaultCard],
+  ["Flare", FlareCard],
+  ["Fuwari", FuwariCard],
+] as const)("%s real route update receipts", (_theme, Card) => {
+  it.each([
+    "rich",
+    "markdown",
+  ] as const)("preserves pending %s drafts, chains own tokens and rejects an external update", async (mode) => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+    });
+    const first = deferred<{ error: null; data: { saveToken: string } }>();
+    const second = deferred<{ error: null; data: { saveToken: string } }>();
+    let publicMoment = moment;
+    const page = () => ({
+      items: [publicMoment],
+      total: 1,
+      offset: 0,
+      limit: 5,
+      hasPrevPage: false,
+      hasNextPage: false,
+    });
+    routeProbe.update
+      .mockReset()
+      .mockImplementationOnce(() => first.promise)
+      .mockImplementationOnce(() => second.promise)
+      .mockResolvedValue({ error: { reason: "CONFLICT" }, data: null });
+    routeProbe.readPage.mockReset().mockImplementation(async () => page());
+    vi.mocked(getMomentForEditFn)
+      .mockClear()
+      .mockResolvedValue({
+        error: null,
+        data: { ...moment, content: doc("protected current"), saveToken: "t0" },
+      });
+    routeProbe.render = (props) =>
+      createElement(Card, {
+        moment: props.moments[0],
+        isAdmin: props.isAdmin,
+        isSuperAdmin: props.isSuperAdmin,
+        currentUserId: props.currentUserId,
+        onUpdate: props.onUpdateMoment,
+        onDelete: props.onDeleteMoment,
+        onToggleLike: props.onToggleLike,
+      });
+    client.setQueryData(["moment-receipt-session"], {
+      user: { id: "owner", role: "admin", isSuperAdmin: false },
+    });
+    const pageKey = publicMomentsPageQuery({ offset: 0, limit: 5 }).queryKey;
+    client.setQueryData(pageKey, page());
+    const Component = Route.options.component as React.ComponentType;
+    const view = render(
+      createElement(QueryClientProvider, { client }, createElement(Component)),
+    );
+    try {
+      openEdit(view.container);
+      await ready(mode);
+      expect(body(mode).value).toBe("protected current");
+      typeBody(mode, "submitted A");
+      submit();
+      await waitFor(() => expect(routeProbe.update).toHaveBeenCalledTimes(1));
+      expect(routeProbe.update).toHaveBeenNthCalledWith(1, {
+        data: {
+          id: 7,
+          content: doc("submitted A"),
+          images: [],
+          videoUrl: oldVideo,
+          saveToken: "t0",
+        },
+      });
+      typeBody(mode, "newer B");
+      fireEvent.change(screen.getByLabelText("moments_video_input_label"), {
+        target: { value: nextVideo },
+      });
+      publicMoment = { ...moment, content: doc("submitted A") };
+      await act(async () =>
+        first.resolve({ error: null, data: { saveToken: "t1" } }),
+      );
+      await waitFor(() =>
+        expect(
+          (
+            screen.getByRole("button", {
+              name: "moments_edit_submit",
+            }) as HTMLButtonElement
+          ).disabled,
+        ).toBe(false),
+      );
+      expect(body(mode).value).toBe("newer B");
+      expect(
+        (screen.getByLabelText("moments_video_input_label") as HTMLInputElement)
+          .value,
+      ).toBe(nextVideo);
+      submit();
+      await waitFor(() => expect(routeProbe.update).toHaveBeenCalledTimes(2));
+      expect(routeProbe.update).toHaveBeenNthCalledWith(2, {
+        data: {
+          id: 7,
+          content: doc("newer B"),
+          images: [],
+          videoUrl: nextVideo,
+          saveToken: "t1",
+        },
+      });
+      typeBody(mode, "newer C");
+      publicMoment = {
+        ...moment,
+        content: doc("newer B"),
+        videoUrl: nextVideo,
+      };
+      await act(async () =>
+        second.resolve({ error: null, data: { saveToken: "t2" } }),
+      );
+      await waitFor(() =>
+        expect(
+          (
+            screen.getByRole("button", {
+              name: "moments_edit_submit",
+            }) as HTMLButtonElement
+          ).disabled,
+        ).toBe(false),
+      );
+      expect(body(mode).value).toBe("newer C");
+      // An external writer's public refetch must never rebase this dirty session.
+      publicMoment = { ...moment, content: doc("external D") };
+      await act(async () => {
+        client.setQueryData(pageKey, page());
+      });
+      submit();
+      await waitFor(() => expect(routeProbe.update).toHaveBeenCalledTimes(3));
+      await waitFor(() =>
+        expect(
+          (
+            screen.getByRole("button", {
+              name: "moments_edit_submit",
+            }) as HTMLButtonElement
+          ).disabled,
+        ).toBe(false),
+      );
+      expect(body(mode).value).toBe("newer C");
+      submit();
+      await waitFor(() => expect(routeProbe.update).toHaveBeenCalledTimes(4));
+      for (const nth of [3, 4])
+        expect(routeProbe.update).toHaveBeenNthCalledWith(nth, {
+          data: {
+            id: 7,
+            content: doc("newer C"),
+            images: [],
+            videoUrl: nextVideo,
+            saveToken: "t2",
+          },
+        });
+      expect(routeProbe.readPage).toHaveBeenCalledTimes(2);
+      expect(vi.mocked(getMomentForEditFn)).toHaveBeenCalledExactlyOnceWith({
+        data: { id: 7 },
+      });
+    } finally {
+      view.unmount();
+      client.clear();
+      routeProbe.render = () => null;
+      vi.mocked(getMomentForEditFn)
+        .mockClear()
+        .mockResolvedValue({
+          error: null,
+          data: { ...moment, saveToken: "edit-baseline" },
+        });
+    }
+  }, 30_000);
 });

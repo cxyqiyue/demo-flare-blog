@@ -1,5 +1,4 @@
 import { ClientOnly, useSearch } from "@tanstack/react-router";
-import type { JSONContent } from "@tiptap/react";
 import {
   Heart,
   Loader2,
@@ -8,20 +7,20 @@ import {
   Share2,
   Trash2,
 } from "lucide-react";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { ZoomableContentImage } from "@/components/content/zoomable-content-image";
 import { Button } from "@/components/ui/button";
 import ConfirmationModal from "@/components/ui/confirmation-modal";
-import { collectImageUrls } from "@/features/moments/components/moment-editor-config";
+import { renderMomentReact } from "@/features/moments/components/moment-render";
 import { MomentVideo } from "@/features/moments/components/moment-video";
+import { useMomentManagement } from "@/features/moments/components/use-moment-management";
+import type { MomentManagementCallbacks } from "@/features/moments/moment-management";
 import type { MomentWithStats } from "@/features/moments/moments.schema";
-import { MomentVideoUrlSchema } from "@/features/moments/moments.schema";
-import { buildMomentEditorContent } from "@/features/moments/utils/moment-images";
 import { cn, formatDate } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
-import { renderCommentReact } from "../../components/comments/view/comment-render";
 import { CommentSection } from "../../components/comments/view/comment-section";
+import { buildFlareNodeMappings } from "../../components/content/render";
 
 // TipTap 编辑器体积大，且仅在管理员编辑动态时挂载，按需加载
 const MomentEditor = lazy(() =>
@@ -30,20 +29,12 @@ const MomentEditor = lazy(() =>
   })),
 );
 
-interface MomentCardProps {
+interface MomentCardProps extends MomentManagementCallbacks {
   moment: MomentWithStats;
   isAdmin: boolean;
   isSuperAdmin: boolean;
   currentUserId?: string | null;
   onToggleLike: (momentId: number) => Promise<boolean>;
-  onDelete: (id: number, saveToken: string) => Promise<boolean>;
-  onUpdate: (
-    id: number,
-    content: JSONContent,
-    images: string[],
-    videoUrl: string | null,
-    saveToken: string,
-  ) => Promise<boolean>;
 }
 
 function MomentImage({ src, single }: { src: string; single: boolean }) {
@@ -74,112 +65,34 @@ export function MomentCard({
     Boolean(search.highlightCommentId && search.momentId === moment.id),
   );
   const [liking, setLiking] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-  const [showDeleteModal, setShowDeleteModal] = useState(false);
-  const [editing, setEditing] = useState(false);
-  const [editToken, setEditToken] = useState<string>();
-  const [deleteToken, setDeleteToken] = useState<string>();
-  const [preparingAction, setPreparingAction] = useState<
-    "edit" | "delete" | null
-  >(null);
-  const baselineRequestRef = useRef(0);
-  const baselinePendingRef = useRef(false);
-  const [editContent, setEditContent] = useState(() =>
-    buildMomentEditorContent(moment.content, moment.images),
-  );
+  const {
+    canManage,
+    editing,
+    showDeleteModal,
+    preparingAction,
+    isSubmitting,
+    deleting,
+    editContent,
+    videoUrl,
+    setVideoUrl,
+    prepareManagement,
+    closeEdit,
+    closeDelete,
+    handleEditSubmit,
+    handleConfirmDelete,
+  } = useMomentManagement({
+    moment,
+    isAdmin,
+    isSuperAdmin,
+    currentUserId,
+    onUpdate,
+    onDelete,
+  });
   const commentsId = "moment-comments-" + moment.id;
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [videoUrl, setVideoUrl] = useState(moment.videoUrl ?? "");
   useEffect(() => {
     if (search.highlightCommentId && search.momentId === moment.id)
       setCommentsOpen(true);
   }, [search.highlightCommentId, search.momentId, moment.id]);
-
-  // 超管可管理所有动态；普通管理员仅可管理自己发布的动态
-  const canManage =
-    isAdmin &&
-    (isSuperAdmin ||
-      Boolean(currentUserId && moment.authorUserId === currentUserId));
-
-  const managementRef = useRef({
-    canManage,
-    isSuperAdmin,
-    currentUserId,
-    momentId: moment.id,
-  });
-  managementRef.current = {
-    canManage,
-    isSuperAdmin,
-    currentUserId,
-    momentId: moment.id,
-  };
-
-  useEffect(() => {
-    baselineRequestRef.current += 1;
-    baselinePendingRef.current = false;
-    setPreparingAction(null);
-    setEditing(false);
-    setShowDeleteModal(false);
-    setEditToken(undefined);
-    setDeleteToken(undefined);
-    return () => {
-      baselineRequestRef.current += 1;
-      baselinePendingRef.current = false;
-    };
-  }, [canManage, currentUserId, isSuperAdmin, moment.id, moment.authorUserId]);
-
-  const prepareManagement = async (action: "edit" | "delete") => {
-    if (!canManage || baselinePendingRef.current || deleting || isSubmitting)
-      return;
-    baselinePendingRef.current = true;
-    const request = ++baselineRequestRef.current;
-    setPreparingAction(action);
-    try {
-      const { getMomentForEditFn } = await import(
-        "@/features/moments/api/moments.admin.api"
-      );
-      const result = await getMomentForEditFn({ data: { id: moment.id } });
-      const current = managementRef.current;
-      if (
-        request !== baselineRequestRef.current ||
-        !current.canManage ||
-        current.currentUserId !== currentUserId ||
-        current.momentId !== moment.id
-      )
-        return;
-      const baseline = result.data;
-      if (
-        result.error ||
-        !baseline ||
-        baseline.id !== moment.id ||
-        !baseline.saveToken?.trim() ||
-        (!current.isSuperAdmin &&
-          baseline.authorUserId !== current.currentUserId)
-      ) {
-        toast.error(m.error_retry_failed());
-        return;
-      }
-      if (action === "edit") {
-        setVideoUrl(baseline.videoUrl ?? "");
-        setEditContent(
-          buildMomentEditorContent(baseline.content, baseline.images),
-        );
-        setEditToken(baseline.saveToken);
-        setEditing(true);
-      } else {
-        setDeleteToken(baseline.saveToken);
-        setShowDeleteModal(true);
-      }
-    } catch {
-      if (request === baselineRequestRef.current)
-        toast.error(m.error_retry_failed());
-    } finally {
-      if (request === baselineRequestRef.current) {
-        baselinePendingRef.current = false;
-        setPreparingAction(null);
-      }
-    }
-  };
 
   const isLiked = moment.isLiked;
 
@@ -193,46 +106,10 @@ export function MomentCard({
     }
   };
 
-  const handleConfirmDelete = async () => {
-    if (deleting || !canManage || !deleteToken) return;
-    setDeleting(true);
-    try {
-      if (await onDelete(moment.id, deleteToken)) setShowDeleteModal(false);
-    } catch {
-      toast.error(m.error_retry_failed());
-    } finally {
-      setDeleting(false);
-    }
-  };
-
-  const handleEditSubmit = async (content: JSONContent): Promise<boolean> => {
-    if (isSubmitting || !canManage || !editToken) return false;
-    const parsed = MomentVideoUrlSchema.safeParse(videoUrl.trim() || null);
-    if (!parsed.success) {
-      toast.error(m.moments_video_invalid_url());
-      return false;
-    }
-    const images = collectImageUrls(content);
-    setIsSubmitting(true);
-    try {
-      return await onUpdate(
-        moment.id,
-        content,
-        images,
-        parsed.data ?? null,
-        editToken,
-      );
-    } catch {
-      toast.error(m.error_retry_failed());
-      return false;
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const renderedContent = renderCommentReact(moment.content, {
-    zoomableImages: true,
-  });
+  const renderedContent = renderMomentReact(
+    moment.content,
+    buildFlareNodeMappings(),
+  );
 
   return (
     <article
@@ -274,7 +151,12 @@ export function MomentCard({
                 variant="ghost"
                 size="sm"
                 onClick={() => void prepareManagement("edit")}
-                disabled={Boolean(preparingAction) || isSubmitting || deleting}
+                disabled={
+                  Boolean(preparingAction) ||
+                  isSubmitting ||
+                  deleting ||
+                  showDeleteModal
+                }
                 aria-busy={preparingAction === "edit"}
                 aria-label={m.announcements_actions_edit()}
                 className="h-11 w-11 p-0 text-muted-foreground hover:text-foreground"
@@ -322,12 +204,12 @@ export function MomentCard({
           >
             <MomentEditor
               onSubmit={handleEditSubmit}
-              onSaved={() => setEditing(false)}
+              onSaved={closeEdit}
               draftKey={videoUrl}
               isSubmitting={isSubmitting}
               initialContent={editContent}
               allowEmpty={Boolean(videoUrl.trim())}
-              onCancel={() => setEditing(false)}
+              onCancel={closeEdit}
             />
           </Suspense>
           <label className="my-3 flex flex-col gap-2 text-sm">
@@ -468,7 +350,7 @@ export function MomentCard({
 
       <ConfirmationModal
         isOpen={showDeleteModal}
-        onClose={() => setShowDeleteModal(false)}
+        onClose={closeDelete}
         onConfirm={handleConfirmDelete}
         title={m.moments_delete_confirm_title()}
         message={m.moments_delete_confirm_message()}

@@ -13,6 +13,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MomentsPageProps } from "@/features/theme/contract/pages/moments";
 import type { MomentsPageResponse } from "./moments.schema";
 
+vi.setConfig({ testTimeout: 15_000 });
+
 const fixtures = vi.hoisted(() => ({
   page: 2,
   total: 10,
@@ -68,7 +70,8 @@ vi.mock("@theme", () => ({
               key: moment.id,
               type: "button",
               "aria-label": `Delete ${moment.id}`,
-              onClick: () => void props.onDeleteMoment(moment.id),
+              onClick: () =>
+                void props.onDeleteMoment(moment.id, "confirmation-token"),
             },
             String(moment.id),
           ),
@@ -157,7 +160,9 @@ describe("actual Moments route deletion", () => {
     fixtures.total = 5;
     fireEvent.click(screen.getByRole("button", { name: "Delete 6" }));
     await waitFor(() =>
-      expect(fixtures.deleteMoment).toHaveBeenCalledWith({ data: { id: 6 } }),
+      expect(fixtures.deleteMoment).toHaveBeenCalledWith({
+        data: { id: 6, saveToken: "confirmation-token" },
+      }),
     );
     await waitFor(() =>
       expect(fixtures.navigate).toHaveBeenCalledWith(

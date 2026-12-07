@@ -1,4 +1,5 @@
 import type { JSONContent } from "@tiptap/react";
+import type { MomentManagementCallbacks } from "@/features/moments/moment-management";
 import type { MomentWithStats } from "@/features/moments/moments.schema";
 
 export interface MomentsPageProps {
@@ -18,16 +19,10 @@ export interface MomentsPageProps {
     images: string[],
     videoUrl?: string | null,
   ) => Promise<boolean>;
-  /** 编辑动态（管理员），返回是否成功 */
-  onUpdateMoment: (
-    id: number,
-    content: JSONContent,
-    images: string[],
-    videoUrl?: string | null,
-    saveToken?: string,
-  ) => Promise<boolean>;
-  /** 删除动态（管理员），返回是否成功；token 来自受保护的当前版本读取 */
-  onDeleteMoment: (id: number, saveToken?: string) => Promise<boolean>;
+  /** 编辑动态：必须携带受保护基线，成功回执只推进该会话的 token。 */
+  onUpdateMoment: MomentManagementCallbacks["onUpdate"];
+  /** 删除动态：必须携带确认时捕获的受保护基线。 */
+  onDeleteMoment: MomentManagementCallbacks["onDelete"];
   /** 当前页码（从 1 开始） */
   page: number;
   /** 每页数量 */
