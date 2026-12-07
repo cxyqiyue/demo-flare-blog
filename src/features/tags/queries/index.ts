@@ -24,6 +24,8 @@ export const TAGS_KEYS = {
   adminWithCount: (filters: GetTagsInput) =>
     ["tags", "admin", "with-count", filters] as const,
   postTags: (postId: number) => ["post", postId, "tags"] as const,
+  postTagsForViewer: (postId: number, viewer: string | null) =>
+    [...TAGS_KEYS.postTags(postId), "viewer", viewer] as const,
 };
 
 export const tagsQueryOptions = queryOptions({
@@ -46,10 +48,14 @@ export function tagsAdminQueryOptions(options: GetTagsInput = {}) {
   });
 }
 
-export function tagsByPostIdQueryOptions(postId: number) {
+export function tagsByPostIdQueryOptions(
+  postId: number,
+  viewer: string | null,
+) {
   return queryOptions({
-    queryKey: TAGS_KEYS.postTags(postId),
-    queryFn: () => getTagsByPostIdFn({ data: { postId } }),
+    queryKey: TAGS_KEYS.postTagsForViewer(postId, viewer),
+    queryFn: ({ signal }) => getTagsByPostIdFn({ data: { postId }, signal }),
+    enabled: viewer !== null,
   });
 }
 

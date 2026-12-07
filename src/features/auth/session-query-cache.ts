@@ -21,7 +21,17 @@ export function sessionQueryIdentity(
 }
 
 export function isSessionQuery(query: Query) {
-  return SESSION_QUERY_ROOTS.has(String(query.queryKey[0]));
+  const [root, scope, detail] = query.queryKey;
+  return (
+    SESSION_QUERY_ROOTS.has(String(root)) ||
+    // Navigation includes viewer-owned engines and private bookmarks; all media
+    // queries are management metadata, including the shared editor's picker.
+    root === "navigation" ||
+    root === "media" ||
+    (root === "friend-links" && (scope === "mine" || scope === "admin")) ||
+    (root === "post" && detail === "tags") ||
+    (root === "tags" && scope === "admin")
+  );
 }
 
 export async function clearSessionQueries(queryClient: QueryClient) {

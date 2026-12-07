@@ -9,13 +9,74 @@ import {
 } from "./session-query-cache";
 
 describe("session query cache", () => {
+  const privateKeys = [
+    ["navigation", "public", "viewer", "author"],
+    ["navigation", "admin", "self", "viewer", "author"],
+    ["friend-links", "mine", "viewer", "author"],
+    ["friend-links", "admin"],
+    ["media", "list", "", false, "viewer", "author"],
+    ["post", 42, "tags", "viewer", "author"],
+    ["tags", "admin"],
+    // Also evict entries hydrated/left by the old unscoped factories.
+    ["navigation", "public"],
+    ["friend-links", "mine"],
+    ["media", "list"],
+    ["post", 42, "tags"],
+  ];
+  const publicKeys = [
+    ["config", "site"],
+    ["friend-links", "approved"],
+    ["friend-links", "config"],
+    ["tags", "public"],
+    ["tags", "list", {}],
+  ];
+
+  it("removes only viewer-dependent navigation, submissions, media and post tags", async () => {
+    const client = new QueryClient();
+    for (const key of privateKeys) client.setQueryData(key, "old viewer");
+    for (const key of publicKeys) client.setQueryData(key, "public data");
+    await clearSessionQueries(client);
+    for (const key of privateKeys)
+      expect(client.getQueryData(key)).toBeUndefined();
+    for (const key of publicKeys)
+      expect(client.getQueryData(key)).toBe("public data");
+    client.clear();
+  });
+
+  it.each(
+    privateKeys.map((key) => ({ key })),
+  )("prevents a late response from restoring $key", async ({ key }) => {
+    const client = new QueryClient();
+    let finish!: (value: string) => void;
+    const response = new Promise<string>((resolve) => {
+      finish = resolve;
+    });
+    const request = client
+      .fetchQuery({ queryKey: key, queryFn: () => response })
+      .catch(() => undefined);
+    await clearSessionQueries(client);
+    finish("old private response");
+    await request;
+    expect(client.getQueryData(key)).toBeUndefined();
+    client.clear();
+  });
   it("waits for a successful session change before clearing protected prefixes", async () => {
     const client = new QueryClient();
-    const roots = ["auth", "posts", "comments", "search", "pageview", "dashboard"];
-    for (const root of roots) client.setQueryData([root, "nested"], "old viewer");
+    const roots = [
+      "auth",
+      "posts",
+      "comments",
+      "search",
+      "pageview",
+      "dashboard",
+    ];
+    for (const root of roots)
+      client.setQueryData([root, "nested"], "old viewer");
     client.setQueryData(["config", "site"], "public config");
     let finish!: (result: { error: null }) => void;
-    const change = new Promise<{ error: null }>((resolve) => { finish = resolve; });
+    const change = new Promise<{ error: null }>((resolve) => {
+      finish = resolve;
+    });
     const transition = runSessionTransition(client, () => change);
 
     expect(isSessionTransitionPending(client)).toBe(true);
@@ -36,9 +97,11 @@ describe("session query cache", () => {
     const client = new QueryClient();
     client.setQueryData(["posts", "detail", "private"], "body");
     await runSessionTransition(client, async () => ({ error: "failed" }));
-    await expect(runSessionTransition(client, async () => {
-      throw new Error("network failure");
-    })).rejects.toThrow("network failure");
+    await expect(
+      runSessionTransition(client, async () => {
+        throw new Error("network failure");
+      }),
+    ).rejects.toThrow("network failure");
     expect(client.getQueryData(["posts", "detail", "private"])).toBe("body");
     expect(isSessionTransitionPending(client)).toBe(false);
     client.clear();
@@ -47,11 +110,15 @@ describe("session query cache", () => {
   it("does not let an old request repopulate cleared private content", async () => {
     const client = new QueryClient();
     let finish!: (body: string) => void;
-    const response = new Promise<string>((resolve) => { finish = resolve; });
-    const request = client.fetchQuery({
-      queryKey: ["posts", "detail", "private"],
-      queryFn: () => response,
-    }).catch(() => undefined);
+    const response = new Promise<string>((resolve) => {
+      finish = resolve;
+    });
+    const request = client
+      .fetchQuery({
+        queryKey: ["posts", "detail", "private"],
+        queryFn: () => response,
+      })
+      .catch(() => undefined);
     await clearSessionQueries(client);
     finish("old private body");
     await request;

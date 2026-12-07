@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
+import { sessionQueryIdentity } from "@/features/auth/session-query-cache";
 import { MEDIA_KEYS } from "@/features/media/queries";
 import { updatePostFn as adminUpdatePostFn } from "@/features/posts/api/posts.admin.api";
 import { PostEditor } from "@/features/posts/components/post-editor";
@@ -12,6 +13,7 @@ import {
   tagsByPostIdQueryOptions,
 } from "@/features/tags/queries";
 import { getPostAuthorManagerFn } from "@/features/users/api/users.admin.api";
+import { authClient } from "@/lib/auth/auth.client";
 import { isFuwari } from "@/lib/theme-mode";
 import { m } from "@/paraglide/messages";
 
@@ -21,9 +23,12 @@ export const Route = createFileRoute("/admin/posts/edit/$id")({
   pendingComponent: PostEditorSkeleton,
   loader: async ({ context, params }) => {
     const postId = Number(params.id);
+    const viewer = sessionQueryIdentity(context.session?.user);
     const [post, _] = await Promise.all([
       context.queryClient.ensureQueryData(postByIdQuery(postId)),
-      context.queryClient.ensureQueryData(tagsByPostIdQueryOptions(postId)),
+      context.queryClient.ensureQueryData(
+        tagsByPostIdQueryOptions(postId, viewer),
+      ),
       // Prefetch all tags for the selector
       context.queryClient.prefetchQuery(tagsAdminQueryOptions()),
     ]);
@@ -42,11 +47,14 @@ function EditPost() {
   const { id } = Route.useParams();
   const postId = Number(id);
   const queryClient = useQueryClient();
+  const { data: session, isPending: isSessionPending } =
+    authClient.useSession();
+  const viewer = isSessionPending ? null : sessionQueryIdentity(session?.user);
 
   // Use useQuery instead of useSuspenseQuery to prevent flickering on background refetches
   // Since loader ensures data is in cache, these will have initial data immediately.
   const { data: post } = useQuery(postByIdQuery(postId));
-  const { data: tags } = useQuery(tagsByPostIdQueryOptions(postId));
+  const { data: tags } = useQuery(tagsByPostIdQueryOptions(postId, viewer));
   const { data: authorManager } = useQuery({
     queryKey: ["posts", "author-manager"],
     queryFn: () => getPostAuthorManagerFn(),

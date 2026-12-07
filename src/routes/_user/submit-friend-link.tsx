@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import theme from "@theme";
+import { sessionQueryIdentity } from "@/features/auth/session-query-cache";
 import { useFriendLinkSubmitForm } from "@/features/friend-links/hooks/use-friend-link-submit-form";
 import { myFriendLinksQuery } from "@/features/friend-links/queries";
 import { authClient } from "@/lib/auth/auth.client";
@@ -24,10 +25,11 @@ export const Route = createFileRoute("/_user/submit-friend-link")({
 });
 
 function SubmitFriendLinkRoute() {
-  const { data: session } = authClient.useSession();
-  const user = session?.user;
-  const { data: myLinks } = useQuery(myFriendLinksQuery());
-  const form = useFriendLinkSubmitForm(user?.email);
+  const { data: session, isPending } = authClient.useSession();
+  const user = isPending ? undefined : session?.user;
+  const viewer = sessionQueryIdentity(user);
+  const { data: myLinks } = useQuery(myFriendLinksQuery(viewer));
+  const form = useFriendLinkSubmitForm(user?.email, viewer);
 
   if (!user) {
     return null;

@@ -22,21 +22,26 @@ export const MEDIA_KEYS = {
     ["media", "directory", folder, search, unusedOnly] as const,
   linkedKeys: (keys: string) => ["media", "linked-keys", keys] as const,
   linkedPosts: (key: string) => ["media", "linked-posts", key] as const,
+  listForViewer: (viewer: string | null, search = "", unusedOnly = false) =>
+    [...MEDIA_KEYS.list(search, unusedOnly), "viewer", viewer] as const,
 };
 
 export function mediaInfiniteQueryOptions(
+  viewer: string | null,
   search: string = "",
   unusedOnly: boolean = false,
 ) {
   return infiniteQueryOptions({
-    queryKey: MEDIA_KEYS.list(search, unusedOnly),
-    queryFn: ({ pageParam }) =>
+    queryKey: MEDIA_KEYS.listForViewer(viewer, search, unusedOnly),
+    enabled: viewer !== null,
+    queryFn: ({ pageParam, signal }) =>
       getMediaFn({
         data: {
           cursor: pageParam,
           search: search || undefined,
           unusedOnly: unusedOnly || undefined,
         },
+        signal,
       }),
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     initialPageParam: undefined as number | undefined,

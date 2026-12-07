@@ -157,7 +157,16 @@ const InsertModalInternal: React.FC<InsertModalProps> = ({
     hasMore,
     isLoadingMore,
     isPending,
-  } = useMediaPicker();
+    viewerIdentity,
+  } = useMediaPicker({
+    enabled: type === "IMAGE" && !articleImageHostingEnabled,
+  });
+
+  useLayoutEffect(() => {
+    setSelectedMedia(null);
+    setInputUrl(initialUrl);
+    setSearchQuery("");
+  }, [viewerIdentity]);
 
   const observerTarget = useRef<HTMLDivElement>(null);
 
