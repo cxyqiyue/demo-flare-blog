@@ -3,9 +3,9 @@ import { getDb } from "@/lib/db";
 import {
   PostAutoSnapshotThrottleTable,
   StorageLogTable,
-  TaskProgressTable,
   UsedChallengesTable,
 } from "@/lib/db/schema";
+import { cleanupTerminalTaskProgress } from "./task-progress-gc";
 
 /**
  * 存储降级相关 D1 表的定期清理。
@@ -15,7 +15,7 @@ import {
 /** used_challenges：ALTCHA 挑战 300s TTL；保留 1 天足矣 */
 const USED_CHALLENGES_KEEP_DAYS = 1;
 
-/** task_progress：导入/导出进度 TTL 24h；保留 2 天 */
+/** task_progress：仅完整终态清理收据可在 2 天后回收；未决/未知收据保留 */
 const TASK_PROGRESS_KEEP_DAYS = 2;
 
 /** storage_log：审计日志保留 30 天 */
@@ -56,23 +56,17 @@ export async function cleanupStorageFallbackTables(
   );
 
   tasks.push(
-    db
-      .delete(TaskProgressTable)
-      .where(
-        lt(
-          TaskProgressTable.updatedAt,
-          new Date(daysAgoUnix(TASK_PROGRESS_KEEP_DAYS) * 1000),
-        ),
-      )
-      .run()
-      .catch((err) =>
-        console.error(
-          JSON.stringify({
-            message: "cleanup task_progress failed",
-            error: err instanceof Error ? err.message : String(err),
-          }),
-        ),
+    cleanupTerminalTaskProgress(
+      env,
+      daysAgoUnix(TASK_PROGRESS_KEEP_DAYS),
+    ).catch((err) =>
+      console.error(
+        JSON.stringify({
+          message: "cleanup task_progress failed",
+          error: err instanceof Error ? err.message : String(err),
+        }),
       ),
+    ),
   );
 
   tasks.push(
