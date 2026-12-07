@@ -637,7 +637,7 @@ describe.each([
       const view = render(createElement(MomentCard, initial));
       const opener = control("delete");
       const dialog = await openDelete();
-      expect(document.activeElement).toBe(dialog);
+      await waitFor(() => expect(document.activeElement).toBe(dialog));
       probe.read.mockResolvedValue(result({ saveToken: "refreshed-token" }));
       view.rerender(
         createElement(MomentCard, {
