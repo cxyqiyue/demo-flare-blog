@@ -82,6 +82,7 @@ const DYNAMIC_CONTENT_PREFIXES = [
   "/api/posts",
   "/api/post",
   "/api/search",
+  "/api/tags",
   "/posts",
   "/post",
   "/search",
@@ -106,8 +107,10 @@ export const cacheMiddleware = createMiddleware(async (c, next) => {
   const isViewerDependent =
     c.req.raw.headers.has("cookie") ||
     c.req.raw.headers.has("authorization") ||
-    path === "/images" || path.startsWith("/images/") ||
-    path === "/media/file" || path.startsWith("/media/file/") ||
+    path === "/images" ||
+    path.startsWith("/images/") ||
+    path === "/media/file" ||
+    path.startsWith("/media/file/") ||
     DYNAMIC_DOCUMENT_PATHS.has(path) ||
     DYNAMIC_CONTENT_PREFIXES.some(
       (prefix) => path === prefix || path.startsWith(`${prefix}/`),
@@ -121,7 +124,12 @@ export const cacheMiddleware = createMiddleware(async (c, next) => {
   }
 
   // Session endpoints and direct media downloads manage their own policies.
-  const EXCLUDED_PREFIXES = ["/api/auth", "/api/send", "/media/file", "/images"];
+  const EXCLUDED_PREFIXES = [
+    "/api/auth",
+    "/api/send",
+    "/media/file",
+    "/images",
+  ];
   if (EXCLUDED_PREFIXES.some((prefix) => path.startsWith(prefix))) {
     return next();
   }

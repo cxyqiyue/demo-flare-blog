@@ -51,6 +51,9 @@ describe("cacheMiddleware access isolation", () => {
     "/api/post/secret/related",
     "/api/search?q=secret",
     "/api/search/meta",
+    "/api/tags",
+    "/api/tags?sort=postCount",
+    "/api/tags/counts",
     "/",
     "/posts?categoryName=secret",
     "/post/secret",
@@ -67,11 +70,13 @@ describe("cacheMiddleware access isolation", () => {
   ])("does not read a poisoned URL cache for %s", async (path) => {
     const app = new Hono();
     app.use("*", cacheMiddleware);
-    app.get("*", (c) => c.text("current gated response", 200, {
-      "Cache-Control": "public, max-age=600",
-      "CDN-Cache-Control": "public, max-age=600",
-      "Cloudflare-CDN-Cache-Control": "public, max-age=600",
-    }));
+    app.get("*", (c) =>
+      c.text("current gated response", 200, {
+        "Cache-Control": "public, max-age=600",
+        "CDN-Cache-Control": "public, max-age=600",
+        "Cloudflare-CDN-Cache-Control": "public, max-age=600",
+      }),
+    );
     const response = await app.request(path);
     expect(await response.text()).toBe("current gated response");
     expectPrivate(response);
@@ -99,9 +104,13 @@ describe("cacheMiddleware access isolation", () => {
   it("never reuses an author response for the following anonymous reader", async () => {
     const app = new Hono();
     app.use("*", cacheMiddleware);
-    app.get("/api/post/secret", (c) => c.json(
-      c.req.header("Cookie") ? { body: "author content" } : { gate: "private" },
-    ));
+    app.get("/api/post/secret", (c) =>
+      c.json(
+        c.req.header("Cookie")
+          ? { body: "author content" }
+          : { gate: "private" },
+      ),
+    );
     const author = await app.request("/api/post/secret", {
       headers: { Cookie: "session=author" },
     });
@@ -114,7 +123,9 @@ describe("cacheMiddleware access isolation", () => {
     expect(put).not.toHaveBeenCalled();
   });
 
-  it.each([404, 500] as const)("does not replace private headers with a %s cache strategy", async (status) => {
+  it.each([
+    404, 500,
+  ] as const)("does not replace private headers with a %s cache strategy", async (status) => {
     const app = new Hono();
     app.use("*", cacheMiddleware);
     app.get("*", (c) => c.text("unavailable", status));
@@ -150,9 +161,11 @@ describe("cacheMiddleware access isolation", () => {
     match.mockResolvedValue(undefined);
     const app = new Hono();
     app.use("*", cacheMiddleware);
-    app.get("*", (c) => c.text("static", 200, {
-      "Cache-Control": "public, max-age=31536000, immutable",
-    }));
+    app.get("*", (c) =>
+      c.text("static", 200, {
+        "Cache-Control": "public, max-age=31536000, immutable",
+      }),
+    );
     const waitUntil = vi.fn();
     const response = await app.request("/assets/app.js", undefined, {}, {
       waitUntil,

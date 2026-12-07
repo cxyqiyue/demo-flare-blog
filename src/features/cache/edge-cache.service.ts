@@ -12,7 +12,23 @@ const EDGE_CACHE_ORIGIN = "https://edge-cache.flare-stack.internal";
 const MIN_TTL_SECONDS = 60;
 
 function edgeCacheRequest(key: CacheKey): Request {
-  return new Request(`${EDGE_CACHE_ORIGIN}/${serializeKey(key)}`);
+  // This format belongs only to Cache API objects. Keep serializeKey (and the
+  // existing KV version-pointer keys) unchanged. JSON tuples preserve both
+  // component boundaries and primitive types before URL encoding a single segment.
+  const typedKey =
+    typeof key === "string"
+      ? ["string", key]
+      : [
+          "array",
+          Array.from(key, (value) => {
+            if (value === null) return ["null"];
+            if (value === undefined) return ["undefined"];
+            return [typeof value, Object.is(value, -0) ? "-0" : String(value)];
+          }),
+        ];
+  return new Request(
+    `${EDGE_CACHE_ORIGIN}/v2/${encodeURIComponent(JSON.stringify(typedKey))}`,
+  );
 }
 
 function defaultCache(): Cache {

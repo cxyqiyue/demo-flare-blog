@@ -265,7 +265,14 @@ export async function findPostBySlug(
           `${version}:g${gateMeta.publicationGeneration}`,
           data.slug,
         ),
-      PostWithTocSchema,
+      PostWithTocSchema.refine(
+        (cached) =>
+          cached !== null &&
+          cached.id === gateMeta.id &&
+          cached.slug === gateMeta.slug &&
+          cached.publicationGeneration === gateMeta.publicationGeneration,
+        "Cached publication does not match its current gate",
+      ),
       fetchContent,
       { ttl: "7d" },
     );
