@@ -7,6 +7,7 @@ import {
   PostRevisionsTable,
   PostsTable,
   PostTagsTable,
+  TagsTable,
 } from "@/lib/db/schema";
 import { findPostById } from "./posts.data";
 import {
@@ -215,7 +216,7 @@ export async function restorePostSnapshot(
       db
         .insert(PostTagsTable)
         .select(
-          sql`SELECT ${data.postId}, CAST(value AS INTEGER) FROM json_each(${JSON.stringify(tagIds)}) WHERE ${matches}`,
+          sql`SELECT ${data.postId}, ${TagsTable.id} FROM json_each(${JSON.stringify(tagIds)}) JOIN ${TagsTable} ON ${TagsTable.id} = CAST(value AS INTEGER) WHERE ${matches}`,
         ),
     );
   const requested = data.snapshot.categoryId ?? null;
