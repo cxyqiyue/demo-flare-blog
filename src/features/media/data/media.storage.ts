@@ -8,7 +8,7 @@ export async function putToR2(env: Env, image: File, folder = "") {
   const contentType = image.type;
   const url = `/images/${key}`;
 
-  await env.R2.put(key, image.stream(), {
+  const uploaded = await env.R2.put(key, image.stream(), {
     httpMetadata: {
       contentType,
     },
@@ -23,6 +23,7 @@ export async function putToR2(env: Env, image: File, folder = "") {
     fileName: image.name,
     mimeType: contentType,
     sizeInBytes: image.size,
+    remoteVersion: uploaded?.version,
   };
 }
 

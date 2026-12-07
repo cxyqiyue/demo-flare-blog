@@ -11,6 +11,7 @@ import { err, ok, unwrap } from "@/lib/errors";
 import * as Repo from "./data/media.data";
 import * as Storage from "./data/media.storage";
 import * as Service from "./service/media.service";
+import { mediaProviderIdentity } from "./service/media-provider.service";
 
 const providers = ["r2", "s3", "huggingface", "webdav"] as const;
 type Provider = (typeof providers)[number];
@@ -63,6 +64,7 @@ describe("media path copy / D1 CAS / cleanup", () => {
     objects[provider].set(key, `source:${key}`);
     return Repo.insertMedia(ctx.db, {
       provider,
+      providerIdentity: await mediaProviderIdentity(ctx.env, provider, config),
       key,
       url: url(provider, key),
       fileName: key.split("/").pop()!,

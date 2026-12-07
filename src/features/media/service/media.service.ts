@@ -66,10 +66,15 @@ import { getDb } from "@/lib/db";
 import { err, ok, type Result } from "@/lib/errors";
 import { m } from "@/paraglide/messages";
 import {
+  cleanupRejectedUpload,
   executeMediaCleanup,
   mediaProviderIdentity,
   reserveMediaCleanup,
 } from "./media-cleanup.service";
+import {
+  captureMediaUploadProvenance,
+  registeredMediaIdentityError,
+} from "./media-provider.service";
 import {
   applyMediaNoStoreHeaders,
   filterReadableMediaItems,
@@ -125,6 +130,12 @@ export async function upload(
   const width = dimensions?.width;
   const height = dimensions?.height;
 
+  const uploadConfig = await ConfigService.getSystemConfig(context);
+  const provenance = await captureMediaUploadProvenance(
+    context.env,
+    "r2",
+    uploadConfig,
+  );
   const uploaded = await Storage.putToR2(context.env, file, folder);
 
   // 上传审查：判定为成人内容时拒绝并尽力清理远端对象
@@ -134,6 +145,8 @@ export async function upload(
     origin: input.origin,
     providerLabel: "r2",
     key: uploaded.key,
+    provenance,
+    remoteVersion: uploaded.remoteVersion,
   });
   if (moderation.error) {
     return err({
@@ -145,7 +158,7 @@ export async function upload(
   try {
     const mediaRecord = await MediaRepo.insertMedia(context.db, {
       provider: "r2",
-      providerIdentity: await mediaProviderIdentity(context.env, "r2"),
+      providerIdentity: provenance.providerIdentity,
       key: uploaded.key,
       url: uploaded.url,
       fileName: uploaded.fileName,
@@ -163,7 +176,21 @@ export async function upload(
         error: error instanceof Error ? error.message : String(error),
       }),
     );
-    // No proven upload version survives this failed commit; retain the remote copy.
+    try {
+      await cleanupRejectedUpload(context, {
+        provenance,
+        key: uploaded.key,
+        url: uploaded.url,
+        remoteVersion: uploaded.remoteVersion,
+      });
+    } catch {
+      console.error(
+        JSON.stringify({
+          message: "upload cleanup receipt failed",
+          provider: "r2",
+        }),
+      );
+    }
     return err({ reason: "MEDIA_RECORD_CREATE_FAILED" });
   }
 }
@@ -212,6 +239,12 @@ export async function uploadToProvider(
 ) {
   const folder = normalizeFolderPath(data.folder ?? "");
   const provider = data.providerId;
+  const config = structuredClone(await ConfigService.getSystemConfig(context));
+  const provenance = await captureMediaUploadProvenance(
+    context.env,
+    provider,
+    config,
+  );
 
   let uploadResult: Result<
     {
@@ -220,12 +253,12 @@ export async function uploadToProvider(
       fileName?: string;
       mimeType?: string;
       sizeInBytes?: number;
+      remoteVersion?: string;
     },
     { reason: string; message?: string }
   >;
 
   if (provider === "s3") {
-    const config = await ConfigService.getSystemConfig(context);
     const s3Config = resolveS3ConfigForMedia(config);
     if (!s3Config) return err({ reason: "PROVIDER_NOT_CONFIGURED" });
     const limit = providerLimitBytes(config, provider);
@@ -236,7 +269,6 @@ export async function uploadToProvider(
     if (result.error) return err({ reason: "S3_UPLOAD_FAILED" });
     uploadResult = ok(result.data);
   } else if (provider === "telegram") {
-    const config = await ConfigService.getSystemConfig(context);
     const tgConfig = resolveTelegramConfig(config);
     if (!tgConfig) return err({ reason: "PROVIDER_NOT_CONFIGURED" });
     const limit = providerLimitBytes(config, provider);
@@ -254,7 +286,6 @@ export async function uploadToProvider(
       key: `telegram/${result.data.messageId}:${result.data.fileId}`,
     });
   } else if (provider === "discord") {
-    const config = await ConfigService.getSystemConfig(context);
     const dcConfig = resolveDiscordConfig(config);
     if (!dcConfig) return err({ reason: "PROVIDER_NOT_CONFIGURED" });
     const limit = providerLimitBytes(config, provider);
@@ -272,7 +303,6 @@ export async function uploadToProvider(
       key: result.data.messageId,
     });
   } else if (provider === "huggingface") {
-    const config = await ConfigService.getSystemConfig(context);
     const hfConfig = resolveHuggingFaceConfig(config);
     if (!hfConfig) return err({ reason: "PROVIDER_NOT_CONFIGURED" });
     const limit = providerLimitBytes(config, provider);
@@ -287,7 +317,6 @@ export async function uploadToProvider(
     if (result.error) return err({ reason: "HUGGINGFACE_UPLOAD_FAILED" });
     uploadResult = ok(result.data);
   } else if (provider === "webdav") {
-    const config = await ConfigService.getSystemConfig(context);
     const davConfig = resolveWebDAVConfig(config);
     if (!davConfig) return err({ reason: "PROVIDER_NOT_CONFIGURED" });
     const limit = providerLimitBytes(config, provider);
@@ -302,7 +331,6 @@ export async function uploadToProvider(
     if (result.error) return err({ reason: "WEBDAV_UPLOAD_FAILED" });
     uploadResult = ok(result.data);
   } else {
-    const config = await ConfigService.getSystemConfig(context);
     const configured = config?.imageHosting?.apiProviders?.find(
       (item) => item.id === provider,
     );
@@ -322,13 +350,15 @@ export async function uploadToProvider(
   const url = data_.url;
 
   // 上传审查：判定为成人内容时拒绝并尽力清理远端对象
-  const configForModeration = await ConfigService.getSystemConfig(context);
+  const configForModeration = provenance.config;
   const moderation = await enforceImageModeration(context, {
     url,
     file,
     origin: options?.origin,
     providerLabel: provider,
     key,
+    provenance,
+    remoteVersion: data_.remoteVersion,
   });
   if (moderation.error) {
     return err({
@@ -340,11 +370,7 @@ export async function uploadToProvider(
   try {
     await MediaRepo.insertMedia(context.db, {
       provider,
-      providerIdentity: await mediaProviderIdentity(
-        context.env,
-        normalizeNativeProvider(provider),
-        configForModeration,
-      ),
+      providerIdentity: provenance.providerIdentity,
       key,
       url,
       fileName: data_.fileName ?? file.name,
@@ -356,8 +382,18 @@ export async function uploadToProvider(
   } catch (e) {
     // D1 记录写入失败：尽力清理远端对象，并向调用方返回失败，
     // 避免「返回成功但媒体库无记录 / 无法受访问控制保护」的不一致状态。
-    // No captured upload-version/ownership proof is available after a failed commit.
-    // Keep the remote bytes for review instead of deleting a possible competing object.
+    try {
+      await cleanupRejectedUpload(context, {
+        provenance,
+        key,
+        url,
+        remoteVersion: data_.remoteVersion,
+      });
+    } catch {
+      console.error(
+        JSON.stringify({ message: "upload cleanup receipt failed", provider }),
+      );
+    }
     console.error(
       JSON.stringify({
         message: "media db insert failed after provider upload",
@@ -609,6 +645,14 @@ async function changeMediaPath(
       const resolved = await resolveMediaPathStorage(context, provider);
       if (resolved.error) return resolved;
       storage = resolved.data;
+    }
+    if (media) {
+      const identityError = registeredMediaIdentityError(
+        provider,
+        media.providerIdentity,
+        storage.remoteIdentity,
+      );
+      if (identityError) return err({ reason: identityError });
     }
     const copied = await storage.copy(sourceKey, targetKey);
     if (copied.error) return copied;
@@ -892,6 +936,14 @@ export async function renameFolder(
       folderKey,
       provider,
     );
+    for (const media of records) {
+      const identityError = registeredMediaIdentityError(
+        provider,
+        media.providerIdentity,
+        storage.remoteIdentity,
+      );
+      if (identityError) return err({ reason: identityError });
+    }
     let keys: string[];
     if (provider === "r2")
       keys = await Storage.listAllKeys(context.env, folderKey);

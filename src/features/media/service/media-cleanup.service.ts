@@ -16,90 +16,18 @@ import type { Media } from "../data/media.data";
 import * as References from "../data/media-references.data";
 import { telegramMessageId } from "../utils/media-references";
 import { normalizeMediaIdentity } from "../utils/post-media-access";
+import {
+  type MediaUploadProvenance,
+  mediaProviderIdentity,
+  registeredMediaIdentityError,
+} from "./media-provider.service";
 import { mediaOwnOrigins } from "./post-media-access.service";
+
+export { mediaProviderIdentity } from "./media-provider.service";
 
 type Config = Awaited<ReturnType<typeof ConfigService.getSystemConfig>>;
 type Context = DbContext & { executionCtx: ExecutionContext };
 const ABSENT = "__media_remote_absent__";
-
-/** Only a digest is persisted; credentials never become ledger data or errors. */
-export async function mediaProviderIdentity(
-  env: Env,
-  provider: string,
-  config?: Config,
-): Promise<string | null> {
-  const ih = config?.imageHosting;
-  let scope: unknown[];
-  switch (provider === "r2-native" ? "r2" : provider) {
-    case "r2":
-      scope = [
-        "r2",
-        env.DOMAIN ?? null,
-        (env as Env & { CDN_DOMAIN?: string }).CDN_DOMAIN ?? null,
-      ];
-      break;
-    case "s3": {
-      const cfg = resolveValidatedS3Config(ih?.s3);
-      if (!cfg) return null;
-      scope = [
-        "s3",
-        cfg.endpoint,
-        cfg.bucket,
-        cfg.region,
-        cfg.pathStyle,
-        cfg.accessKeyId,
-      ];
-      break;
-    }
-    case "huggingface":
-      if (!ih?.huggingface?.repo?.trim() || !ih.huggingface.token?.trim())
-        return null;
-      scope = [
-        "huggingface",
-        ih.huggingface.repo.trim(),
-        ih.huggingface.token.trim(),
-      ];
-      break;
-    case "webdav":
-      if (!ih?.webdav?.baseUrl?.trim()) return null;
-      scope = [
-        "webdav",
-        ih.webdav.baseUrl.trim().replace(/\/+$/, ""),
-        ih.webdav.username ?? "",
-        ih.webdav.password ?? "",
-      ];
-      break;
-    case "telegram":
-      if (!ih?.telegram?.botToken?.trim() || !ih.telegram.chatId?.trim())
-        return null;
-      scope = [
-        "telegram",
-        ih.telegram.chatId.trim(),
-        ih.telegram.botToken.trim(),
-        ih.telegram.proxyUrl ?? "",
-      ];
-      break;
-    case "discord":
-      if (!ih?.discord?.botToken?.trim() || !ih.discord.channelId?.trim())
-        return null;
-      scope = [
-        "discord",
-        ih.discord.channelId.trim(),
-        ih.discord.botToken.trim(),
-        ih.discord.proxyUrl ?? "",
-      ];
-      break;
-    default:
-      return null;
-  }
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(JSON.stringify(scope)),
-  );
-  return [...new Uint8Array(digest)]
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("");
-}
 
 /** Metadata only; a missing/weak version never becomes an unconditional DELETE. */
 export async function captureMediaRemoteVersion(
@@ -251,11 +179,14 @@ export async function reserveMediaCleanup(
     input.expectedRemoteIdentity !== remoteIdentity
   )
     return err({ reason: "MEDIA_PROVIDER_CHANGED" });
-  if (
-    input.media?.providerIdentity &&
-    input.media.providerIdentity !== remoteIdentity
-  )
-    return err({ reason: "MEDIA_PROVIDER_CHANGED" });
+  if (input.media) {
+    const identityError = registeredMediaIdentityError(
+      input.provider,
+      input.media.providerIdentity,
+      remoteIdentity,
+    );
+    if (identityError) return err({ reason: identityError });
+  }
   if (
     ["telegram", "discord"].includes(input.provider) &&
     !(await uniqueRegisteredMessage(context.db, input.provider, input.key))
@@ -311,6 +242,8 @@ export async function executeMediaCleanup(
       reservation.provider === "r2"
         ? undefined
         : await ConfigService.getSystemConfig(context);
+    if (!reservation.remoteIdentity)
+      return fail("MEDIA_REMOTE_IDENTITY_UNPROVEN");
     if (
       (await mediaProviderIdentity(
         context.env,
@@ -350,6 +283,14 @@ export async function executeMediaCleanup(
           reservation.provider)
     )
       return fail("MEDIA_CHANGED");
+    if (current) {
+      const identityError = registeredMediaIdentityError(
+        reservation.provider,
+        current.providerIdentity,
+        reservation.remoteIdentity,
+      );
+      if (identityError) return fail(identityError);
+    }
     const ih = config?.imageHosting;
     let removed = reservation.version === ABSENT;
     if (removed) {
@@ -439,4 +380,33 @@ export async function executeMediaCleanup(
   } catch {
     return fail("MEDIA_REMOTE_DELETE_FAILED");
   }
+}
+
+/** A rejected upload retains a durable target even when its write version is unavailable. */
+export async function cleanupRejectedUpload(
+  context: Context,
+  input: {
+    provenance: MediaUploadProvenance;
+    key: string;
+    url: string;
+    remoteVersion?: string;
+  },
+): Promise<void> {
+  const provider =
+    input.provenance.provider === "r2-native"
+      ? "r2"
+      : input.provenance.provider;
+  // Never obtain an upload version with a later HEAD: the path may already have a new owner.
+  const { reservation } = await References.reserveMediaDeletion(context.db, {
+    provider,
+    key: input.key,
+    url: input.url,
+    version: input.remoteVersion,
+    remoteIdentity: input.provenance.providerIdentity ?? undefined,
+    ownOrigins: mediaOwnOrigins(context.env),
+    sourceGuard: mediaSourceGuard(undefined, input.key),
+  });
+  if (!reservation) throw new Error("MEDIA_UPLOAD_CLEANUP_RESERVATION_FAILED");
+  // executeMediaCleanup leaves a blocked receipt for missing proof or changed connection.
+  await executeMediaCleanup(context, reservation);
 }

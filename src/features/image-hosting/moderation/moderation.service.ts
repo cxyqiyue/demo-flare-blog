@@ -18,22 +18,8 @@ import type {
   ImageModerationChannel,
   SystemConfig,
 } from "@/features/config/config.schema";
-import * as ConfigService from "@/features/config/service/config.service";
-import * as DiscordChannelApi from "@/features/image-hosting/channels/discord";
-import * as HuggingFaceChannelApi from "@/features/image-hosting/channels/huggingface";
-import * as TelegramChannelApi from "@/features/image-hosting/channels/telegram";
-import * as WebDavChannelApi from "@/features/image-hosting/channels/webdav";
-import type {
-  DiscordChannel,
-  HuggingFaceChannel,
-  TelegramChannel,
-  WebDAVChannel,
-} from "@/features/image-hosting/image-hosting.schema";
-import {
-  deleteS3Objects,
-  resolveValidatedS3Config,
-} from "@/features/image-hosting/s3/s3-upload";
-import * as MediaStorage from "@/features/media/data/media.storage";
+import { cleanupRejectedUpload } from "@/features/media/service/media-cleanup.service";
+import type { MediaUploadProvenance } from "@/features/media/service/media-provider.service";
 import { err, ok, type Result } from "@/lib/errors";
 import { m } from "@/paraglide/messages";
 
@@ -60,6 +46,10 @@ export interface ModerationInput {
   providerLabel: string;
   /** 上传目标的持久化键，用于拦截后清理 */
   key: string;
+  /** Captured before upload; never reconstructed from current settings. */
+  provenance: MediaUploadProvenance;
+  /** Version returned by the write, never a later HEAD of the path. */
+  remoteVersion?: string;
 }
 
 function resolveSettings(
@@ -151,145 +141,59 @@ async function moderateWithNsfwJs(
   );
 }
 
-// ── 拦截后的远端清理 ───────────────────────────────────────────
-
-async function deleteUploadedMediaBestEffort(
-  config: SystemConfig | undefined,
-  env: Env,
-  providerLabel: string,
-  key: string,
-): Promise<void> {
-  const ih = config?.imageHosting;
-  try {
-    switch (providerLabel) {
-      case "r2-native":
-      case "r2":
-        await MediaStorage.deleteFromR2(env, key);
-        break;
-      case "telegram": {
-        const { messageId } = TelegramChannelApi.parseTelegramKey(key);
-        if (/^\d+$/.test(messageId) && ih?.telegram?.botToken) {
-          await TelegramChannelApi.deleteTelegramMessage(
-            ih.telegram as TelegramChannel,
-            messageId,
-          );
-        }
-        break;
-      }
-      case "discord":
-        if (ih?.discord?.botToken) {
-          await DiscordChannelApi.deleteDiscordMessage(
-            ih.discord as DiscordChannel,
-            key,
-          );
-        }
-        break;
-      case "s3": {
-        const cfg = resolveValidatedS3Config(ih?.s3);
-        if (cfg) {
-          await deleteS3Objects(cfg, [key]);
-        }
-        break;
-      }
-      case "huggingface":
-        if (ih?.huggingface?.token && ih?.huggingface?.repo) {
-          await HuggingFaceChannelApi.deleteHuggingFaceFiles(
-            ih.huggingface as HuggingFaceChannel,
-            [key],
-          );
-        }
-        break;
-      case "webdav":
-        if (ih?.webdav?.baseUrl) {
-          await WebDavChannelApi.deleteWebDavPaths(ih.webdav as WebDAVChannel, [
-            key,
-          ]);
-        }
-        break;
-      default:
-        // api-key 图床（imgbb/ffsky）无远程删除能力；URL 已被拒绝，不影响安全。
-        break;
-    }
-  } catch (error) {
-    console.error(
-      JSON.stringify({
-        message: "moderation cleanup failed",
-        providerLabel,
-        key,
-        error: error instanceof Error ? error.message : String(error),
-      }),
-    );
-  }
-}
-
-/**
- * 上传完成后执行审查。
- * 返回 null 表示放行（未启用、判定正常或审查服务异常 fail-open）；
- * 返回 error 表示判定为违规内容，已尽力清理远端对象。
- */
+/** Rejection cleanup keeps its original connection and write version in the ledger. */
 export async function enforceImageModeration(
   context: DbContext & { executionCtx: ExecutionContext },
   args: ModerationInput,
 ): Promise<Result<{ allowed: true }, { reason: string; message: string }>> {
-  const config = await ConfigService.getSystemConfig(context);
-  const settings = resolveSettings(config);
+  const settings = resolveSettings(args.provenance.config);
   if (!settings) return ok({ allowed: true });
-
+  let blocked = false;
   try {
-    let blocked = false;
-
     if (settings.channel === "workers-ai") {
       blocked = await moderateWithWorkersAi(context.env, args.file);
-    } else if (settings.channel === "moderatecontent") {
-      if (!settings.moderateContentApiKey) return ok({ allowed: true });
-      const absolute = toAbsoluteUrl(args.url, args.origin);
-      if (!absolute) {
-        console.warn(
-          JSON.stringify({
-            message: "moderation skipped: no public url available",
-          }),
-        );
-        return ok({ allowed: true });
-      }
-      blocked = await moderateWithModerateContent(
-        settings.moderateContentApiKey,
-        absolute,
-      );
     } else {
-      if (!settings.nsfwApiUrl) return ok({ allowed: true });
       const absolute = toAbsoluteUrl(args.url, args.origin);
-      if (!absolute) {
-        console.warn(
-          JSON.stringify({
-            message: "moderation skipped: no public url available",
-          }),
+      if (!absolute) return ok({ allowed: true });
+      if (settings.channel === "moderatecontent") {
+        if (!settings.moderateContentApiKey) return ok({ allowed: true });
+        blocked = await moderateWithModerateContent(
+          settings.moderateContentApiKey,
+          absolute,
         );
-        return ok({ allowed: true });
+      } else {
+        if (!settings.nsfwApiUrl) return ok({ allowed: true });
+        blocked = await moderateWithNsfwJs(settings.nsfwApiUrl, absolute);
       }
-      blocked = await moderateWithNsfwJs(settings.nsfwApiUrl, absolute);
     }
-
-    if (!blocked) return ok({ allowed: true });
-
-    await deleteUploadedMediaBestEffort(
-      config,
-      context.env,
-      args.providerLabel,
-      args.key,
-    );
-    return err({
-      reason: "CONTENT_MODERATION_BLOCKED",
-      message: m.moderation_upload_blocked(),
-    });
-  } catch (error) {
-    // 审查服务异常：放行并记录，避免额度耗尽/网络故障阻塞正常上传。
+  } catch {
     console.error(
       JSON.stringify({
         message: "image moderation failed (fail-open)",
         channel: settings.channel,
-        error: error instanceof Error ? error.message : String(error),
       }),
     );
     return ok({ allowed: true });
   }
+  if (!blocked) return ok({ allowed: true });
+  try {
+    await cleanupRejectedUpload(context, {
+      provenance: args.provenance,
+      key: args.key,
+      url: args.url,
+      remoteVersion: args.remoteVersion,
+    });
+  } catch {
+    // A failed receipt must not turn a rejected image into a permitted upload.
+    console.error(
+      JSON.stringify({
+        message: "rejected upload cleanup receipt failed",
+        provider: args.provenance.provider,
+      }),
+    );
+  }
+  return err({
+    reason: "CONTENT_MODERATION_BLOCKED",
+    message: m.moderation_upload_blocked(),
+  });
 }

@@ -49,6 +49,11 @@ import {
   buildMediaAccessUrl,
   getLinkAccessSettings,
 } from "@/features/media/service/link-access.service";
+import { cleanupRejectedUpload } from "@/features/media/service/media-cleanup.service";
+import {
+  captureMediaUploadProvenance,
+  type MediaUploadProvenance,
+} from "@/features/media/service/media-provider.service";
 import { getImageDimensions } from "@/features/media/utils/image-dimensions";
 import { isSuperAdmin } from "@/lib/auth/access";
 import { getDb } from "@/lib/db";
@@ -128,7 +133,7 @@ async function uploadToS3ForFile(
   file: File,
 ): Promise<
   Result<
-    { url: string; key: string },
+    { url: string; key: string; remoteVersion?: string },
     { reason: "PROVIDER_REQUEST_FAILED"; message: string }
   >
 > {
@@ -139,7 +144,11 @@ async function uploadToS3ForFile(
     contentType: file.type || "application/octet-stream",
   });
   if (result.error) return result;
-  return ok({ url: result.data.url, key });
+  return ok({
+    url: result.data.url,
+    key,
+    remoteVersion: result.data.remoteVersion,
+  });
 }
 
 function extractImageUrlFromResponse(parsed: unknown): string | null {
@@ -320,7 +329,7 @@ async function uploadToTelegram(
   file: File,
 ): Promise<
   Result<
-    { url: string; key: string },
+    { url: string; key: string; remoteVersion?: string },
     { reason: "PROVIDER_REQUEST_FAILED"; message: string }
   >
 > {
@@ -348,7 +357,7 @@ async function uploadToDiscord(
   file: File,
 ): Promise<
   Result<
-    { url: string; key: string },
+    { url: string; key: string; remoteVersion?: string },
     { reason: "PROVIDER_REQUEST_FAILED"; message: string }
   >
 > {
@@ -373,7 +382,7 @@ async function uploadToHuggingFace(
   file: File,
 ): Promise<
   Result<
-    { url: string; key: string },
+    { url: string; key: string; remoteVersion?: string },
     { reason: "PROVIDER_REQUEST_FAILED"; message: string }
   >
 > {
@@ -388,7 +397,7 @@ async function uploadToHuggingFace(
       message: result.error.message,
     });
   }
-  return ok({ url: result.data.url, key: result.data.key });
+  return ok({ ...result.data, url: result.data.url, key: result.data.key });
 }
 
 // ── WebDAV 上传 ────────────────────────────────────────────────
@@ -402,7 +411,7 @@ async function uploadToWebDAV(
   file: File,
 ): Promise<
   Result<
-    { url: string; key: string },
+    { url: string; key: string; remoteVersion?: string },
     { reason: "PROVIDER_REQUEST_FAILED"; message: string }
   >
 > {
@@ -417,13 +426,13 @@ async function uploadToWebDAV(
       message: result.error.message,
     });
   }
-  return ok({ url: result.data.url, key: result.data.key });
+  return ok({ ...result.data, url: result.data.url, key: result.data.key });
 }
 
 // ── 通用上传路由 ───────────────────────────────────────────────
 
 type ProviderUploadResult = Result<
-  { url: string; key: string },
+  { url: string; key: string; remoteVersion?: string; providerId?: string },
   | { reason: "PROVIDER_REQUEST_FAILED"; message: string }
   | { reason: "FILE_TOO_LARGE"; message: string }
 >;
@@ -494,6 +503,7 @@ async function uploadToActiveProvider(
         );
         if (result.error) continue;
         return ok({
+          providerId: p.id,
           url: result.data.url,
           key: buildApiKeyTrackingKey(p.type, extensionFromMime(file.type)),
         });
@@ -524,7 +534,11 @@ async function uploadToActiveProvider(
             file,
             folder,
           );
-          return ok({ url: uploaded.url, key: uploaded.key });
+          return ok({
+            url: uploaded.url,
+            key: uploaded.key,
+            remoteVersion: uploaded.remoteVersion,
+          });
         } catch (error) {
           return err({
             reason: "PROVIDER_REQUEST_FAILED",
@@ -594,10 +608,38 @@ function getProviderLabel(
   return provider as ImageHostingProviderLabel;
 }
 
+async function captureUploadOrigins(
+  env: Env,
+  config: SystemConfig | undefined,
+) {
+  const providers = [
+    "r2-native",
+    "s3",
+    "telegram",
+    "discord",
+    "huggingface",
+    "webdav",
+    ...(config?.imageHosting?.apiProviders ?? []).map(
+      (provider) => provider.id,
+    ),
+  ];
+  return new Map<string, MediaUploadProvenance>(
+    await Promise.all(
+      providers.map(
+        async (provider) =>
+          [
+            provider,
+            await captureMediaUploadProvenance(env, provider, config),
+          ] as const,
+      ),
+    ),
+  );
+}
 async function trackMediaUpload(
   db: DB,
   data: {
     provider: string;
+    providerIdentity: string | null;
     key: string;
     url: string;
     fileName: string;
@@ -610,6 +652,7 @@ async function trackMediaUpload(
   try {
     await MediaRepo.insertMedia(db, {
       provider: data.provider,
+      providerIdentity: data.providerIdentity,
       key: data.key,
       url: data.url,
       fileName: data.fileName,
@@ -619,7 +662,7 @@ async function trackMediaUpload(
       height: data.height ?? null,
     });
   } catch {
-    // D1 insert failure should not block the upload result
+    throw new Error("MEDIA_RECORD_CREATE_FAILED");
   }
 }
 
@@ -671,7 +714,8 @@ export async function uploadForArticle(
   if (!context.session || !isSuperAdmin(context.session.user, context.env)) {
     return err({ reason: "IMAGE_HOSTING_UPLOAD_FAILED", message: "Forbidden" });
   }
-  const config = await ConfigService.getSystemConfig(context);
+  const config = structuredClone(await ConfigService.getSystemConfig(context));
+  const uploadOrigins = await captureUploadOrigins(context.env, config);
   const ih = config?.imageHosting;
   const activeProvider = ih?.activeProvider ?? null;
   // 服务端大小校验与渠道上限对齐（客户端压缩策略同样按渠道上限判断）
@@ -690,14 +734,23 @@ export async function uploadForArticle(
   // 统一完成路径：审查 → 远端记录 → 计算对外图链（防盗链模式）
   const finish = async (
     providerLabel: ImageHostingProviderLabel,
-    uploaded: { url: string; key: string },
+    uploaded: {
+      url: string;
+      key: string;
+      remoteVersion?: string;
+      providerId?: string;
+    },
   ): Promise<
     Result<
       ArticleUploadResult,
       { reason: "IMAGE_HOSTING_UPLOAD_FAILED"; message: string }
     >
   > => {
+    const provenance = uploadOrigins.get(uploaded.providerId ?? providerLabel);
+    if (!provenance) throw new Error("MEDIA_UPLOAD_IDENTITY_UNPROVEN");
     const moderation = await enforceImageModeration(context, {
+      provenance,
+      remoteVersion: uploaded.remoteVersion,
       url: uploaded.url,
       file,
       origin: options?.origin,
@@ -713,20 +766,43 @@ export async function uploadForArticle(
 
     const dimensions = await getImageDimensionsResult();
 
-    await trackMediaUpload(context.db, {
-      provider: providerLabel,
-      key: uploaded.key,
-      url: uploaded.url,
-      fileName: file.name,
-      mimeType: file.type,
-      sizeInBytes: file.size,
-      width: dimensions?.width,
-      height: dimensions?.height,
-    });
+    try {
+      await trackMediaUpload(context.db, {
+        provider: provenance.provider,
+        providerIdentity: provenance.providerIdentity,
+        key: uploaded.key,
+        url: uploaded.url,
+        fileName: file.name,
+        mimeType: file.type,
+        sizeInBytes: file.size,
+        width: dimensions?.width,
+        height: dimensions?.height,
+      });
+    } catch {
+      try {
+        await cleanupRejectedUpload(context, {
+          provenance,
+          key: uploaded.key,
+          url: uploaded.url,
+          remoteVersion: uploaded.remoteVersion,
+        });
+      } catch {
+        console.error(
+          JSON.stringify({
+            message: "upload registration cleanup receipt failed",
+            provider: provenance.provider,
+          }),
+        );
+      }
+      return err({
+        reason: "IMAGE_HOSTING_UPLOAD_FAILED",
+        message: "Media registration failed",
+      });
+    }
 
     const accessUrl = buildMediaAccessUrl(
       getLinkAccessSettings(config),
-      providerLabel,
+      provenance.provider,
       uploaded.key,
       uploaded.url,
     );
@@ -802,6 +878,7 @@ export async function uploadForArticle(
     }
 
     return finish(p.type, {
+      providerId: p.id,
       url: result.data.url,
       key: buildApiKeyTrackingKey(p.type, extensionFromMime(file.type)),
     });
@@ -875,7 +952,8 @@ export async function uploadCommentImage(
     { reason: "COMMENT_IMAGE_UPLOAD_FAILED"; message: string }
   >
 > {
-  const config = await ConfigService.getSystemConfig(context);
+  const config = structuredClone(await ConfigService.getSystemConfig(context));
+  const uploadOrigins = await captureUploadOrigins(context.env, config);
   const ih = config?.imageHosting;
   const activeProvider = ih?.activeProvider ?? null;
   // 服务端大小校验与渠道上限对齐
@@ -889,14 +967,23 @@ export async function uploadCommentImage(
   // 统一完成路径：审查 → 远端记录 → 计算对外图链（防盗链模式）
   const finish = async (
     providerLabel: ImageHostingProviderLabel,
-    uploaded: { url: string; key: string },
+    uploaded: {
+      url: string;
+      key: string;
+      remoteVersion?: string;
+      providerId?: string;
+    },
   ): Promise<
     Result<
       { url: string },
       { reason: "COMMENT_IMAGE_UPLOAD_FAILED"; message: string }
     >
   > => {
+    const provenance = uploadOrigins.get(uploaded.providerId ?? providerLabel);
+    if (!provenance) throw new Error("MEDIA_UPLOAD_IDENTITY_UNPROVEN");
     const moderation = await enforceImageModeration(context, {
+      provenance,
+      remoteVersion: uploaded.remoteVersion,
       url: uploaded.url,
       file,
       origin: options?.origin,
@@ -910,19 +997,42 @@ export async function uploadCommentImage(
       });
     }
 
-    await trackMediaUpload(context.db, {
-      provider: providerLabel,
-      key: uploaded.key,
-      url: uploaded.url,
-      fileName: file.name,
-      mimeType: file.type,
-      sizeInBytes: file.size,
-    });
+    try {
+      await trackMediaUpload(context.db, {
+        provider: provenance.provider,
+        providerIdentity: provenance.providerIdentity,
+        key: uploaded.key,
+        url: uploaded.url,
+        fileName: file.name,
+        mimeType: file.type,
+        sizeInBytes: file.size,
+      });
+    } catch {
+      try {
+        await cleanupRejectedUpload(context, {
+          provenance,
+          key: uploaded.key,
+          url: uploaded.url,
+          remoteVersion: uploaded.remoteVersion,
+        });
+      } catch {
+        console.error(
+          JSON.stringify({
+            message: "upload registration cleanup receipt failed",
+            provider: provenance.provider,
+          }),
+        );
+      }
+      return err({
+        reason: "COMMENT_IMAGE_UPLOAD_FAILED",
+        message: "Media registration failed",
+      });
+    }
 
     return ok({
       url: buildMediaAccessUrl(
         getLinkAccessSettings(config),
-        providerLabel,
+        provenance.provider,
         uploaded.key,
         uploaded.url,
       ),
@@ -995,6 +1105,7 @@ export async function uploadCommentImage(
     }
 
     return finish(p.type, {
+      providerId: p.id,
       url: result.data.url,
       key: buildApiKeyTrackingKey(p.type, extensionFromMime(file.type)),
     });

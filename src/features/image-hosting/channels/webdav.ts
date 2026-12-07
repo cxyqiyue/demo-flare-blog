@@ -12,6 +12,7 @@ import { err, ok, type Result } from "@/lib/errors";
  */
 
 export interface WebDavUploadResult {
+  remoteVersion?: string;
   /** Real server path of the stored file (durable key) */
   key: string;
   url: string;
@@ -168,6 +169,11 @@ export async function uploadToWebDavChannel(
     }
 
     return ok({
+      remoteVersion:
+        response.headers.get("etag") &&
+        !/^W\//i.test(response.headers.get("etag")!)
+          ? response.headers.get("etag")!
+          : undefined,
       key: filePath,
       url: buildWebDavPublicUrl(config, filePath),
       fileName: file.name,
