@@ -154,9 +154,13 @@ describe("MCP effective article authorization", () => {
         request(key.token.slice(0, -1) + (key.token.endsWith("a") ? "b" : "a")),
       ),
     ).toBeNull();
+    // Keep the synthetic lifetime valid even when mint and expiry share a millisecond.
+    const expiredAt = Date.now() - 1000;
     await fixture.binding
-      .prepare("UPDATE agent_api_keys SET expires_at=? WHERE id=?")
-      .bind(Date.now() - 1, key.key.id)
+      .prepare(
+        "UPDATE agent_api_keys SET created_at=?, expires_at=? WHERE id=?",
+      )
+      .bind(expiredAt - 60000, expiredAt, key.key.id)
       .run();
     expect(
       await resolveMcpAuthorization(context, request(key.token)),
