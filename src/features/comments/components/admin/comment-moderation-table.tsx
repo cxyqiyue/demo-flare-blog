@@ -1,3 +1,4 @@
+import { AvatarImage } from "@/components/ui/avatar-image";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import type { JSONContent } from "@tiptap/react";
@@ -510,11 +511,11 @@ export const CommentModerationTable = ({
                     <div className="flex items-center gap-3 cursor-pointer group/user overflow-hidden">
                       <div className="w-8 h-8 rounded-none bg-muted/20 flex items-center justify-center border border-border/30 shrink-0">
                         {comment.user.image ? (
-                          <img
+                          <AvatarImage
                             src={comment.user.image}
                             className="w-full h-full object-cover"
                             alt={comment.user.name}
-                          />
+                           />
                         ) : (
                           <span className="text-[10px] font-mono">
                             {comment.user.name.slice(0, 1)}
@@ -661,10 +662,10 @@ export const CommentModerationTable = ({
                   <div className="flex items-center gap-3">
                     <div className="w-8 h-8 rounded-none bg-muted flex items-center justify-center border border-border shrink-0">
                       {comment.user?.image ? (
-                        <img
+                        <AvatarImage
                           src={comment.user.image}
                           className="w-full h-full object-cover"
-                        />
+                         />
                       ) : (
                         <span className="text-[10px] font-mono">
                           {comment.user?.name.slice(0, 1)}
@@ -1036,11 +1037,11 @@ function FuwariCommentModerationTable({
                       <div className="flex items-center gap-3 cursor-pointer group/user overflow-hidden">
                         <div className="w-9 h-9 rounded-xl bg-(--fuwari-btn-regular-bg) flex items-center justify-center overflow-hidden shrink-0">
                           {comment.user.image ? (
-                            <img
+                            <AvatarImage
                               src={comment.user.image}
                               className="w-full h-full object-cover"
                               alt={comment.user.name}
-                            />
+                             />
                           ) : (
                             <span className="text-xs font-bold fuwari-text-50">
                               {comment.user.name.slice(0, 1)}
@@ -1185,11 +1186,11 @@ function FuwariCommentModerationTable({
                     <div className="flex items-center gap-3">
                       <div className="w-9 h-9 rounded-xl bg-(--fuwari-btn-regular-bg) flex items-center justify-center overflow-hidden shrink-0">
                         {comment.user?.image ? (
-                          <img
+                          <AvatarImage
                             src={comment.user.image}
                             className="w-full h-full object-cover"
                             alt={comment.user?.name}
-                          />
+                           />
                         ) : (
                           <span className="text-xs font-bold fuwari-text-50">
                             {comment.user?.name.slice(0, 1)}

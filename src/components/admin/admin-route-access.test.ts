@@ -25,6 +25,8 @@ describe("admin route access", () => {
     "/admin",
     "/admin/posts",
     "/admin/settings",
+    "/admin/agent-guide",
+    "/admin/agent-guide/",
     "/admin/connections-other",
     "/admin/connections/new",
     "/admin/connections%2F",

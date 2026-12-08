@@ -9,6 +9,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Select } from "@/components/ui/select";
 import type { AutomationPolicy } from "@/features/agent-api/automation";
 import { ArticleApprovalPanel } from "@/features/agent-api/components/article-approval-panel";
 import {
@@ -25,6 +26,8 @@ import {
   AGENT_SCOPES,
   type AgentScope,
   DEFAULT_AGENT_SCOPES,
+  KeyExpirySchema,
+  MAX_KEY_LIFETIME_DAYS,
 } from "@/features/agent-api/contracts";
 
 import { m } from "@/paraglide/messages";
@@ -38,13 +41,33 @@ export const Route = createFileRoute("/admin/connections")({
 const receiptStorageKey = "agent-connection-pending-receipt";
 const panel =
   "rounded-2xl border border-border/60 bg-card p-5 sm:p-6 shadow-sm";
-const button =
-  "inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-border/70 px-4 py-2 text-sm font-medium transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50";
-const primaryButton = `${button} bg-primary text-primary-foreground hover:bg-primary/90`;
+const buttonBase =
+  "inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-border/70 px-4 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50";
+const button = `${buttonBase} hover:bg-muted`;
+const primaryButton = `${buttonBase} bg-primary text-primary-foreground hover:bg-primary/90`;
 const inputClass =
   "min-h-11 w-full rounded-xl border border-border/70 bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring";
-const stamp = (value: number | null) =>
-  value === null ? m.connections_never() : new Date(value).toLocaleString();
+const stamp = (value: number) => new Date(value).toLocaleString();
+function scopeCopy(scope: AgentScope) {
+  return {
+    "posts:read": {
+      label: m.connections_scope_posts_read(),
+      description: m.connections_scope_posts_read_desc(),
+    },
+    "posts:write": {
+      label: m.connections_scope_posts_write(),
+      description: m.connections_scope_posts_write_desc(),
+    },
+    "taxonomy:read": {
+      label: m.connections_scope_taxonomy_read(),
+      description: m.connections_scope_taxonomy_read_desc(),
+    },
+    "media:write": {
+      label: m.connections_scope_media_write(),
+      description: m.connections_scope_media_write_desc(),
+    },
+  }[scope];
+}
 function stateLabel(state: ConnectionPairing["state"]) {
   return {
     pending: m.connections_state_pending,
@@ -57,11 +80,36 @@ function stateLabel(state: ConnectionPairing["state"]) {
 }
 export function ConnectionsPage() {
   const session = Route.useRouteContext().session;
-  const canCreate = session.user.isSuperAdmin;
+  const canCreate = session.user.isSuperAdmin === true;
   const [keys, setKeys] = useState<ConnectionKey[]>([]);
   const [name, setName] = useState("");
   const [scopes, setScopes] = useState<AgentScope[]>([...DEFAULT_AGENT_SCOPES]);
-  const [lifetimeDays, setLifetimeDays] = useState(30);
+  const [expiryPreset, setExpiryPreset] = useState("month");
+  const [customExpiryUnit, setCustomExpiryUnit] = useState<
+    "days" | "months" | "years"
+  >("days");
+  const [customExpiryValue, setCustomExpiryValue] = useState(30);
+  const expiresIn =
+    expiryPreset === "permanent"
+      ? { unit: "permanent" as const }
+      : expiryPreset === "custom"
+        ? { unit: customExpiryUnit, value: customExpiryValue }
+        : expiryPreset === "7d"
+          ? { unit: "days" as const, value: 7 }
+          : expiryPreset === "month"
+            ? { unit: "months" as const, value: 1 }
+            : expiryPreset === "6m"
+              ? { unit: "months" as const, value: 6 }
+              : { unit: "years" as const, value: 1 };
+  const invalidExpiry = !KeyExpirySchema.safeParse(expiresIn).success;
+  const maxExpiryValue = Math.floor(
+    MAX_KEY_LIFETIME_DAYS /
+      (customExpiryUnit === "months"
+        ? 30
+        : customExpiryUnit === "years"
+          ? 365
+          : 1),
+  );
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -69,6 +117,7 @@ export function ConnectionsPage() {
   const [pairing, setPairing] = useState<ConnectionPairing | null>(null);
   const [pairCode, setPairCode] = useState<string | null>(null);
   const [receiptId, setReceiptId] = useState<string | null>(null);
+  const [receiptFound, setReceiptFound] = useState(false);
   const [copied, setCopied] = useState(false);
   const [origin, setOrigin] = useState("");
   const [policy, setPolicy] = useState<AutomationPolicy | null>(null);
@@ -104,6 +153,7 @@ export function ConnectionsPage() {
   );
   const trackReceipt = (id: string | null) => {
     setReceiptId(id);
+    setReceiptFound(false);
     if (id) sessionStorage.setItem(receiptStorageKey, id);
     else sessionStorage.removeItem(receiptStorageKey);
   };
@@ -114,6 +164,7 @@ export function ConnectionsPage() {
       secret ||
       !canCreate ||
       !policy ||
+      invalidExpiry ||
       policy.mode === "off"
     )
       return;
@@ -123,7 +174,7 @@ export function ConnectionsPage() {
     setError("");
     setCopied(false);
     try {
-      const data = { name, scopes, lifetimeDays, requestId };
+      const data = { name, scopes, expiresIn, requestId };
       if (kind === "keys") {
         const result = await request<{ key: ConnectionKey; token: string }>(
           "/connections/keys",
@@ -177,9 +228,15 @@ export function ConnectionsPage() {
         setPairCode(null);
       }
       if (result.state === "not_found") setError(m.connections_not_found());
-      else {
-        await loadKeys();
+      else if (result.state === "cancelled") {
+        setSecret(null);
+        setPairCode(null);
+        setPairing(null);
         trackReceipt(null);
+        await loadKeys();
+      } else {
+        setReceiptFound(true);
+        await loadKeys();
       }
     } catch {
       setError(m.connections_request_unknown());
@@ -271,14 +328,16 @@ export function ConnectionsPage() {
             {m.connections_description()}
           </p>
         </div>
-        <a
-          className={button}
-          href="/api/v1/spec"
-          target="_blank"
-          rel="noreferrer"
-        >
-          {m.connections_docs()}
-        </a>
+        {canCreate || session.user.role === "admin" ? (
+          <a
+            className={button}
+            href="/admin/agent-guide"
+            target="_blank"
+            rel="noreferrer"
+          >
+            {m.connections_docs()}
+          </a>
+        ) : null}
       </header>
       {error ? (
         <div
@@ -291,24 +350,33 @@ export function ConnectionsPage() {
       {canCreate ? (
         <AutomationModeControl onPolicyChange={onPolicyChange} />
       ) : null}
-      <section className={panel}>
-        <label
-          className="mb-2 block text-xs font-medium text-muted-foreground"
-          htmlFor="agent-api-base"
-        >
-          {m.connections_api_url()}
-        </label>
-        <input
-          id="agent-api-base"
-          className={`${inputClass} font-mono`}
-          value={`${origin}${policy?.mode === "mcp" ? "/mcp" : "/api/v1"}`}
-          readOnly
-          onFocus={(event) => event.target.select()}
-        />
-      </section>
+      {canCreate ? (
+        <section className={panel}>
+          <label
+            className="mb-2 block text-sm font-medium text-muted-foreground"
+            htmlFor="agent-api-base"
+          >
+            {m.connections_api_url()}
+          </label>
+          <input
+            id="agent-api-base"
+            className={`${inputClass} font-mono`}
+            value={`${origin}${policy?.mode === "mcp" ? "/mcp" : "/api/v1"}`}
+            readOnly
+            onFocus={(event) => event.target.select()}
+          />
+        </section>
+      ) : null}
       {receiptId && !secret ? (
         <section className={`${panel} border-amber-500/40`}>
-          <p className="text-sm">{m.connections_request_unknown()}</p>
+          <p className="text-sm" role="status">
+            {receiptFound
+              ? m.connections_receipt_found()
+              : m.connections_request_unknown()}
+          </p>
+          <p className="mt-2 break-all text-sm text-muted-foreground">
+            {m.connections_receipt_id()}: <code>{receiptId}</code>
+          </p>
           <button
             type="button"
             className={`${button} mt-3`}
@@ -383,19 +451,67 @@ export function ConnectionsPage() {
                   autoComplete="off"
                 />
               </label>
-              <label className="space-y-2 text-sm font-medium">
-                {m.connections_lifetime()}
-                <input
-                  type="number"
+              <div className="space-y-2 text-sm font-medium">
+                <label htmlFor="agent-expiry">{m.connections_lifetime()}</label>
+                <Select
+                  id="agent-expiry"
                   className={inputClass}
-                  min={1}
-                  max={90}
-                  value={lifetimeDays}
-                  onChange={(event) =>
-                    setLifetimeDays(event.target.valueAsNumber)
-                  }
-                />
-              </label>
+                  value={expiryPreset}
+                  onChange={(event) => setExpiryPreset(event.target.value)}
+                >
+                  <option value="7d">{m.connections_expiry_7d()}</option>
+                  <option value="month">{m.connections_expiry_1m()}</option>
+                  <option value="6m">{m.connections_expiry_6m()}</option>
+                  <option value="year">{m.connections_expiry_1y()}</option>
+                  <option value="permanent">
+                    {m.connections_expiry_permanent()}
+                  </option>
+                  <option value="custom">
+                    {m.connections_expiry_custom()}
+                  </option>
+                </Select>
+                {expiryPreset === "custom" ? (
+                  <div className="grid grid-cols-[minmax(5rem,1fr)_minmax(8rem,1fr)] gap-2">
+                    <input
+                      aria-label={m.connections_expiry_custom_value()}
+                      type="number"
+                      min={1}
+                      max={maxExpiryValue}
+                      step={1}
+                      className={inputClass}
+                      value={
+                        Number.isNaN(customExpiryValue) ? "" : customExpiryValue
+                      }
+                      onChange={(event) =>
+                        setCustomExpiryValue(event.target.valueAsNumber)
+                      }
+                    />
+                    <Select
+                      aria-label={m.connections_expiry_custom_unit()}
+                      className={inputClass}
+                      value={customExpiryUnit}
+                      onChange={(event) =>
+                        setCustomExpiryUnit(
+                          event.target.value as "days" | "months" | "years",
+                        )
+                      }
+                    >
+                      <option value="days">
+                        {m.connections_expiry_days()}
+                      </option>
+                      <option value="months">
+                        {m.connections_expiry_months()}
+                      </option>
+                      <option value="years">
+                        {m.connections_expiry_years()}
+                      </option>
+                    </Select>
+                  </div>
+                ) : null}
+                <p className="text-sm text-muted-foreground">
+                  {m.connections_expiry_help()}
+                </p>
+              </div>
             </div>
             <fieldset className="mt-5">
               <legend className="mb-3 text-sm font-medium">
@@ -413,11 +529,21 @@ export function ConnectionsPage() {
                       onChange={() => toggle(scope)}
                       className="h-4 w-4 accent-primary"
                     />
-                    <code>{scope}</code>
+                    <span>
+                      <strong className="block">
+                        {scopeCopy(scope).label}
+                      </strong>
+                      <code className="text-sm text-muted-foreground">
+                        {scope}
+                      </code>
+                      <span className="block text-sm text-muted-foreground">
+                        {scopeCopy(scope).description}
+                      </span>
+                    </span>
                   </label>
                 ))}
               </div>
-              <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
+              <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
                 {m.connections_readonly()}
               </p>
             </fieldset>
@@ -433,9 +559,7 @@ export function ConnectionsPage() {
                   policy.mode === "off" ||
                   !name.trim() ||
                   !scopes.length ||
-                  !Number.isInteger(lifetimeDays) ||
-                  lifetimeDays < 1 ||
-                  lifetimeDays > 90
+                  invalidExpiry
                 }
                 onClick={() => void create("keys")}
               >
@@ -453,9 +577,7 @@ export function ConnectionsPage() {
                   policy.mode === "off" ||
                   !name.trim() ||
                   !scopes.length ||
-                  !Number.isInteger(lifetimeDays) ||
-                  lifetimeDays < 1 ||
-                  lifetimeDays > 90
+                  invalidExpiry
                 }
                 onClick={() => void create("pairings")}
               >
@@ -472,7 +594,7 @@ export function ConnectionsPage() {
             <h2 className="font-semibold">{m.connections_pairing()}</h2>
             <span
               role="status"
-              className="rounded-full bg-muted px-3 py-1 text-xs"
+              className="rounded-full bg-muted px-3 py-1 text-sm"
             >
               {stateLabel(pairing.state)}
             </span>
@@ -495,7 +617,7 @@ export function ConnectionsPage() {
               </button>
             </div>
           ) : null}
-          <p className="mt-3 text-xs text-muted-foreground">
+          <p className="mt-3 text-sm text-muted-foreground">
             {m.connections_expires()}: {stamp(pairing.expiresAt)}
           </p>
           <div className="mt-4 flex flex-wrap gap-2">
@@ -566,28 +688,41 @@ export function ConnectionsPage() {
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <strong className="text-sm">{key.name}</strong>
-                    <span className="rounded-full bg-muted px-2 py-0.5 text-xs">
+                    <span className="rounded-full bg-muted px-2 py-0.5 text-sm">
                       {key.revokedAt
                         ? m.connections_revoked()
-                        : key.expiresAt <= Date.now()
+                        : key.expiresAt !== null && key.expiresAt <= Date.now()
                           ? m.connections_expired()
                           : !key.binding
                             ? m.automation_connection_invalidated()
-                            : m.connections_active()}
+                            : !canCreate || !policy
+                              ? m.automation_connection_unverified()
+                              : key.binding.mode !== policy.mode ||
+                                  key.binding.generation !== policy.generation
+                                ? m.automation_connection_invalidated()
+                                : m.connections_active()}
                     </span>
                   </div>
-                  <p className="mt-1 font-mono text-xs text-muted-foreground">
+                  <p className="mt-1 font-mono text-sm text-muted-foreground">
                     {key.prefix}…
                     {key.binding
                       ? ` · ${automationModeLabel(key.binding.mode)} · #${key.binding.generation}`
                       : ""}
                   </p>
-                  <p className="mt-2 break-words text-xs text-muted-foreground">
-                    {key.scopes.join(" · ")}
+                  <p className="mt-2 break-words text-sm text-muted-foreground">
+                    {key.scopes
+                      .map((scope) => scopeCopy(scope).label)
+                      .join(" · ")}
                   </p>
-                  <p className="mt-2 text-xs text-muted-foreground">
-                    {m.connections_expires()}: {stamp(key.expiresAt)} ·{" "}
-                    {m.connections_last_used()}: {stamp(key.lastUsedAt)}
+                  <p className="mt-2 text-sm text-muted-foreground">
+                    {m.connections_expires()}:{" "}
+                    {key.expiresAt === null
+                      ? m.connections_expiry_permanent()
+                      : stamp(key.expiresAt)}{" "}
+                    · {m.connections_last_used()}:{" "}
+                    {key.lastUsedAt === null
+                      ? m.connections_never()
+                      : stamp(key.lastUsedAt)}
                   </p>
                 </div>
                 {!key.revokedAt ? (

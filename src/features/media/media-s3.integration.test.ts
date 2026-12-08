@@ -89,7 +89,20 @@ describe("MediaService S3 media library", () => {
   // ============================================
   // 鐩綍娴忚 (Directory browsing 鈥?real bucket root)
   // ============================================
-  describe("directory browsing", () => {
+  describe.each([
+    "protected",
+    "direct",
+  ] as const)("directory browsing (%s)", (mode) => {
+    beforeEach(async () => {
+      await ConfigRepo.upsertSystemConfig(adminContext.db, {
+        ...DEFAULT_CONFIG,
+        imageHosting: {
+          ...DEFAULT_CONFIG.imageHosting,
+          linkAccess: { ...DEFAULT_CONFIG.imageHosting?.linkAccess, mode },
+          s3: S3_CONFIG,
+        },
+      });
+    });
     it("should list the REAL bucket root: pathPrefix appears as a normal folder", async () => {
       vi.mocked(S3Upload.listS3Objects).mockImplementation(
         async (_cfg, options = {}) => {
@@ -160,7 +173,11 @@ describe("MediaService S3 media library", () => {
         "images/blog/a.png",
         "images/blog/b.jpg",
       ]);
-      expect(blog.files[0].url).toBe(`${PUBLIC_URL}/images/blog/a.png`);
+      expect(blog.files[0].url).toBe(
+        mode === "protected"
+          ? "/media/file/s3/images/blog/a.png"
+          : `${PUBLIC_URL}/images/blog/a.png`,
+      );
       expect(blog.files[0].name).toBe("a.png");
 
       // Listing used the raw bucket prefix (no implicit pathPrefix prepend)
@@ -207,7 +224,10 @@ describe("MediaService S3 media library", () => {
       expect(root.files[0]).toMatchObject({
         key: "external-upload.png",
         name: "external-upload.png",
-        url: `${PUBLIC_URL}/external-upload.png`,
+        url:
+          mode === "protected"
+            ? "/media/file/s3/external-upload.png"
+            : `${PUBLIC_URL}/external-upload.png`,
         sizeInBytes: 5,
       });
     });
@@ -579,6 +599,7 @@ describe("MediaService S3 media library", () => {
           endpoint: "https://s3.example.com",
         }),
         "images/blog/a.png",
+        { method: "GET" },
       );
     });
 

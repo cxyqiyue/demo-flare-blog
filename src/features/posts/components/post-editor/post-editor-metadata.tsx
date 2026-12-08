@@ -1,3 +1,4 @@
+import { Select } from "@/components/ui/select";
 import { Loader2, Pin, PinOff, Sparkles } from "lucide-react";
 import TextareaAutosize from "react-textarea-autosize";
 import DatePicker from "@/components/ui/date-picker";
@@ -161,7 +162,7 @@ export function PostEditorMetadata({
               {m.editor_meta_author()}
             </label>
             {canEditAuthor ? (
-              <select
+              <Select
                 value={post.authorId ?? ""}
                 onChange={(e) => handleAuthorChange(e.target.value)}
                 className="h-9 w-full rounded-xl border border-(--fuwari-input-border) bg-(--fuwari-input-bg) px-3 text-sm fuwari-text-90 focus-visible:outline-none focus-visible:border-(--fuwari-primary)/50"
@@ -174,7 +175,7 @@ export function PostEditorMetadata({
                     {candidate.name}
                   </option>
                 ))}
-              </select>
+              </Select>
             ) : (
               <div className="text-sm fuwari-text-75">
                 {post.author || m.editor_meta_author_placeholder()}
@@ -480,7 +481,7 @@ export function PostEditorMetadata({
             {m.editor_meta_author()}
           </label>
           {canEditAuthor ? (
-            <select
+            <Select
               value={post.authorId ?? ""}
               onChange={(e) => handleAuthorChange(e.target.value)}
               className="h-auto w-full border-b border-border/40 bg-transparent p-0 px-0 pb-1 text-xs font-mono text-foreground shadow-none focus-visible:ring-0 focus-visible:outline-none"
@@ -493,7 +494,7 @@ export function PostEditorMetadata({
                   {candidate.name}
                 </option>
               ))}
-            </select>
+            </Select>
           ) : (
             <div className="text-xs font-mono text-foreground">
               {post.author || m.editor_meta_author_placeholder()}

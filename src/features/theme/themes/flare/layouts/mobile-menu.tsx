@@ -1,3 +1,4 @@
+import { AvatarImage } from "@/components/ui/avatar-image";
 import { Link, useRouteContext } from "@tanstack/react-router";
 import { LogOut, UserIcon, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -138,11 +139,11 @@ export function MobileMenu({
               <div className="flex items-center gap-4">
                 <div className="w-10 h-10 rounded-full bg-muted overflow-hidden">
                   {user.image ? (
-                    <img
+                    <AvatarImage
                       src={user.image}
                       alt={user.name}
                       className="w-full h-full object-cover"
-                    />
+                     />
                   ) : (
                     <div className="flex items-center justify-center w-full h-full">
                       <UserIcon size={16} />

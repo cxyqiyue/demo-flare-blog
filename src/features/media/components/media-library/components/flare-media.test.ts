@@ -57,7 +57,7 @@ afterEach(cleanup);
 describe("Flare media presentation", () => {
   it("keeps all provider types selectable including upload-only providers", () => {
     const select = vi.fn();
-    render(
+    const view = render(
       createElement(ProviderSelector, {
         providers,
         currentId: "r2",
@@ -65,16 +65,32 @@ describe("Flare media presentation", () => {
       }),
     );
     const chooser = screen.getByRole("combobox");
-    expect(within(chooser).getAllByRole("option")).toHaveLength(
+    fireEvent.click(chooser);
+    const list = screen.getByRole("listbox");
+    expect(within(list).getAllByRole("option")).toHaveLength(
       providerTypes.length,
     );
-    for (const type of providerTypes) {
-      fireEvent.change(chooser, { target: { value: type } });
-      expect(select).toHaveBeenLastCalledWith(type);
-    }
     expect(
-      within(chooser).getByRole("option", { name: /telegram/ }).textContent,
+      within(list).getByRole("option", { name: /telegram/ }).textContent,
     ).not.toContain("可浏览");
+    fireEvent.keyDown(list, { key: "Escape" });
+    // Rerender the controlled value just as the media library does after selection.
+    for (const type of [...providerTypes.slice(1), providerTypes[0]]) {
+      fireEvent.click(chooser);
+      fireEvent.click(
+        screen.getByRole("option", { name: new RegExp(`^${type} ·`) }),
+      );
+      expect(select).toHaveBeenLastCalledWith(type);
+      expect(screen.queryByRole("listbox")).toBeNull();
+      view.rerender(
+        createElement(ProviderSelector, {
+          providers,
+          currentId: type,
+          onSelect: select,
+        }),
+      );
+      expect(chooser.textContent).toContain(type);
+    }
   });
 
   it.each([

@@ -81,7 +81,7 @@ const LIVE_IDENTITY = `EXISTS (
   JOIN agent_api_keys ak ON ak.id = ab.id
   JOIN user au ON au.id = ak.owner_id
   WHERE ap.id = 1 AND ap.mode = ? AND ap.generation = ?
-    AND ak.id = ? AND ak.owner_id = ? AND ak.revoked_at IS NULL AND ak.expires_at > ?
+    AND ak.id = ? AND ak.owner_id = ? AND ak.revoked_at IS NULL AND (ak.expires_at IS NULL OR ak.expires_at > ?)
     AND (COALESCE(au.banned, 0) = 0 OR (au.ban_expires IS NOT NULL AND au.ban_expires <= ?))
 )`;
 const FREE_DRAFT_ACTIONS = new Set<ArticleAction>([
@@ -221,11 +221,12 @@ export class AutomationStore {
     const source = kind === "key" ? "agent_api_keys" : "agent_pairings";
     const active =
       kind === "key" ? "c.revoked_at IS NULL" : "c.state = 'pending'";
+    const expiry = kind === "key" ? "(c.expires_at IS NULL OR c.expires_at > ?)" : "c.expires_at > ?";
     await this.db
       .prepare(`INSERT OR IGNORE INTO agent_automation_bindings (kind, id, mode, generation, created_at)
       SELECT ?, c.id, p.mode, p.generation, ? FROM ${source} c
       JOIN user u ON u.id = c.owner_id JOIN agent_automation_policy p ON p.id = 1
-      WHERE c.id = ? AND p.mode = ? AND p.generation = ? AND ${active} AND c.expires_at > ?
+      WHERE c.id = ? AND p.mode = ? AND p.generation = ? AND ${active} AND ${expiry}
       AND (COALESCE(u.banned, 0) = 0 OR (u.ban_expires IS NOT NULL AND u.ban_expires <= ?))`)
       .bind(kind, now, id, policy.mode, policy.generation, now, now)
       .run();
@@ -253,11 +254,12 @@ export class AutomationStore {
       kind === "key"
         ? "c.revoked_at IS NULL"
         : "c.state IN ('pending', 'claiming', 'issued')";
+    const expiry = kind === "key" ? "(c.expires_at IS NULL OR c.expires_at > ?)" : "c.expires_at > ?";
     const row = await this.db
       .prepare(`SELECT b.mode, b.generation FROM agent_automation_bindings b
       JOIN agent_automation_policy p ON p.id = 1 AND p.mode = b.mode AND p.generation = b.generation
       JOIN ${source} c ON c.id = b.id JOIN user u ON u.id = c.owner_id
-      WHERE b.kind = ? AND b.id = ? AND b.mode <> 'off' AND ${active} AND c.expires_at > ?
+      WHERE b.kind = ? AND b.id = ? AND b.mode <> 'off' AND ${active} AND ${expiry}
       AND (COALESCE(u.banned, 0) = 0 OR (u.ban_expires IS NOT NULL AND u.ban_expires <= ?))`)
       .bind(kind, id, now, now)
       .first<ActiveAutomationPolicy>();

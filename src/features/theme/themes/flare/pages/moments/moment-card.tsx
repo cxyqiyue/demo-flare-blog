@@ -1,3 +1,4 @@
+import { AvatarImage } from "@/components/ui/avatar-image";
 import { ClientOnly, useSearch } from "@tanstack/react-router";
 import {
   Heart,
@@ -121,11 +122,11 @@ export function MomentCard({
         <div className="flex items-center gap-3 min-w-0">
           <div className="h-9 w-9 rounded-full bg-muted/40 border border-border/40 overflow-hidden flex items-center justify-center shrink-0">
             {moment.author?.image ? (
-              <img
+              <AvatarImage
                 src={moment.author.image}
                 alt={moment.author.name ?? ""}
                 className="w-full h-full object-cover"
-              />
+               />
             ) : (
               <span className="text-xs font-medium text-muted-foreground uppercase">
                 {moment.author?.name?.slice(0, 1) || "?"}

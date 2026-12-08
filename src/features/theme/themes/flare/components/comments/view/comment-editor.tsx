@@ -56,7 +56,7 @@ export const CommentEditor = ({
       handlePaste,
       attributes: {
         class:
-          "min-h-[80px] w-full bg-transparent py-2 text-sm focus:outline-none placeholder:text-muted-foreground/30 max-w-none",
+          "min-h-[80px] w-full bg-transparent py-2 text-sm focus:outline-none placeholder:text-muted-foreground max-w-none",
       },
     },
   });
@@ -161,7 +161,7 @@ export const CommentEditor = ({
   };
 
   return (
-    <div className="relative group/editor border border-border/10 rounded-sm bg-muted/5 transition-colors duration-300 hover:border-border/30 focus-within:border-border/50 focus-within:bg-background overflow-hidden">
+    <div className="flare-content-editor relative group/editor overflow-hidden rounded-2xl border border-border bg-card focus-within:ring-2 focus-within:ring-ring/20">
       {mode === "rich" ? (
         <>
           {/* Toolbar - Always visible at top */}
@@ -186,13 +186,14 @@ export const CommentEditor = ({
             <button
               onClick={handleToggleMode}
               title={m.editor_mode_rich()}
+              aria-label={m.editor_mode_rich()}
               type="button"
               disabled={uploadGuard.pending || converting || isSubmitting}
-              className="p-1.5 shrink-0 rounded-sm transition-all duration-200 text-muted-foreground hover:bg-muted/50 hover:text-foreground flex items-center justify-center"
+              className="min-h-11 min-w-11 p-2 shrink-0 rounded-xl transition-all duration-200 text-muted-foreground hover:bg-muted/50 hover:text-foreground flex items-center justify-center"
             >
               <FileText size={14} />
             </button>
-            <span className="text-[10px] font-mono text-muted-foreground/40 tracking-widest uppercase">
+            <span className="text-sm font-sans text-muted-foreground tracking-normal normal-case">
               {m.editor_mode_markdown()}
             </span>
           </div>
@@ -200,21 +201,23 @@ export const CommentEditor = ({
             value={markdownText}
             onChange={(event) => setMarkdownText(event.target.value)}
             placeholder={m.comments_editor_placeholder()}
+            aria-label={m.comments_editor_placeholder()}
             spellCheck={false}
-            className="min-h-[80px] w-full bg-transparent px-4 py-3 text-sm leading-relaxed text-foreground focus:outline-none placeholder:text-muted-foreground/30 max-w-none font-mono resize-y"
+            className="min-h-[80px] w-full bg-transparent px-4 py-3 text-sm leading-relaxed text-foreground focus:outline-none placeholder:text-muted-foreground max-w-none font-sans resize-y"
           />
         </>
       )}
 
-      <div className="flex items-center justify-between px-4 pb-2 pt-2 border-t border-border/10">
-        <div className="text-[10px] font-mono text-muted-foreground/30 tracking-widest pl-2">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-3">
+        <div className="text-sm font-sans text-muted-foreground tracking-normal pl-2">
           {m.comments_editor_support_markdown()}
         </div>
         <div className="flex items-center gap-4">
           {onCancel && (
             <button
+              type="button"
               onClick={onCancel}
-              className="text-[10px] uppercase tracking-widest text-muted-foreground/60 hover:text-foreground transition-colors"
+              className="min-h-11 text-sm font-sans normal-case tracking-normal text-muted-foreground hover:text-foreground transition-colors"
             >
               {m.comments_editor_cancel()}
             </button>
@@ -228,8 +231,7 @@ export const CommentEditor = ({
               uploadGuard.pending
             }
             onClick={handleSubmit}
-            variant="ghost"
-            className="h-8 px-4 text-[10px] font-bold uppercase tracking-widest hover:bg-transparent hover:text-foreground p-0 flex items-center gap-2 group/btn"
+            className="group/btn"
           >
             <span>
               {isSubmitting || converting

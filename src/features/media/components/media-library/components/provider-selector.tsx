@@ -1,3 +1,4 @@
+import { Select } from "@/components/ui/select";
 import {
   Brain,
   Check,
@@ -48,7 +49,7 @@ export function ProviderSelector({
     return (
       <label className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
         <Icon size={16} className="text-muted-foreground" />
-        <select
+        <Select
           aria-label="存储提供方"
           value={currentId}
           onChange={(event) => onSelect(event.target.value)}
@@ -61,7 +62,7 @@ export function ProviderSelector({
               {provider.canUpload ? " · 可上传" : ""}
             </option>
           ))}
-        </select>
+        </Select>
       </label>
     );
   }

@@ -16,10 +16,16 @@ import {
   CopyObjectCommand,
   DeleteObjectCommand,
   GetObjectCommand,
+  HeadObjectCommand,
   ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
+import {
+  matchesIfRange,
+  parseByteRange,
+  resolveByteRange,
+} from "@/features/media/utils/byte-range";
 import { err, ok, type Result } from "@/lib/errors";
 
 export interface S3Config {
@@ -156,31 +162,50 @@ interface S3BodyLike {
   transformToWebStream?: () => unknown;
 }
 
-/**
- * 将 GetObject 输出转换为可安全返回给客户端的 Response。
- *
- * 不能把 SDK 的 Body 直接强转成 ReadableStream 塞进 Response：
- * Workers 运行时下该对象可能不是可用流（或为 undefined），会构造出
- * "200 + 空响应体"的静默坏图。因此这里：
- * - Body 缺失 → 抛错，由调用方转成明确的 502；
- * - 小对象（≤ 限制值）缓冲为完整字节，彻底规避流式转发截断；
- * - 大对象经 transformToWebStream 流式转发。
- */
+export interface S3ReadOptions {
+  method?: "GET" | "HEAD";
+  range?: string | null;
+  ifRange?: string | null;
+}
+
+interface S3ObjectResponseMeta {
+  contentType?: string;
+  contentLength?: number;
+  etag?: string;
+  lastModified?: Date;
+  contentRange?: string;
+  status?: 200 | 206;
+}
+
+function s3ObjectHeaders(meta: S3ObjectResponseMeta): Headers {
+  const headers = new Headers({ "accept-ranges": "bytes" });
+  if (meta.contentType) headers.set("content-type", meta.contentType);
+  if (meta.contentLength != null) {
+    if (!Number.isSafeInteger(meta.contentLength) || meta.contentLength < 0)
+      throw new Error("Invalid S3 object length");
+    headers.set("content-length", String(meta.contentLength));
+  }
+  if (meta.etag) headers.set("etag", meta.etag);
+  if (meta.lastModified) {
+    if (!Number.isFinite(meta.lastModified.getTime()))
+      throw new Error("Invalid S3 object modification date");
+    headers.set("last-modified", meta.lastModified.toUTCString());
+  }
+  if (meta.contentRange) headers.set("content-range", meta.contentRange);
+  return headers;
+}
+
+/** Convert the SDK body without silently returning a successful empty object. */
 export async function s3ObjectBodyToResponse(
   body: unknown,
-  meta: { contentType?: string; contentLength?: number; etag?: string },
+  meta: S3ObjectResponseMeta,
 ): Promise<Response> {
   if (!body || typeof body !== "object") {
     throw new Error("S3 object body is empty");
   }
 
-  const headers = new Headers();
-  if (meta.contentType) headers.set("content-type", meta.contentType);
-  if (meta.contentLength != null) {
-    headers.set("content-length", String(meta.contentLength));
-  }
-  if (meta.etag) headers.set("etag", meta.etag);
-
+  const headers = s3ObjectHeaders(meta);
+  const status = meta.status ?? 200;
   const sdkBody = body as S3BodyLike;
   const withinBufferLimit =
     meta.contentLength == null ||
@@ -188,43 +213,111 @@ export async function s3ObjectBodyToResponse(
 
   if (withinBufferLimit && typeof sdkBody.transformToByteArray === "function") {
     const bytes = await sdkBody.transformToByteArray();
-    return new Response(bytes as unknown as BodyInit, {
-      status: 200,
-      headers,
-    });
+    if (meta.contentLength != null && bytes.byteLength !== meta.contentLength)
+      throw new Error("S3 object body length does not match metadata");
+    return new Response(bytes as unknown as BodyInit, { status, headers });
   }
 
   if (typeof sdkBody.transformToWebStream === "function") {
     const stream = sdkBody.transformToWebStream();
     if (stream) {
-      return new Response(stream as ReadableStream, { status: 200, headers });
+      return new Response(stream as ReadableStream, { status, headers });
     }
   }
 
   throw new Error("S3 object body is not readable");
 }
 
-/**
- * 经 SigV4 签名回源读取对象（与上传同一条鉴权路径）。
- * 受保护图链模式下，Worker 代理 /media/file/s3/:key 必须用它取内容：
- * 公开读 URL 对私有桶（以及 virtual-host 型端点）会 403/404。
- */
+/** SigV4 reads never use a public URL or forward viewer credentials. */
 export async function fetchS3ImageStream(
   cfg: S3Config,
   key: string,
+  options: S3ReadOptions = {},
 ): Promise<Result<Response, { reason: string; message: string }>> {
   try {
     const client = createS3Client(cfg);
-    const res = await client.send(
-      new GetObjectCommand({ Bucket: cfg.bucket, Key: key }),
-    );
+    const isHead = options.method === "HEAD";
+    const parsedRange = !isHead && options.range
+      ? parseByteRange(options.range)
+      : null;
+    let selectedRange: { start: number; end: number; length: number } | null = null;
+    let expectedSize: number | undefined;
+    let condition: { IfMatch?: string; IfUnmodifiedSince?: Date } = {};
+    if (isHead || parsedRange) {
+      const head = await client.send(
+        new HeadObjectCommand({ Bucket: cfg.bucket, Key: key }),
+      );
+      const headers = s3ObjectHeaders({
+        contentType: head.ContentType,
+        contentLength: head.ContentLength,
+        etag: head.ETag,
+        lastModified: head.LastModified,
+      });
+      // Range only modifies GET. HEAD never downloads or buffers object bytes.
+      if (isHead) return ok(new Response(null, { status: 200, headers }));
+      if (matchesIfRange(options.ifRange ?? null, head.ETag, head.LastModified)) {
+        if (head.ContentLength == null)
+          throw new Error("S3 range metadata is missing object length");
+        expectedSize = head.ContentLength;
+        selectedRange = resolveByteRange(parsedRange, expectedSize);
+        if (!selectedRange) {
+          headers.set("content-range", `bytes */${expectedSize}`);
+          headers.set("content-length", "0");
+          return ok(new Response(null, { status: 416, headers }));
+        }
+        // Pin the GET to the version used to decide satisfiability/If-Range.
+        if (head.ETag && !/^W\//i.test(head.ETag))
+          condition = { IfMatch: head.ETag };
+        else if (head.LastModified)
+          condition = { IfUnmodifiedSince: head.LastModified };
+        else throw new Error("S3 range metadata has no version validator");
+      }
+    }
 
-    const response = await s3ObjectBodyToResponse(res.Body, {
+    const getObject = () => client.send(
+      new GetObjectCommand({
+        Bucket: cfg.bucket,
+        Key: key,
+        ...(selectedRange
+          ? { Range: `bytes=${selectedRange.start}-${selectedRange.end}`, ...condition }
+          : {}),
+      }),
+    );
+    let res: Awaited<ReturnType<typeof getObject>>;
+    try {
+      res = await getObject();
+    } catch (error) {
+      const failure = error as { name?: string; $metadata?: { httpStatusCode?: number } };
+      if (!selectedRange || (failure?.$metadata?.httpStatusCode !== 412 && failure?.name !== "PreconditionFailed"))
+        throw error;
+      selectedRange = null;
+      // The validator changed after HEAD: retry once without Range/old conditions.
+      res = await getObject();
+    }
+    const upstreamStatus = res.$metadata.httpStatusCode ?? 200;
+    if (upstreamStatus !== 200 && upstreamStatus !== 206)
+      throw new Error("Unexpected S3 object status");
+    if (upstreamStatus === 206) {
+      const expectedContentRange = selectedRange
+        ? `bytes ${selectedRange.start}-${selectedRange.end}/${expectedSize}`
+        : null;
+      if (
+        !selectedRange ||
+        res.ContentRange !== expectedContentRange ||
+        res.ContentLength !== selectedRange.length
+      ) throw new Error("Invalid S3 partial object metadata");
+    } else if (res.ContentRange) {
+      throw new Error("Unexpected S3 full object Content-Range");
+    }
+
+    return ok(await s3ObjectBodyToResponse(res.Body, {
       contentType: res.ContentType,
       contentLength: res.ContentLength,
       etag: res.ETag,
-    });
-    return ok(response);
+      lastModified: res.LastModified,
+      contentRange: upstreamStatus === 206 ? res.ContentRange : undefined,
+      status: upstreamStatus,
+    }));
   } catch (error) {
     return err({
       reason: "S3_FETCH_FAILED",

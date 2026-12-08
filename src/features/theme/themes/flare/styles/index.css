@@ -421,7 +421,7 @@
   flex-shrink: 0;
   white-space: nowrap;
   color: hsl(var(--primary));
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
   font-weight: 600;
 }
 .flare-chip-toggle:hover {
@@ -623,6 +623,10 @@
   transition:
     box-shadow 200ms ease,
     transform 200ms var(--flare-ease);
+}
+.flare-post-card .text-xs {
+  font-size: 0.875rem;
+  line-height: 1.5;
 }
 @media (hover: hover) {
   .flare-post-card:hover {
@@ -1008,7 +1012,7 @@ html {
   }
 
   .flare-section-title {
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
     font-weight: 600;
     letter-spacing: 0.04em;
     text-transform: uppercase;
@@ -1025,7 +1029,7 @@ html {
     background: var(--flare-tonal-bg);
     color: hsl(var(--muted-foreground));
     padding: 0.375rem 0.75rem;
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
     line-height: 1.2;
     font-weight: 500;
     transition:
@@ -1140,7 +1144,7 @@ html {
     --border: 240 5.9% 90%;
     --input: 240 5.9% 90%;
 
-    --primary: 221 65% 44%;
+    --primary: 221 65% 40%;
     --primary-foreground: 0 0% 98%;
 
     --secondary: 240 4.8% 95.9%;
@@ -1151,7 +1155,7 @@ html {
 
     --ring: 240 10% 3.9%;
 
-    --destructive: 0 84.2% 60.2%;
+    --destructive: 0 73% 38%;
     --destructive-foreground: 0 0% 98%;
 
     --warning: 38 92% 50%;
@@ -1540,3 +1544,14 @@ sup a[href^="#fn-"] {
   @apply relative scroll-mt-25;
   animation: highlight-flash 1.5s cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards;
 }
+
+/* Shared Flare form controls */
+.flare-select-trigger { min-height: 2.75rem; font-family: var(--font-sans); font-size: .875rem; line-height: 1.5; font-weight: 500; letter-spacing: normal; text-transform: none; }
+.flare-select-trigger:disabled { opacity: 1; color: hsl(var(--muted-foreground)); background: hsl(var(--muted)); }
+
+/* Flare content editing */
+.flare-content-editor { font-family: var(--font-sans); font-size: 1rem; line-height: 1.7; }
+.flare-content-editor :is(.tiptap, textarea) { font-family: var(--font-sans); font-size: 1rem; line-height: 1.75; padding: 1rem; }
+.flare-content-editor :is(.tiptap pre, .tiptap code) { font-family: var(--font-mono); }
+.flare-content-editor button { font-size: .875rem; letter-spacing: normal; text-transform: none; }
+.flare-content-editor [title] { min-height: 2.75rem; min-width: 2.75rem; border-radius: .75rem; }

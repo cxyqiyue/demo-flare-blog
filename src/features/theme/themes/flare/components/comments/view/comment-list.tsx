@@ -65,7 +65,7 @@ export const CommentList = ({
   if (rootComments.length === 0) {
     return (
       <div className="py-20 text-center border-y border-border/30">
-        <p className="text-[11px] uppercase tracking-[0.3em] font-mono text-muted-foreground">
+        <p className="text-sm normal-case tracking-normal font-sans text-muted-foreground">
           {m.comments_list_empty()}
         </p>
       </div>
@@ -174,8 +174,8 @@ function RootCommentWithReplies({
               />
             ) : null
           ) : (
-            <div className="flex flex-col sm:flex-row sm:items-center gap-3 py-4 bg-muted/5 rounded-sm px-4">
-              <span className="text-[10px] text-muted-foreground uppercase tracking-wider flex-1">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-3 py-4 bg-muted/5 rounded-xl px-4">
+              <span className="text-sm text-muted-foreground normal-case tracking-normal flex-1">
                 {m.comments_list_login_to_reply({
                   userName: replyTarget.userName,
                 })}
@@ -184,14 +184,14 @@ function RootCommentWithReplies({
                 <Button
                   variant="outline"
                   size="sm"
-                  className="h-7 px-3 text-[9px] uppercase tracking-widest font-bold border-border/40 hover:bg-foreground hover:text-background transition-all"
+                  className="h-7 px-3 text-sm normal-case tracking-normal font-bold border-border/40 hover:bg-foreground hover:text-background transition-all"
                 >
                   {m.comments_login()}
                 </Button>
               </Link>
               <button
                 onClick={onCancelReply}
-                className="text-[9px] uppercase tracking-widest font-bold text-muted-foreground/50 hover:text-foreground transition-colors"
+                className="text-sm normal-case tracking-normal font-bold text-muted-foreground hover:text-foreground transition-colors"
               >
                 {m.comments_editor_cancel()}
               </button>
@@ -209,7 +209,7 @@ function RootCommentWithReplies({
             <div
               className={`h-px bg-border/40 transition-all duration-300 ${isExpanded ? "w-12 bg-foreground/40" : "w-8 group-hover:w-12 group-hover:bg-foreground/40"}`}
             />
-            <span className="text-[10px] font-mono text-muted-foreground/60 uppercase tracking-widest group-hover:text-foreground transition-colors">
+            <span className="text-sm font-sans text-muted-foreground normal-case tracking-normal group-hover:text-foreground transition-colors">
               {isExpanded
                 ? m.comments_list_collapse_replies()
                 : m.comments_list_expand_replies({ count: root.replyCount })}
@@ -273,8 +273,8 @@ function RootCommentWithReplies({
                             className="mt-0"
                           />
                         ) : (
-                          <div className="flex flex-col sm:flex-row sm:items-center gap-3 py-4 bg-muted/5 rounded-sm px-4">
-                            <span className="text-[10px] text-muted-foreground uppercase tracking-wider flex-1">
+                          <div className="flex flex-col sm:flex-row sm:items-center gap-3 py-4 bg-muted/5 rounded-xl px-4">
+                            <span className="text-sm text-muted-foreground normal-case tracking-normal flex-1">
                               {m.comments_list_login_to_reply({
                                 userName: replyTarget.userName,
                               })}
@@ -283,14 +283,14 @@ function RootCommentWithReplies({
                               <Button
                                 variant="outline"
                                 size="sm"
-                                className="h-7 px-3 text-[9px] uppercase tracking-widest font-bold border-border/40 hover:bg-foreground hover:text-background transition-all"
+                                className="h-7 px-3 text-sm normal-case tracking-normal font-bold border-border/40 hover:bg-foreground hover:text-background transition-all"
                               >
                                 {m.comments_login()}
                               </Button>
                             </Link>
                             <button
                               onClick={onCancelReply}
-                              className="text-[9px] uppercase tracking-widest font-bold text-muted-foreground/50 hover:text-foreground transition-colors"
+                              className="text-sm normal-case tracking-normal font-bold text-muted-foreground hover:text-foreground transition-colors"
                             >
                               {m.comments_editor_cancel()}
                             </button>
@@ -308,7 +308,7 @@ function RootCommentWithReplies({
                   size="sm"
                   onClick={() => fetchNextPage()}
                   disabled={isFetchingNextPage}
-                  className="h-7 px-0 text-[10px] uppercase tracking-widest font-bold text-muted-foreground hover:text-foreground bg-transparent hover:bg-transparent mt-2"
+                  className="h-7 px-0 text-sm normal-case tracking-normal font-bold text-muted-foreground hover:text-foreground bg-transparent hover:bg-transparent mt-2"
                 >
                   {isFetchingNextPage
                     ? m.comments_loading()

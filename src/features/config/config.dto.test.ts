@@ -104,7 +104,7 @@ describe("administrator config summary DTO", () => {
       imageHosting: {
         activeProvider: "s3",
         enabledChannelCount: 5,
-        protectedLinks: false,
+        protectedLinks: true,
       },
       challenge: { provider: "turnstile", scope: "full-site", enabled: true },
       usage: { enabled: false },
@@ -112,6 +112,13 @@ describe("administrator config summary DTO", () => {
       storage: { kvEnabled: true },
       friendLinks: { configured: true, applyRuleCount: 1 },
     });
+  });
+
+  it("preserves explicitly configured direct links", () => {
+    const dto = toAdminSystemConfigSummary({
+      imageHosting: { linkAccess: { mode: "direct" } },
+    });
+    expect(dto.imageHosting.protectedLinks).toBe(false);
   });
 
   it("returns only conservative defaults for empty config", () => {
@@ -128,7 +135,7 @@ describe("administrator config summary DTO", () => {
       imageHosting: {
         activeProvider: null,
         enabledChannelCount: 0,
-        protectedLinks: false,
+        protectedLinks: true,
       },
       challenge: { provider: "none", scope: "auth-only", enabled: false },
       usage: { enabled: false },

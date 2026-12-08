@@ -409,8 +409,10 @@ describe("SocialLinksEditor asset storage identity", () => {
     );
     expect(String(oldPath).startsWith("social/custom-")).toBe(true);
     expect(oldPath).not.toBe("social/custom-1");
-    const firstRow = view.container.querySelector("select")!.parentElement!;
-    fireEvent.click(firstRow.querySelector("button")!);
+    const firstDelete = view.container
+      .querySelector("svg.lucide-trash-2")!
+      .closest("button")!;
+    fireEvent.click(firstDelete);
     expect(form.getValues("site.social.0.icon")).toBe(initialRows[1].icon);
     fireEvent.click(view.getByText("settings_social_add"));
     const selects = view.container.querySelectorAll("select");

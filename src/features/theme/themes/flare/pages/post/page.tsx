@@ -11,7 +11,6 @@ import { ReadingProgress } from "@/features/theme/reading-progress";
 import { ContentRenderer } from "@/features/theme/themes/flare/components/content/content-renderer";
 import { authClient } from "@/lib/auth/auth.client";
 import { m } from "@/paraglide/messages";
-import { CollapsibleChips } from "../../components/collapsible-chips";
 import { CommentSection } from "../../components/comments/view/comment-section";
 import { PostDate } from "../../components/post-date";
 import {
@@ -80,38 +79,6 @@ export function PostPage({ post, hideAdminEdit }: PostPageProps) {
                     </Link>
                   ) : null}
                 </div>
-                {post.category || post.tags?.length ? (
-                  <div className="text-sm text-muted-foreground">
-                    <div className="space-y-2">
-                      {post.category ? (
-                        <CollapsibleChips>
-                          <Link
-                            to="/posts"
-                            search={{ categoryName: post.category.name }}
-                            className="flare-chip"
-                          >
-                            {post.category.name}
-                          </Link>
-                        </CollapsibleChips>
-                      ) : null}
-                      {post.tags?.length ? (
-                        <CollapsibleChips>
-                          {post.tags.map((tag) => (
-                            <Link
-                              key={tag.id}
-                              to="/posts"
-                              search={{ tagName: tag.name }}
-                              className="flare-chip"
-                            >
-                              #{tag.name}
-                            </Link>
-                          ))}
-                        </CollapsibleChips>
-                      ) : null}
-                    </div>
-                  </div>
-                ) : null}
-
                 <h1
                   className="break-words text-2xl font-bold leading-[1.45] text-foreground sm:text-3xl lg:text-4xl"
                   style={{ viewTransitionName: `post-title-${post.slug}` }}

@@ -1,3 +1,4 @@
+import { Select } from "@/components/ui/select";
 import { Eye, EyeOff, Loader2, Search, Send, Trash2 } from "lucide-react";
 import type { FieldPath, FieldValues, UseFormRegister } from "react-hook-form";
 import { Button } from "@/components/ui/button";
@@ -444,7 +445,7 @@ export function WebhookEndpointCard<TFieldValues extends FieldValues>({
               <span className="block text-sm font-bold fuwari-text-75">
                 {m.settings_webhook_endpoint_field_type()}
               </span>
-              <select
+              <Select
                 {...typeField}
                 className="w-full rounded-xl border border-(--fuwari-input-border) bg-(--fuwari-input-bg) px-4 py-2.5 text-sm fuwari-text-90 focus:border-(--fuwari-primary)/50 focus:outline-none"
               >
@@ -453,7 +454,7 @@ export function WebhookEndpointCard<TFieldValues extends FieldValues>({
                     {PROVIDER_LABELS[provider]()}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
           </div>
 
@@ -618,7 +619,7 @@ export function WebhookEndpointCard<TFieldValues extends FieldValues>({
             <label className="text-sm text-muted-foreground">
               {m.settings_webhook_endpoint_field_type()}
             </label>
-            <select
+            <Select
               {...typeField}
               className="w-full rounded-none border border-border/30 bg-muted/10 px-4 py-6 text-sm"
             >
@@ -627,7 +628,7 @@ export function WebhookEndpointCard<TFieldValues extends FieldValues>({
                   {PROVIDER_LABELS[value]()}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
         </div>
 

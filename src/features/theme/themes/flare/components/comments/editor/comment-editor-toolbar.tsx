@@ -41,11 +41,13 @@ const ToolbarButton: React.FC<ToolbarButtonProps> = ({
   <button
     onClick={onClick}
     className={clsx(
-      "p-1.5 shrink-0 rounded-sm transition-all duration-200 flex items-center justify-center gap-2 group relative",
+      "min-h-11 min-w-11 p-2 shrink-0 rounded-xl transition-all duration-200 flex items-center justify-center gap-2 group relative",
       isActive
         ? "bg-foreground text-background"
         : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
     )}
+    aria-label={label}
+    aria-pressed={isActive}
     title={label}
     type="button"
   >
@@ -73,7 +75,7 @@ const CommentEditorToolbar: React.FC<CommentEditorToolbarProps> = ({
     });
 
   return (
-    <div className="flex flex-wrap items-center gap-1 p-1 border border-border/20 rounded-sm bg-background/50 backdrop-blur-sm">
+    <div className="flex flex-wrap items-center gap-1 p-1 border border-border/20 rounded-xl bg-background/50 backdrop-blur-sm">
       {onToggleMarkdown && (
         <ToolbarButton
           onClick={onToggleMarkdown}

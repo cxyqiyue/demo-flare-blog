@@ -1,3 +1,4 @@
+import { Select } from "@/components/ui/select";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { sessionQuery } from "@/features/auth/queries";
@@ -50,7 +51,7 @@ export function NavigationAdminPage() {
                 <span className="text-muted-foreground">
                   {m.navigation_admin_account_label()}
                 </span>
-                <select
+                <Select
                   value={selectedOwnerId ?? "__self__"}
                   onChange={(event) =>
                     setSelectedOwnerId(
@@ -80,7 +81,7 @@ export function NavigationAdminPage() {
                         ))}
                     </>
                   )}
-                </select>
+                </Select>
               </label>
             ) : undefined
           }
@@ -134,7 +135,7 @@ export function NavigationAdminPage() {
               <label className="text-sm fuwari-text-50">
                 {m.navigation_admin_account_label()}
               </label>
-              <select
+              <Select
                 value={selectedOwnerId ?? myId ?? ""}
                 onChange={(e) => {
                   const value = e.target.value;
@@ -165,7 +166,7 @@ export function NavigationAdminPage() {
                       ))}
                   </>
                 )}
-              </select>
+              </Select>
             </div>
           )}
         </div>
@@ -234,7 +235,7 @@ export function NavigationAdminPage() {
             <label className="text-xs font-mono text-muted-foreground uppercase tracking-wider">
               {m.navigation_admin_account_label()}
             </label>
-            <select
+            <Select
               value={selectedOwnerId ?? myId ?? ""}
               onChange={(e) => {
                 const value = e.target.value;
@@ -263,7 +264,7 @@ export function NavigationAdminPage() {
                     ))}
                 </>
               )}
-            </select>
+            </Select>
           </div>
         )}
       </div>

@@ -20,8 +20,10 @@ export function connectionStoreCases(
   let now: number;
   const owner = "api-store-owner";
   const other = "api-store-other";
-  const input = (requestId = crypto.randomUUID()) =>
-    KeyInputSchema.parse({ name: "Research assistant", requestId });
+  const input = (requestId = crypto.randomUUID(), lifetime: "finite" | "permanent" = "finite") =>
+    KeyInputSchema.parse({ name: "Research assistant", requestId,
+      ...(lifetime === "permanent" ? { expiresIn: { unit: "permanent" } } : {}),
+    });
   beforeEach(async () => {
     fixture = await factory();
     now = Date.now();
@@ -93,7 +95,7 @@ export function connectionStoreCases(
       const intent = input();
       const result = await store.mint(owner, intent);
       expect(result.token).toMatch(/^afk_[a-f0-9]{24}\.[a-f0-9]{64}$/);
-      expect(result.key.expiresAt - result.key.createdAt).toBe(30 * 86400000);
+      expect(result.key.expiresAt).toBe(result.key.createdAt + 30 * 86400000);
       const row = await store.findKey(result.key.id);
       expect(row?.secret_hash).toBe(await digestSecret(result.token));
       expect(JSON.stringify(row)).not.toContain(result.token);
@@ -110,22 +112,62 @@ export function connectionStoreCases(
         state: "not_found",
       });
     });
-    it("limits ten active keys atomically when creates race", async () => {
+    it("persists permanent expiry in the key, list and recovery receipt after finite keys expire", async () => {
+      const intent = input(crypto.randomUUID(), "permanent");
+      const permanent = await store.mint(owner, intent);
+      expect(permanent.key.expiresAt).toBeNull();
+      expect((await store.findKey(permanent.key.id))?.expires_at).toBeNull();
+      now += 1000;
+      const finite = await store.mint(owner, input());
+      now += 31 * 86400000;
+      const keys = await store.listKeys(owner);
+      expect(keys[0]).toMatchObject({ id: permanent.key.id, expiresAt: null });
+      expect(keys.find((key) => key.id === finite.key.id)?.expiresAt).toBeLessThan(now);
+      const receipt = await store.receipt(owner, intent.requestId);
+      expect(receipt).toMatchObject({ state: "issued", key: { id: permanent.key.id, expiresAt: null } });
+      expect(JSON.stringify(receipt)).not.toContain(permanent.token);
+    });
+    it.each(["finite", "permanent"] as const)("limits ten active %s keys atomically when creates race", async (lifetime) => {
       const outcomes = await Promise.allSettled(
-        Array.from({ length: 14 }, () => store.mint(owner, input())),
+        Array.from({ length: 14 }, () => store.mint(owner, input(crypto.randomUUID(), lifetime))),
       );
       expect(
         outcomes.filter((result) => result.status === "fulfilled"),
       ).toHaveLength(10);
       expect(
         await scalar(
-          "SELECT count(*) n FROM agent_api_keys WHERE owner_id=? AND revoked_at IS NULL",
+          "SELECT count(*) n FROM agent_api_keys WHERE owner_id=? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>?)",
           owner,
+          now,
         ),
       ).toBe(10);
       const keys = await store.listKeys(owner);
+      expect(keys.every((key) => (key.expiresAt === null) === (lifetime === "permanent"))).toBe(true);
       await store.revoke(owner, keys[0].id);
-      await expect(store.mint(owner, input())).resolves.toHaveProperty("token");
+      await expect(store.mint(owner, input(crypto.randomUUID(), lifetime))).resolves.toHaveProperty("token");
+    });
+    it("counts permanent keys at pairing creation and exchange and releases capacity only on revocation", async () => {
+      const keys = [];
+      for (let index = 0; index < 9; index++)
+        keys.push(await store.mint(owner, input(crypto.randomUUID(), "permanent")));
+      const pair = await store.createPairing(owner, input(crypto.randomUUID(), "permanent"));
+      expect(pair.pairing.lifetimeDays).toBeNull();
+      expect(pair.pairing.expiresAt).toBe(now + PAIR_LIFETIME_MS);
+      await store.mint(owner, input(crypto.randomUUID(), "permanent"));
+      await expect(store.mint(owner, input())).rejects.toMatchObject({ code: "ISSUANCE_NOT_ALLOWED" });
+      await expect(store.createPairing(owner, input())).rejects.toMatchObject({ code: "ISSUANCE_NOT_ALLOWED" });
+      const replacement = await store.getPairing(owner, pair.pairing.id);
+      expect(replacement?.state).toBe("cancelled");
+      await store.revoke(owner, keys[0].key.id);
+      const exchangePair = await store.createPairing(owner, input(crypto.randomUUID(), "permanent"));
+      const blocker = await store.mint(owner, input(crypto.randomUUID(), "permanent"));
+      await expect(store.exchange(exchangePair.code, crypto.randomUUID())).rejects.toMatchObject({ code: "PAIRING_UNAVAILABLE" });
+      expect((await store.getPairing(owner, exchangePair.pairing.id))?.state).toBe("pending");
+      await store.revoke(owner, blocker.key.id);
+      const issued = await store.exchange(exchangePair.code, crypto.randomUUID());
+      expect(issued.key.expiresAt).toBeNull();
+      expect((await store.findKey(issued.key.id))?.expires_at).toBeNull();
+      expect(await scalar("SELECT count(*) n FROM agent_api_keys WHERE owner_id=? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>?)", owner, now)).toBe(10);
     });
     it("does not permit cancelling or revoking another owner's resources", async () => {
       const minted = await store.mint(owner, input());
@@ -159,16 +201,20 @@ export function connectionStoreCases(
         JSON.stringify(await store.receipt(owner, input().requestId)),
       ).not.toContain(second.code);
     });
-    it("concurrent claims issue one key and return only one token", async () => {
-      const pair = await store.createPairing(owner, input());
+    it.each(["finite", "permanent"] as const)("concurrent %s claims issue one key and return only one token", async (lifetime) => {
+      const pair = await store.createPairing(owner, input(crypto.randomUUID(), lifetime));
+      expect(pair.pairing.expiresAt).toBe(now + PAIR_LIFETIME_MS);
       const outcomes = await Promise.allSettled(
         Array.from({ length: 8 }, () =>
           store.exchange(pair.code, crypto.randomUUID()),
         ),
       );
-      expect(
-        outcomes.filter((result) => result.status === "fulfilled"),
-      ).toHaveLength(1);
+      const issued = outcomes.filter((result) => result.status === "fulfilled");
+      expect(issued).toHaveLength(1);
+      if (issued[0].status === "fulfilled") {
+        expect(issued[0].value.key.expiresAt).toBe(lifetime === "permanent" ? null : now + 30 * 86400000);
+        expect((await store.findKey(issued[0].value.key.id))?.expires_at).toBe(issued[0].value.key.expiresAt);
+      }
       expect(
         await scalar(
           "SELECT count(*) n FROM agent_api_keys WHERE owner_id=?",
@@ -182,8 +228,8 @@ export function connectionStoreCases(
         store.exchange(pair.code, crypto.randomUUID()),
       ).rejects.toMatchObject({ code: "PAIRING_UNAVAILABLE" });
     });
-    it("rejects expired, cancelled and live-demoted or banned claims", async () => {
-      const expired = await store.createPairing(owner, input());
+    it.each(["finite", "permanent"] as const)("rejects expired, cancelled and live-demoted or banned %s claims", async (lifetime) => {
+      const expired = await store.createPairing(owner, input(crypto.randomUUID(), lifetime));
       now += PAIR_LIFETIME_MS;
       expect(
         (await store.exchangeStatus(expired.code, crypto.randomUUID())).state,
@@ -191,12 +237,12 @@ export function connectionStoreCases(
       await expect(
         store.exchange(expired.code, crypto.randomUUID()),
       ).rejects.toMatchObject({ code: "PAIRING_UNAVAILABLE" });
-      const cancelled = await store.createPairing(owner, input());
+      const cancelled = await store.createPairing(owner, input(crypto.randomUUID(), lifetime));
       await store.cancelPairing(owner, cancelled.pairing.id);
       await expect(
         store.exchange(cancelled.code, crypto.randomUUID()),
       ).rejects.toMatchObject({ code: "PAIRING_UNAVAILABLE" });
-      const pending = await store.createPairing(owner, input());
+      const pending = await store.createPairing(owner, input(crypto.randomUUID(), lifetime));
       await fixture.binding
         .prepare(
           "UPDATE user SET email='demoted@example.com',role='admin' WHERE id=?",

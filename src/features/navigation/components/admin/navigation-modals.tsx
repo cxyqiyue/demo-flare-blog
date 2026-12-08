@@ -1,3 +1,4 @@
+import { Select } from "@/components/ui/select";
 import { standardSchemaResolver } from "@hookform/resolvers/standard-schema";
 import { ClientOnly } from "@tanstack/react-router";
 import { Loader2, X } from "lucide-react";
@@ -654,7 +655,7 @@ const BookmarkFormModalInternal = ({
           >
             {m.navigation_field_folder()}
           </label>
-          <select
+          <Select
             value={folderSelection}
             onChange={(e) => handleFolderChange(e.target.value)}
             className={cn(
@@ -673,7 +674,7 @@ const BookmarkFormModalInternal = ({
                 {folder.name}
               </option>
             ))}
-          </select>
+          </Select>
           {errors.folderId?.message && (
             <p className="text-xs text-red-500">
               {isFuwari

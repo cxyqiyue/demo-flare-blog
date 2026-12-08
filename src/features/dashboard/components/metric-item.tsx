@@ -1,6 +1,6 @@
 import { ArrowDown, ArrowUp, Minus } from "lucide-react";
 import { useMemo } from "react";
-import { isFuwari } from "@/lib/theme-mode";
+import { isFlare, isFuwari } from "@/lib/theme-mode";
 import { cn } from "@/lib/utils";
 
 interface MetricTrend {
@@ -43,6 +43,43 @@ export function MetricItem({
       percent: Math.abs(percent).toFixed(1),
     };
   }, [value, prev]);
+
+  if (isFlare) {
+    return (
+      <div className="flex min-w-0 flex-col justify-between gap-3 rounded-xl border border-(--flare-border) bg-(--flare-surface) p-4 font-sans shadow-(--flare-shadow-sm)">
+        <div className="flex items-center gap-2 text-sm font-medium leading-6 text-muted-foreground [&_svg]:size-4 [&_svg]:shrink-0">
+          {icon}
+          <span>{label}</span>
+        </div>
+        <div className="space-y-1">
+          <div className="text-2xl font-semibold tabular-nums text-foreground">
+            {displayValue}
+          </div>
+          {trend && (
+            <div
+              className={cn(
+                "flex items-center gap-1 text-sm font-medium tabular-nums",
+                trend.direction === "up"
+                  ? "text-emerald-700 dark:text-emerald-400"
+                  : trend.direction === "down"
+                    ? "text-rose-700 dark:text-rose-400"
+                    : "text-muted-foreground",
+              )}
+            >
+              {trend.direction === "up" ? (
+                <ArrowUp size={14} aria-hidden="true" />
+              ) : trend.direction === "down" ? (
+                <ArrowDown size={14} aria-hidden="true" />
+              ) : (
+                <Minus size={14} aria-hidden="true" />
+              )}
+              <span>{trend.percent}%</span>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   if (isFuwari) {
     return (

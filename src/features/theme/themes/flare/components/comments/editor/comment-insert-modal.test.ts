@@ -44,6 +44,16 @@ describe("Flare comment insert dialog", () => {
     const input = screen.getByLabelText(type === "LINK" ? "Link URL" : "Image URL");
     expect(document.activeElement).toBe(input);
     expect(dialog.contains(input)).toBe(true);
+    for (const element of [
+      within(dialog).getByRole("heading"),
+      input,
+      screen.getByText(type === "LINK" ? "Link URL" : "Image URL"),
+      within(dialog).getByRole("button", { name: "Confirm" }),
+    ]) {
+      expect(element.classList.contains("font-sans")).toBe(true);
+      expect(element.classList.contains("text-sm")).toBe(true);
+      expect(element.classList.contains("font-mono")).toBe(false);
+    }
     expect(document.body.style.overflow).toBe("hidden");
     expect(trigger.inert).toBe(true);
     fireEvent.keyDown(input, { key: "Escape" });

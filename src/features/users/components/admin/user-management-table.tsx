@@ -1,3 +1,4 @@
+import { AvatarImage } from "@/components/ui/avatar-image";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { Loader2, ShieldAlert, ShieldCheck, UserX } from "lucide-react";
@@ -272,8 +273,9 @@ const UserRow = ({
           <div className="flex min-w-0 items-start gap-3">
             <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/10 text-primary">
               {item.image ? (
-                <img
+                <AvatarImage
                   src={item.image}
+                  name={item.name}
                   alt=""
                   className="size-full object-cover"
                 />
@@ -356,8 +358,9 @@ const UserRow = ({
             <div className="col-span-3 flex items-center gap-3 overflow-hidden min-w-0">
               <div className="w-8 h-8 rounded-none bg-muted/20 flex items-center justify-center border border-border/30 shrink-0">
                 {item.image ? (
-                  <img
+                  <AvatarImage
                     src={item.image}
+                    name={item.name}
                     className="w-full h-full object-cover"
                   />
                 ) : (
@@ -426,8 +429,9 @@ const UserRow = ({
               <div className="flex items-center gap-4">
                 <div className="w-8 h-8 rounded-none bg-muted flex items-center justify-center border border-border shrink-0">
                   {item.image ? (
-                    <img
+                    <AvatarImage
                       src={item.image}
+                      name={item.name}
                       className="w-full h-full object-cover"
                     />
                   ) : (
@@ -926,8 +930,9 @@ function FuwariUserRow({
         <div className="col-span-3 flex items-center gap-3 overflow-hidden min-w-0">
           <div className="w-9 h-9 rounded-xl bg-(--fuwari-btn-regular-bg) flex items-center justify-center shrink-0">
             {item.image ? (
-              <img
+              <AvatarImage
                 src={item.image}
+                name={item.name}
                 className="w-full h-full object-cover rounded-xl"
               />
             ) : (
@@ -994,8 +999,9 @@ function FuwariUserRow({
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-xl bg-(--fuwari-btn-regular-bg) flex items-center justify-center shrink-0">
               {item.image ? (
-                <img
+                <AvatarImage
                   src={item.image}
+                  name={item.name}
                   className="w-full h-full object-cover rounded-xl"
                 />
               ) : (

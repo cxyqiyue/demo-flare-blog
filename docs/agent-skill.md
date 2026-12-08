@@ -2,6 +2,10 @@
 
 本功能将 demo-flare-blog 超级管理员后台的文章编辑能力提供给可信本地 Agent。API、MCP、Agent Skill 使用同一套文章权限与保护规则，同一时间只能启用一个入口，初始全部关闭。
 
+## 选择入口
+
+按客户端能力，推荐先选 **Agent Skill**，其次 **MCP**，最后 **HTTP API**。支持安装 Skill 的可信本地 Agent 可直接使用下方工作流；支持远程 Streamable HTTP 和自定义 Bearer 请求头的客户端可选 MCP；自行编写集成时使用 API。三种入口的文章权限和人工审批规则相同。
+
 ## 安装与配对
 
 在本地 Agent 环境运行：
@@ -10,7 +14,7 @@
 npx skills add https://github.com/cxyqiyue/demo-flare-blog --skill demo-flare-blog --global
 ```
 
-Skill 源文件位于 [SKILL.md](../.agents/skills/demo-flare-blog/SKILL.md)。安装只提供工作流说明，不会获得站点权限；需要更新时可重新运行命令。
+Skill 源文件位于 [SKILL.md](https://github.com/cxyqiyue/demo-flare-blog/blob/main/.agents/skills/demo-flare-blog/SKILL.md)。安装只提供工作流说明，不会获得站点权限；安装前先核对来源，需要更新时可重新运行命令。
 
 1. 使用站点配置的超级管理员账号登录博客，在“设置 → Agent Skill”选择 Agent Skill 并应用。
 2. 进入“Agent 连接”，填写名称、有效期与最小范围，创建密钥或十分钟有效的一次性配对码。默认勾选只读范围。完整写作通常需要 `posts:read`、`posts:write`、`taxonomy:read`，上传文章图片另需 `media:write`。
@@ -19,13 +23,43 @@ Skill 源文件位于 [SKILL.md](../.agents/skills/demo-flare-blog/SKILL.md)。�
 
 密钥不写入仓库、日志、URL、截图或浏览器存储。连接管理页只在组件内暂存当次显示的密钥或配对码；浏览器会话存储中仅保留用于不确定回执恢复的非敏感请求 ID。一般管理员不能签发或批准连接；身份变更后的原创建者仍可查看和撤销自己此前的连接。
 
-## 三种入口互斥
+## 连接有效期
 
-- **API**：在设置页启用 HTTP API，再创建该模式下的连接，基址为站点的 `/api/v1`。
-- **MCP**：启用 MCP，再创建该模式下的连接。本地 MCP 客户端以 Bearer 连接站点的 `/mcp`，使用实际返回的文章工具清单。此前 OAuth 授权不能继续作为此文章入口的凭据。
-- **Agent Skill**：启用 Agent Skill 后使用本仓库 Skill，HTTP 基址同为 `/api/v1`，但凭据必须绑定 Skill 模式。
+支持七天、一个月、半年、一年、永久与自定义天/月/年。自定义数值须为正整数，月按30天、年按365天，换算后最长36500天（100年）。永久只取消时间到期（`expiresAt:null`），仍受撤销、实时超级管理员身份、模式代次和每次操作授权约束。配对码与单次文章授权仍十分钟过期。旧客户端的 `lifetimeDays`（1–90天，默认30天）继续兼容；新客户端使用 `expiresIn:{unit:"days"|"months"|"years",value:整数}` 或 `expiresIn:{unit:"permanent"}`，永久不带 `value`，两种字段不能同时提交。两者都省略时仍默认30天。有效期字段用于浏览器签发密钥或配对请求，Agent 密钥不能自行签发连接。
+
+例如，浏览器创建请求中的半年有效期为 `"expiresIn":{"unit":"months","value":6}`；永久为 `"expiresIn":{"unit":"permanent"}`。配对请求中该字段决定兑换后的密钥有效期，不能延长配对码本身的十分钟期限。
+
+## 三种入口互斥与连接步骤
+
+### Agent Skill
+
+在“设置 → Agent Skill”启用 Agent Skill 后，按上方安装与配对步骤使用本仓库 Skill。HTTP 基址为站点的 `/api/v1`，凭据必须绑定 Skill 模式；先读取 `/capabilities` 并确认 `mode:"skill"`。
+
+### MCP：远程 Streamable HTTP + Bearer
+
+1. 在“设置 → Agent Skill”选择并应用 MCP，再进入“Agent 连接”签发本模式的密钥或完成一次性配对。API / Skill 模式密钥不能复用。
+2. 在本地 MCP 客户端的服务器设置中新增“远程 Streamable HTTP”连接，地址填写本博客连接页实际显示的 `/mcp` 完整地址。远程站点使用 HTTPS；仅明确的本地开发地址使用 HTTP。
+3. 在客户端的密钥/认证请求头设置中填写 `Authorization: Bearer <key>`，使用客户端的本地安全凭据存储。只有 URL 输入框、无法发送自定义 Bearer 请求头的客户端不能使用该连接；此前的 OAuth 授权也不适用。
+4. 让客户端完成 MCP 初始化，读取 `tools/list`，以真实返回的工具名称和参数先读取目标文章。后续工具写入仍须携带当前 `saveToken`，受保护操作另带浏览器签发的 `approvalId`。按客户端诊断核对传输错误；权限或模式错误时停止写入。
+
+以上是客户端界面中的连接字段，不是所有客户端通用的配置文件，也不依赖假定存在的 MCP 安装命令。不支持远程 Streamable HTTP 或安全 Bearer 请求头的客户端，应按能力选用受支持的 Skill/API 集成。
+
+### HTTP API
+
+在“设置 → Agent Skill”启用 HTTP API，再创建 API 模式的连接。自编客户端使用准确站点的 `/api/v1` 为基址，密钥仅放在 `Authorization: Bearer <key>` 请求头中。禁用自动重定向和写入自动重试；先读取 `/spec` 返回的 `data.paths` 与 `data.components.schemas`，再读取 `/capabilities` 并确认 `mode:"api"`。浏览器 Cookie 不能替代密钥认证。先读取文章核对连接，发布操作须有对应的用户任务授权。
 
 模式由持久化策略控制，带代次和比较更新。切换模式（包括关闭、切回原模式）会增加代次，之前的密钥、配对码、文章授权和新草稿豁免均不能继承或复活。旧的未绑定密钥同样不能使用。设置结果未知时先刷新读取真实模式，不能盲目重复切换。已受理的在途请求仍可能完成，应核对回执与文章状态。
+
+## 按任务选择最小范围
+
+| 任务 | 需要范围 |
+| --- | --- |
+| 读取文章正文与历史 | `posts:read` |
+| 读取已有分类和标签 | `taxonomy:read` |
+| 写作、回读并关联已有分类标签 | `posts:read`、`posts:write`、`taxonomy:read` |
+| 另需上传本篇文章图片 | 增加 `media:write`；上传同时要求 `posts:write` |
+
+默认勾选只读范围，按本次任务增加所需权限。`posts:write` 仍受实时身份、模式代次、保存令牌和单次审批限制，不能任意改写历史文章。没有任何范围可以访问站点管理或全局媒体库。
 
 ## 权限范围
 
@@ -78,11 +112,16 @@ Skill 源文件位于 [SKILL.md](../.agents/skills/demo-flare-blog/SKILL.md)。�
 
 响应统一为 `{ok:true,data}` 或 `{ok:false,error:{code,message,details?}}`；OpenAPI 本体也位于 `data` 内。客户端须同时检查 HTTP 状态和 `ok`，禁用自动重定向与写请求自动重试。
 
-- **配对兑换未知**：使用同一 code / requestId 调 `POST /pairing/status`（无密钥和 Cookie）。不能再次兑换或更换请求 ID绕过；已丢失的密钥不能从状态中恢复，必要时由浏览器撤销后重新配对。
-- **签发密钥/配对码未知**：浏览器读取创建回执，必要时取消该请求及其已签发连接，再进行新的明确操作。
+- **配对兑换未知**：使用同一 code / requestId 调 `POST /pairing/status`（无 Authorization 和 Cookie）。不能再次兑换或更换请求 ID 绕过；已丢失的密钥不能从状态中恢复，必要时由浏览器撤销后重新配对。
+- **签发密钥/配对码未知**：保留原 `requestId`，在“Agent 连接”点“检查回执”并刷新连接。`not_found` 仍可能有迟到请求，不可立即重新签发。密钥和配对码不会从回执重显；丢失时点“取消此创建请求及其连接”，确认取消后才按新的明确操作签发替代连接。取消本身响应未知时继续核对同一回执，不能当成成功。
+- **已签发密钥丢失**：在自己连接列表中撤销该密钥；状态元数据不能还原密钥。不要保留无法使用的有效连接再反复签发。
 - **版本冲突**：读取最新文章与差异，受保护操作重新申请浏览器授权。
 - **401/403、模式不符或授权无效**：停止写入，核对当前身份、模式、范围及精确授权，不尝试其他身份或旧端点绕过。
 - **超时、断连、500/503 或无法解析的写响应**：可能已经成功，先核对文章、历史版本与授权回执。新建草稿没有通用幂等重试保证，先查找实际生成的文章，不自动再创建。不能唯一确定结果时保留“未知”状态并解释。
 - **429**：按 `Retry-After` 等待；写入仍须先确认是否已受理。
+
+连接管理页仅在当前标签页的会话存储中保留非敏感 `requestId`，不保留密钥或配对码；保留该标签页便于恢复。`POST /api/v1/connections/receipts/{requestId}/cancel` 会留下持久取消记录、取消配对并撤销该请求已经签发的连接，阻止迟到创建。
+
+身份降为普通用户的原所有者仍可用有效且未封禁的浏览器会话直接打开 `/admin/connections`，仅查看/撤销自己的连接、读取/取消自己的签发回执、取消自己的待配对请求。恢复页不授予设置、文章读取、新签发、模式切换或文章审批权限；无需打开其他后台页面即可完成恢复。
 
 Agent 应准确报告草稿、保存、已发布、已同步、已验证或结果未知，不可仅凭请求发出就声称成功。

@@ -1,3 +1,4 @@
+import { AvatarImage } from "@/components/ui/avatar-image";
 import { standardSchemaResolver } from "@hookform/resolvers/standard-schema";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
@@ -385,8 +386,9 @@ export const FriendLinkModerationTable = ({
                 <div className="flex items-center gap-3 overflow-hidden">
                   <div className="w-8 h-8 rounded-none bg-muted/20 flex items-center justify-center border border-border/30 shrink-0">
                     {item.user?.image ? (
-                      <img
+                      <AvatarImage
                         src={item.user.image}
+                        name={item.user.name}
                         className="w-full h-full object-cover"
                       />
                     ) : (
@@ -485,8 +487,9 @@ export const FriendLinkModerationTable = ({
                   <div className="flex items-center gap-3">
                     <div className="w-8 h-8 rounded-none bg-muted flex items-center justify-center border border-border shrink-0">
                       {item.user?.image ? (
-                        <img
+                        <AvatarImage
                           src={item.user.image}
+                          name={item.user.name}
                           className="w-full h-full object-cover"
                         />
                       ) : (
@@ -1574,8 +1577,9 @@ function FuwariFriendLinkModerationTable({
                   <div className="flex items-center gap-3 overflow-hidden">
                     <div className="w-9 h-9 rounded-xl bg-(--fuwari-btn-regular-bg) flex items-center justify-center overflow-hidden shrink-0">
                       {item.user?.image ? (
-                        <img
+                        <AvatarImage
                           src={item.user.image}
+                          name={item.user.name}
                           className="w-full h-full object-cover"
                           alt={item.user?.name || ""}
                         />
@@ -1679,8 +1683,9 @@ function FuwariFriendLinkModerationTable({
                     <div className="flex items-center gap-3">
                       <div className="w-9 h-9 rounded-xl bg-(--fuwari-btn-regular-bg) flex items-center justify-center overflow-hidden shrink-0">
                         {item.user?.image ? (
-                          <img
+                          <AvatarImage
                             src={item.user.image}
+                            name={item.user.name}
                             className="w-full h-full object-cover"
                             alt={item.user?.name || ""}
                           />

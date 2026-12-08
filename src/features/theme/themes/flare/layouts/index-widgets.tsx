@@ -16,18 +16,15 @@ export function IndexWidgets() {
   const visibleCategories = (categories.data ?? []).filter(
     (category) => category.postCount > 0,
   );
-  const showCategories =
-    visibleCategories.length > 0 || categories.isPending || categories.isError;
   return (
     <aside
       className="flare-index-widgets"
       aria-label={`${m.categories_title()}、${m.tags_title()}`}
     >
-      {showCategories ? (
-        <section
-          className="flare-surface flare-index-card"
-          aria-label={m.categories_title()}
-        >
+      <section
+        className="flare-surface flare-index-card"
+        aria-label={m.categories_title()}
+      >
           <h2>
             <FolderOpen size={16} aria-hidden="true" />
             {m.categories_title()}
@@ -65,9 +62,12 @@ export function IndexWidgets() {
             <span role="status" className="text-sm text-muted-foreground">
               {m.posts_loading()}
             </span>
+          ) : categories.isSuccess ? (
+            <span role="status" className="text-sm text-muted-foreground">
+              {m.categories_empty()}
+            </span>
           ) : null}
         </section>
-      ) : null}
       <section
         className="flare-surface flare-index-card"
         aria-label={m.tags_title()}

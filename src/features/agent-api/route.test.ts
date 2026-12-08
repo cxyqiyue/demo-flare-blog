@@ -101,17 +101,18 @@ async function actor(
   });
   return `better-auth.session_token=${encodeURIComponent(`${token}.${await makeSignature(token, secret)}`)}`;
 }
-const keyInput = (scopes: AgentScope[] = [...AGENT_SCOPES]) =>
+const keyInput = (scopes: AgentScope[] = [...AGENT_SCOPES], lifetime: "finite" | "permanent" = "finite") =>
   KeyInputSchema.parse({
     name: "route test",
     scopes,
     requestId: crypto.randomUUID(),
+    ...(lifetime === "permanent" ? { expiresIn: { unit: "permanent" } } : {}),
   });
-async function keyFor(scopes: AgentScope[] = [...AGENT_SCOPES]) {
+async function keyFor(scopes: AgentScope[] = [...AGENT_SCOPES], lifetime: "finite" | "permanent" = "finite") {
   let policy = await auto.policy();
   if (policy.mode === "off")
     policy = await auto.setMode("api", policy.generation);
-  const result = await store.mint("root", keyInput(scopes));
+  const result = await store.mint("root", keyInput(scopes, lifetime));
   const binding = await auto.bind("key", result.key.id, policy);
   return {
     ...result,
@@ -227,8 +228,9 @@ describe("real Agent HTTP authentication and capability boundaries", () => {
         .status,
     ).toBe(401);
   });
-  it("rejects unknown, malformed, expired and revoked keys despite a super-admin cookie", async () => {
-    const key = await keyFor();
+  it.each(["finite", "permanent"] as const)("rejects unknown, malformed, expired and revoked %s keys despite a super-admin cookie", async (lifetime) => {
+    const key = await keyFor([...AGENT_SCOPES], lifetime);
+    expect(key.key.expiresAt === null).toBe(lifetime === "permanent");
     for (const token of [
       "invalid",
       key.token.slice(0, -1) + (key.token.endsWith("a") ? "b" : "a"),
@@ -296,8 +298,9 @@ describe("real Agent HTTP authentication and capability boundaries", () => {
           .status,
       ).toBe(403);
   });
-  it("rechecks super-admin email and permanent bans for every key request", async () => {
-    const key = await keyFor();
+  it.each(["finite", "permanent"] as const)("rechecks super-admin email and permanent bans for every %s key request", async (lifetime) => {
+    const key = await keyFor([...AGENT_SCOPES], lifetime);
+    expect(key.key.expiresAt === null).toBe(lifetime === "permanent");
     expect((await request("/capabilities", { token: key.token })).status).toBe(
       200,
     );
@@ -445,8 +448,8 @@ describe("real Agent HTTP authentication and capability boundaries", () => {
       ).data,
     ).toEqual({ state: "cancelled" });
   });
-  it("switches modes by generation CAS and cannot revive any old credential with a client mode header", async () => {
-    const key = await keyFor();
+  it.each(["finite", "permanent"] as const)("switches modes by generation CAS and cannot revive an old %s credential with a client mode header", async (lifetime) => {
+    const key = await keyFor([...AGENT_SCOPES], lifetime);
     expect(
       (await request("/connections/policy", { cookie: rootCookie })).status,
     ).toBe(200);
@@ -550,18 +553,20 @@ describe("Agent Markdown and pairing compensation", () => {
         ?.content?.[0]?.text,
     ).toBe(`${code}\n`);
   });
-  it("browser-created pairings are bound and exchange only once without leaking a replay token", async () => {
+  it.each(["finite", "permanent"] as const)("browser-created %s pairings are bound and exchange only once without leaking a replay token", async (lifetime) => {
     await auto.setMode("skill", 0);
     const created = await request("/connections/pairings", {
       method: "POST",
       cookie: rootCookie,
       sameOrigin: true,
-      json: keyInput(),
+      json: lifetime === "permanent" ? { name: "Permanent pairing", requestId: crypto.randomUUID(), expiresIn: { unit: "permanent" } } : keyInput(),
     });
     expect(created.status).toBe(201);
     const pair = (
-      await payload<{ pairing: { id: string }; code: string }>(created)
+      await payload<{ pairing: { id: string; createdAt: number; expiresAt: number; lifetimeDays: number | null }; code: string }>(created)
     ).data;
+    expect(pair.pairing.expiresAt).toBe(pair.pairing.createdAt + 600000);
+    expect(pair.pairing.lifetimeDays).toBe(lifetime === "permanent" ? null : 30);
     const requestId = crypto.randomUUID();
     const exchanged = await request("/pairing/exchange", {
       method: "POST",
@@ -569,8 +574,10 @@ describe("Agent Markdown and pairing compensation", () => {
     });
     expect(exchanged.status).toBe(201);
     const issued = (
-      await payload<{ token: string; key: { id: string } }>(exchanged)
+      await payload<{ token: string; key: { id: string; expiresAt: number | null } }>(exchanged)
     ).data;
+    expect(issued.key.expiresAt === null).toBe(lifetime === "permanent");
+    expect((await store.findKey(issued.key.id))?.expires_at).toBe(issued.key.expiresAt);
     expect((await request("/posts", { token: issued.token })).status).toBe(200);
     expect(await auto.binding("key", issued.key.id)).toEqual({
       mode: "skill",

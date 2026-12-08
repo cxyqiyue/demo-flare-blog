@@ -1,3 +1,4 @@
+import { Select } from "@/components/ui/select";
 import { Plus, Trash2 } from "lucide-react";
 import { useFieldArray, useFormContext } from "react-hook-form";
 import { Input } from "@/components/ui/input";
@@ -34,7 +35,7 @@ export function SocialLinksEditor() {
                     : "flex items-start gap-2 sm:gap-3"
                 }
               >
-                <select
+                <Select
                   {...register(`site.social.${index}.platform`)}
                   className="shrink-0 h-9 min-w-25 sm:min-w-30 rounded-xl border border-(--fuwari-input-border) bg-(--fuwari-card-bg) px-3 text-sm fuwari-text-90 focus:outline-none focus:border-(--fuwari-primary)/50"
                 >
@@ -45,7 +46,7 @@ export function SocialLinksEditor() {
                         : SOCIAL_PLATFORMS[key].label}
                     </option>
                   ))}
-                </select>
+                </Select>
 
                 <div className="flex-1 min-w-0">
                   <Input
@@ -114,7 +115,7 @@ export function SocialLinksEditor() {
                   : "flex items-start gap-2 sm:gap-3"
               }
             >
-              <select
+              <Select
                 {...register(`site.social.${index}.platform`)}
                 className={
                   isFlare
@@ -129,7 +130,7 @@ export function SocialLinksEditor() {
                       : SOCIAL_PLATFORMS[key].label}
                   </option>
                 ))}
-              </select>
+              </Select>
 
               <div className="flex-1 min-w-0">
                 <Input

@@ -288,6 +288,13 @@
       "when": 1796203780292,
       "tag": "0042_article_automation",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "6",
+      "when": 1796203780293,
+      "tag": "0043_agent_connection_expiry",
+      "breakpoints": true
     }
   ]
 }

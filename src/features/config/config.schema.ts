@@ -164,14 +164,14 @@ export const ImageModerationConfigSchema = z.object({
   nsfwApiUrl: z.string().optional(),
 });
 
-// ── 图链访问控制（防盗链）：R2 原生在 /images/* 直接校验 Referer；
-//    第三方渠道经 /media/file/:provider/:key 代理访问并同样校验。
+// ── 图链访问控制（防盗链）：R2 原生与第三方代理结合 Fetch Metadata 和 Referer；
+//    未配置 mode 时使用 protected，显式 direct 保持兼容。
 //    Telegram/Discord 因直链含敏感令牌或会轮换失效，始终走代理。 ──
 export const ImageLinkAccessConfigSchema = z.object({
   mode: z.enum(["direct", "protected"]).optional(),
   /** 允许外链的 Referer 域名列表；空列表 = 仅允许本站引用 */
   refererAllowlist: z.array(z.string()).optional(),
-  /** 无 Referer 请求（直接打开/下载）是否放行，默认放行 */
+  /** 未提供浏览器同/跨站元数据的空 Referer 请求是否放行，默认放行 */
   allowEmptyReferer: z.boolean().optional(),
 });
 
@@ -528,6 +528,11 @@ export const DEFAULT_CONFIG: SystemConfig = {
   },
   imageHosting: {
     activeProvider: "r2-native",
+    linkAccess: {
+      mode: "protected",
+      refererAllowlist: [],
+      allowEmptyReferer: true,
+    },
     r2Native: {
       articleEnabled: true,
       commentEnabled: true,

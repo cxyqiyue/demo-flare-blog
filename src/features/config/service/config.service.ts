@@ -477,8 +477,8 @@ function hasLinkAccessModeChanged(
   nextConfig: SystemConfig | null | undefined,
 ) {
   return (
-    (currentConfig?.imageHosting?.linkAccess?.mode ?? "direct") !==
-    (nextConfig?.imageHosting?.linkAccess?.mode ?? "direct")
+    (currentConfig?.imageHosting?.linkAccess?.mode ?? "protected") !==
+    (nextConfig?.imageHosting?.linkAccess?.mode ?? "protected")
   );
 }
 

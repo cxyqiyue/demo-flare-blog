@@ -472,10 +472,14 @@ describe("MediaService external channels", () => {
   // ============================================
   // HuggingFace — datasets protocol full CRUD
   // ============================================
-  describe("huggingface", () => {
+  describe.each([
+    "protected",
+    "direct",
+  ] as const)("huggingface (%s)", (mode) => {
     beforeEach(async () => {
       await seedImageHosting({
         huggingface: HF_CONFIG,
+        linkAccess: { ...DEFAULT_CONFIG.imageHosting?.linkAccess, mode },
       });
     });
 
@@ -514,7 +518,11 @@ describe("MediaService external channels", () => {
         folder: "images",
       });
       expect(nested.files[0].key).toBe("images/a.png");
-      expect(nested.files[0].url).toContain("/resolve/main/images/a.png");
+      expect(nested.files[0].url).toBe(
+        mode === "protected"
+          ? "/media/file/huggingface/images/a.png"
+          : "https://huggingface.co/datasets/user/test-dataset/resolve/main/images/a.png",
+      );
     });
 
     it("should filter out folders whose path contains double slashes", async () => {
@@ -696,10 +704,11 @@ describe("MediaService external channels", () => {
   // ============================================
   // WebDAV — PROPFIND/MOVE full CRUD
   // ============================================
-  describe("webdav", () => {
+  describe.each(["protected", "direct"] as const)("webdav (%s)", (mode) => {
     beforeEach(async () => {
       await seedImageHosting({
         webdav: WEBDAV_CONFIG,
+        linkAccess: { ...DEFAULT_CONFIG.imageHosting?.linkAccess, mode },
       });
     });
 
@@ -725,7 +734,10 @@ describe("MediaService external channels", () => {
       });
       expect(result.files[0]).toMatchObject({
         key: "photos/sun.jpg",
-        url: "https://cdn-dav.example.com/photos/sun.jpg",
+        url:
+          mode === "protected"
+            ? "/media/file/webdav/photos/sun.jpg"
+            : "https://cdn-dav.example.com/photos/sun.jpg",
       });
       expect(result.folders[0].key).toBe("photos/sub/");
     });
