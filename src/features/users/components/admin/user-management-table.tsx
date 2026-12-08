@@ -275,9 +275,10 @@ const UserRow = ({
               {item.image ? (
                 <AvatarImage
                   src={item.image}
+                  name={item.name}
                   alt=""
                   className="size-full object-cover"
-                 />
+                />
               ) : (
                 item.name.slice(0, 1) || "?"
               )}
@@ -359,8 +360,9 @@ const UserRow = ({
                 {item.image ? (
                   <AvatarImage
                     src={item.image}
+                    name={item.name}
                     className="w-full h-full object-cover"
-                   />
+                  />
                 ) : (
                   <span className="text-[10px] font-mono">
                     {item.name.slice(0, 1) || "?"}
@@ -429,8 +431,9 @@ const UserRow = ({
                   {item.image ? (
                     <AvatarImage
                       src={item.image}
+                      name={item.name}
                       className="w-full h-full object-cover"
-                     />
+                    />
                   ) : (
                     <span className="text-[10px] font-mono">
                       {item.name.slice(0, 1) || "?"}
@@ -929,8 +932,9 @@ function FuwariUserRow({
             {item.image ? (
               <AvatarImage
                 src={item.image}
+                name={item.name}
                 className="w-full h-full object-cover rounded-xl"
-               />
+              />
             ) : (
               <span className="text-sm font-bold text-(--fuwari-primary)">
                 {item.name.slice(0, 1) || "?"}
@@ -997,8 +1001,9 @@ function FuwariUserRow({
               {item.image ? (
                 <AvatarImage
                   src={item.image}
+                  name={item.name}
                   className="w-full h-full object-cover rounded-xl"
-                 />
+                />
               ) : (
                 <span className="text-sm font-bold text-(--fuwari-primary)">
                   {item.name.slice(0, 1) || "?"}

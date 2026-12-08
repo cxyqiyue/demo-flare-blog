@@ -388,8 +388,9 @@ export const FriendLinkModerationTable = ({
                     {item.user?.image ? (
                       <AvatarImage
                         src={item.user.image}
+                        name={item.user.name}
                         className="w-full h-full object-cover"
-                       />
+                      />
                     ) : (
                       <span className="text-[10px] font-mono">
                         {item.user?.name.slice(0, 1) || "A"}
@@ -488,8 +489,9 @@ export const FriendLinkModerationTable = ({
                       {item.user?.image ? (
                         <AvatarImage
                           src={item.user.image}
+                          name={item.user.name}
                           className="w-full h-full object-cover"
-                         />
+                        />
                       ) : (
                         <span className="text-[10px] font-mono">
                           {item.user?.name.slice(0, 1) || "A"}
@@ -1577,9 +1579,10 @@ function FuwariFriendLinkModerationTable({
                       {item.user?.image ? (
                         <AvatarImage
                           src={item.user.image}
+                          name={item.user.name}
                           className="w-full h-full object-cover"
                           alt={item.user?.name || ""}
-                         />
+                        />
                       ) : (
                         <span className="text-xs font-bold fuwari-text-50">
                           {item.user?.name?.slice(0, 1) || "A"}
@@ -1682,9 +1685,10 @@ function FuwariFriendLinkModerationTable({
                         {item.user?.image ? (
                           <AvatarImage
                             src={item.user.image}
+                            name={item.user.name}
                             className="w-full h-full object-cover"
                             alt={item.user?.name || ""}
-                           />
+                          />
                         ) : (
                           <span className="text-xs font-bold fuwari-text-50">
                             {item.user?.name?.slice(0, 1) || "A"}
