@@ -29,6 +29,7 @@ import { Route as PublicUnsubscribeRouteImport } from './routes/_public/unsubscr
 import { Route as UserProfileRouteImport } from './routes/_user/profile'
 import { Route as UserSubmitFriendLinkRouteImport } from './routes/_user/submit-friend-link'
 import { Route as AdminIndexRouteImport } from './routes/admin/index'
+import { Route as AdminAgentGuideRouteImport } from './routes/admin/agent-guide'
 import { Route as AdminConnectionsRouteImport } from './routes/admin/connections'
 import { Route as AdminPostsRouteRouteImport } from './routes/admin/posts/route'
 import { Route as OauthConsentRouteImport } from './routes/oauth/consent'
@@ -142,6 +143,11 @@ const AdminIndexRoute = AdminIndexRouteImport.update({
   path: '/',
   getParentRoute: () => AdminRouteRoute,
 } as any)
+const AdminAgentGuideRoute = AdminAgentGuideRouteImport.update({
+  id: '/agent-guide',
+  path: '/agent-guide',
+  getParentRoute: () => AdminRouteRoute,
+} as any)
 const AdminConnectionsRoute = AdminConnectionsRouteImport.update({
   id: '/connections',
   path: '/connections',
@@ -236,6 +242,7 @@ export interface FileRoutesByFullPath {
   '/unsubscribe': typeof PublicUnsubscribeRoute
   '/profile': typeof UserProfileRoute
   '/submit-friend-link': typeof UserSubmitFriendLinkRoute
+  '/admin/agent-guide': typeof AdminAgentGuideRoute
   '/admin/connections': typeof AdminConnectionsRoute
   '/oauth/consent': typeof OauthConsentRoute
   '/admin/': typeof AdminIndexRoute
@@ -268,6 +275,7 @@ export interface FileRoutesByTo {
   '/unsubscribe': typeof PublicUnsubscribeRoute
   '/profile': typeof UserProfileRoute
   '/submit-friend-link': typeof UserSubmitFriendLinkRoute
+  '/admin/agent-guide': typeof AdminAgentGuideRoute
   '/admin/connections': typeof AdminConnectionsRoute
   '/oauth/consent': typeof OauthConsentRoute
   '/admin': typeof AdminIndexRoute
@@ -305,6 +313,7 @@ export interface FileRoutesById {
   '/_public/unsubscribe': typeof PublicUnsubscribeRoute
   '/_user/profile': typeof UserProfileRoute
   '/_user/submit-friend-link': typeof UserSubmitFriendLinkRoute
+  '/admin/agent-guide': typeof AdminAgentGuideRoute
   '/admin/connections': typeof AdminConnectionsRoute
   '/oauth/consent': typeof OauthConsentRoute
   '/_public/': typeof PublicIndexRoute
@@ -342,6 +351,7 @@ export interface FileRouteTypes {
     | '/unsubscribe'
     | '/profile'
     | '/submit-friend-link'
+    | '/admin/agent-guide'
     | '/admin/connections'
     | '/oauth/consent'
     | '/admin/'
@@ -374,6 +384,7 @@ export interface FileRouteTypes {
     | '/unsubscribe'
     | '/profile'
     | '/submit-friend-link'
+    | '/admin/agent-guide'
     | '/admin/connections'
     | '/oauth/consent'
     | '/admin'
@@ -410,6 +421,7 @@ export interface FileRouteTypes {
     | '/_public/unsubscribe'
     | '/_user/profile'
     | '/_user/submit-friend-link'
+    | '/admin/agent-guide'
     | '/admin/connections'
     | '/oauth/consent'
     | '/_public/'
@@ -576,6 +588,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/admin/'
       preLoaderRoute: typeof AdminIndexRouteImport
+      parentRoute: typeof AdminRouteRoute
+    }
+    '/admin/agent-guide': {
+      id: '/admin/agent-guide'
+      path: '/agent-guide'
+      fullPath: '/admin/agent-guide'
+      preLoaderRoute: typeof AdminAgentGuideRouteImport
       parentRoute: typeof AdminRouteRoute
     }
     '/admin/connections': {
@@ -764,6 +783,7 @@ const AdminPostsRouteRouteWithChildren = AdminPostsRouteRoute._addFileChildren(
 
 interface AdminRouteRouteChildren {
   AdminPostsRouteRoute: typeof AdminPostsRouteRouteWithChildren
+  AdminAgentGuideRoute: typeof AdminAgentGuideRoute
   AdminConnectionsRoute: typeof AdminConnectionsRoute
   AdminIndexRoute: typeof AdminIndexRoute
   AdminAnnouncementsIndexRoute: typeof AdminAnnouncementsIndexRoute
@@ -779,6 +799,7 @@ interface AdminRouteRouteChildren {
 
 const AdminRouteRouteChildren: AdminRouteRouteChildren = {
   AdminPostsRouteRoute: AdminPostsRouteRouteWithChildren,
+  AdminAgentGuideRoute: AdminAgentGuideRoute,
   AdminConnectionsRoute: AdminConnectionsRoute,
   AdminIndexRoute: AdminIndexRoute,
   AdminAnnouncementsIndexRoute: AdminAnnouncementsIndexRoute,
@@ -808,15 +829,11 @@ export const routeTree = rootRouteImport
   ._addFileTypes<FileRouteTypes>()
 
 import type { getRouter } from './router.tsx'
-
 import type { startInstance } from './start.ts'
-
 declare module '@tanstack/react-start' {
   interface Register {
     ssr: true
-
     router: Awaited<ReturnType<typeof getRouter>>
-
     config: Awaited<ReturnType<typeof startInstance.getOptions>>
   }
 }

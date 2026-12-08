@@ -59,7 +59,7 @@ export async function keyPrincipal(
   if (
     !key ||
     key.revoked_at !== null ||
-    key.expires_at <= Date.now() ||
+    (key.expires_at !== null && key.expires_at <= Date.now()) ||
     !constantTimeEqual(key.secret_hash, await digestSecret(token))
   )
     return null;
@@ -89,7 +89,7 @@ export async function keyPrincipal(
       userId: actor.id,
       createdAt,
       updatedAt: createdAt,
-      expiresAt: new Date(key.expires_at),
+      expiresAt: new Date(key.expires_at ?? 8640000000000000),
       ipAddress: null,
       userAgent: null,
       impersonatedBy: null,
@@ -120,7 +120,7 @@ export async function refreshMcpPrincipal(
     !key ||
     key.owner_id !== identity.ownerId ||
     key.revoked_at !== null ||
-    key.expires_at <= Date.now()
+    (key.expires_at !== null && key.expires_at <= Date.now())
   )
     return null;
   const binding = await new AutomationStore(env.DB).binding("key", key.id);
@@ -150,7 +150,7 @@ export async function refreshMcpPrincipal(
         userId: actor.id,
         createdAt,
         updatedAt: createdAt,
-        expiresAt: new Date(key.expires_at),
+        expiresAt: new Date(key.expires_at ?? 8640000000000000),
         ipAddress: null,
         userAgent: null,
         impersonatedBy: null,

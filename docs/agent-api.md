@@ -4,17 +4,65 @@ Post automation is available only to the current super-administrator. It reuses 
 
 ## Choose one mode
 
-Open **Admin → Agent connections** in the super-administrator browser. Select **API**, **MCP** or **Skill**; **Off** disables automation. The three enabled modes are mutually exclusive. Every selection advances a persisted generation using compare-and-swap, including selecting the same mode again. Existing keys, pending pairings, draft provenance and action approvals belong to their original mode/generation and cannot be reactivated or rebound after a selection changes.
+Choose **Agent Skill** first when your trusted local agent can install skills; choose **MCP** when it supports remote Streamable HTTP servers and custom Bearer headers; use **HTTP API** for a custom integration. The available client capabilities determine the choice. All three modes share the same Post permissions and human approvals.
+
+Open **Admin → Settings → Agent Skill** in the super-administrator browser. Select **API**, **MCP** or **Skill**; **Off** disables automation. Then open **Admin → Agent connections** to issue or pair a connection. The three enabled modes are mutually exclusive. Every selection advances a persisted generation using compare-and-swap, including selecting the same mode again. Existing keys, pending pairings, draft provenance and action approvals belong to their original mode/generation and cannot be reactivated or rebound after a selection changes.
 
 - API uses a scoped bearer key at `/api/v1`.
 - MCP uses a mode-bound bearer key at `/mcp` and exposes only Post editor tools.
 - Skill installs the repository's Post editing instructions and uses the same guarded HTTP operations as API, with a Skill-bound key. The install source is `https://github.com/cxyqiyue/demo-flare-blog`.
 
-Discover the HTTP contract at `GET /api/v1/spec`, then authenticate and read `GET /api/v1/capabilities`. Discovery lists browser connection controls separately; those controls are never advertised as bearer capabilities. An `available` operation still requires its current Save Token and any protected-Post action approval.
+For HTTP API and Skill mode, discover the HTTP contract at `GET /api/v1/spec`, then authenticate and read `GET /api/v1/capabilities`. MCP clients initialize the connection and read `tools/list` instead. Discovery lists browser connection controls separately; those controls are never advertised as bearer capabilities. An `available` operation still requires its current Save Token and any protected-Post action approval.
+
+## Install and connect
+
+### Agent Skill (recommended when supported)
+
+1. Review the [skill source](https://github.com/cxyqiyue/demo-flare-blog/blob/main/.agents/skills/demo-flare-blog/SKILL.md), then install it in your trusted local agent environment:
+
+   ```sh
+   npx skills add https://github.com/cxyqiyue/demo-flare-blog --skill demo-flare-blog --global
+   ```
+
+2. In **Admin → Settings → Agent Skill**, select and apply **Agent Skill**. Installation only adds instructions; it grants no site access. Run the same command again when you deliberately want to update the installed skill.
+3. Open **Admin → Agent connections**, choose a name, lifetime and the minimum scopes below, then create a key or a one-time pairing code. Give the exact blog origin and the pairing code to the intended local agent. The exchange instructions below use no browser cookies or Authorization header.
+4. Save the returned token in the agent's local credential store. Call `GET /api/v1/capabilities` with `Authorization: Bearer <key>` and require `mode: "skill"`. Read the current spec before editing a Post.
+
+### MCP (remote Streamable HTTP with Bearer)
+
+1. Apply **MCP** in **Admin → Settings → Agent Skill**, then issue a connection in **Admin → Agent connections**. A key issued in API or Skill mode cannot be reused.
+2. In your MCP client's server settings, add a **remote Streamable HTTP** server. Copy the exact address displayed by the blog, ending in `/mcp`. Use HTTPS for a remote blog; local HTTP is appropriate only for the explicitly identified development origin.
+3. Set the client's secret authentication/header field to `Authorization: Bearer <key>`. Keep the secret out of shared configuration files. The client must support both Streamable HTTP and a custom Bearer header; a URL-only connector cannot use this connection. Legacy OAuth authorizations do not grant these article tools.
+4. Connect, let the MCP client complete initialization, then inspect its `tools/list` result. Select the returned Post read tool first and use the advertised tool names and input schemas. Each Post write still needs its current `saveToken` and any required browser `approvalId`. Follow the client's connection diagnostics for transport errors; stop writes on authorization or mode errors.
+
+These are connection fields to enter in the client's UI, not a universal client configuration file or an assumed CLI command. A client without remote Streamable HTTP or secret Bearer-header support must use a supported Skill/API integration instead.
+
+### HTTP API (custom integrations)
+
+Apply **HTTP API**, issue an API-bound connection, and configure your HTTP client with the exact `{origin}/api/v1` base URL and the secret `Authorization: Bearer <key>` header. Disable automatic redirects and automatic mutation retries. Read the enveloped OpenAPI document (`data.paths` and `data.components.schemas`), then read `/capabilities` and require `mode: "api"`. Browser cookies cannot replace the Bearer credential. Start by reading a Post; publish only after the owner has requested that action.
+
+## Select the minimum scopes
+
+| Task | Scopes |
+| --- | --- |
+| Read Posts and revisions | `posts:read` |
+| Read existing Categories and Tags | `taxonomy:read` |
+| Write and review a Post using existing taxonomy | `posts:read`, `posts:write`, `taxonomy:read` |
+| Also upload images bound to that Post | Add `media:write`; uploads require both `media:write` and `posts:write` |
+
+Read-only scopes are selected initially. Select only what the task needs. `posts:write` does not authorize arbitrary historical edits; the protected-Post browser approval rules below still apply. No scope grants site administration or general media access.
 
 ## Issue or pair a connection
 
-Choose a connection name, the smallest useful scopes and a lifetime of 1–90 days; the default is 30 days. The only scopes are `posts:read`, `posts:write`, `taxonomy:read` and `media:write`. Read-only scopes are selected initially. An owner may have at most ten active keys. Copy a new token once into the local agent's credential store. Do not put it in URLs, repository files, prompts, logs, screenshots or browser localStorage. The server stores a SHA-256 digest and non-secret metadata, not a recoverable token.
+Choose a connection name, the smallest useful scopes and a lifetime. The browser offers 7 days, one month, six months, one year, permanent and a custom positive integer in days/months/years. A month is exactly 30 days and a year is exactly 365 days; the converted custom lifetime must not exceed 36500 days (100 years). The default is 30 days. The browser uses `expiresIn` for new requests:
+
+```json
+{"name":"Local writer","scopes":["posts:read","posts:write","taxonomy:read"],"expiresIn":{"unit":"months","value":6},"requestId":"<new-UUID>"}
+```
+
+For permanent credentials, use `"expiresIn":{"unit":"permanent"}` with no `value`. Finite values use `"unit":"days"`, `"months"` or `"years"` and an integer `value`. Existing clients may continue to send `lifetimeDays` from 1–90; when neither field is supplied, the default remains 30 days. Do not send `lifetimeDays` and `expiresIn` together. These creation fields apply to browser-issued keys and pairing requests; bearer credentials cannot issue connections. A permanent key has `expiresAt: null`; it remains revocable and subject to live owner, mode/generation, scope, Save Token and approval checks. Pairing codes and individual Post action approvals still expire after ten minutes, even when the resulting key is permanent.
+
+The only scopes are `posts:read`, `posts:write`, `taxonomy:read` and `media:write`. An owner may have at most ten active keys. Copy a new token once into the local agent's credential store. Do not put it in URLs, repository files, prompts, logs, screenshots or browser localStorage. The server stores a SHA-256 digest and non-secret metadata, not a recoverable token.
 
 Every request rechecks the owner, configured super-administrator identity, active ban, expiry, revocation and current mode/generation. A supplied Authorization header is authoritative; browser cookies cannot elevate it. A connection cannot select a mode, mint another key, approve a Post action, or create/manage pairings. The browser control plane rejects Authorization headers and requires a current same-origin browser session for writes. Owners retain list/revoke/receipt/cancel recovery for their own connections after demotion, subject to a valid, unbanned browser session.
 
@@ -29,7 +77,16 @@ Content-Type: application/json
 
 An atomic issuance batch admits one winner and records secret-free receipt metadata. Exchange rechecks the live owner and generation and revokes a newly issued key if delivery-time validation fails. A subsequent exchange cannot retrieve the token.
 
-**An interrupted response has an unknown outcome.** Query `POST /api/v1/pairing/status` with the original code and requestId. Browser creation uses `GET /api/v1/connections/receipts/{requestId}`. Neither returns a lost secret. Reconcile the connections before deliberately issuing a replacement; do not loop exchange or creation. If an issuance remains unresolved, the original owner can use `POST /connections/receipts/{requestId}/cancel`. Its durable tombstone blocks delayed creation, cancels the pairing and revokes a key already issued for that intent. An issued-but-lost token must be revoked and replaced deliberately.
+**An interrupted response has an unknown outcome.** Query `POST /api/v1/pairing/status` with the original code and requestId and no Authorization header or cookies. Do not repeat exchange with the same or a new request ID. Browser creation uses `GET /api/v1/connections/receipts/{requestId}`. Neither returns a lost secret.
+
+For a lost key or pairing response:
+
+1. Keep the original `requestId`. The connection page stores only this non-secret recovery ID in the current tab's session storage. Keep that tab open when possible, or use the retained ID with the browser receipt endpoint.
+2. In **Admin → Agent connections**, choose **Check receipt** and refresh your own connections. A `not_found` response is still unresolved: the original request may arrive later. Do not create a replacement yet.
+3. Choose **Cancel this request and any issued connection** if the secret/code was lost or the intent is unresolved. This calls `POST /api/v1/connections/receipts/{requestId}/cancel`. Its durable cancellation record blocks delayed issuance, cancels the pairing and revokes any key already issued for that intent. If cancellation itself times out, read the same receipt again until its outcome is known.
+4. After cancellation or deliberate revocation is confirmed, issue a replacement as a new explicit action with a new request ID. Tokens and pairing codes are never recovered from receipt metadata.
+
+After losing super-administrator eligibility, the original owner can still open `/admin/connections` using a valid, unbanned browser session to list/revoke their own connections, inspect/cancel their issuance receipts and cancel their own pending pairings. This recovery page does not grant settings, article reads, new connections, mode changes or approvals. If a receipt has already been resolved, use the listed key's **Revoke** button to disable a lost token. Article writes remain blocked by the live owner check.
 
 ## Edit one Post at a time
 

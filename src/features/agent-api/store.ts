@@ -17,7 +17,7 @@ export interface KeyRow {
   scopes: string;
   request_id: string;
   created_at: number;
-  expires_at: number;
+  expires_at: number | null;
   revoked_at: number | null;
   last_used_at: number | null;
 }
@@ -27,7 +27,7 @@ export interface PairRow {
   name: string;
   code_hash: string;
   scopes: string;
-  lifetime_days: number;
+  lifetime_days: number | null;
   request_id: string;
   claim_request_id: string | null;
   key_id: string | null;
@@ -122,7 +122,7 @@ export function pairDto(row: PairRow, now = Date.now()) {
 
 /** Guard each write using live D1 state, independently of cookie/session caches. */
 const LIVE_ACTOR = `(SELECT 1 FROM user u WHERE u.id = ? AND lower(trim(u.email)) = ? AND (COALESCE(u.banned, 0) = 0 OR (u.ban_expires IS NOT NULL AND u.ban_expires <= ?)))`;
-const ACTIVE_COUNT = `(SELECT count(*) FROM agent_api_keys k WHERE k.owner_id = ? AND k.revoked_at IS NULL AND k.expires_at > ?)`;
+const ACTIVE_COUNT = `(SELECT count(*) FROM agent_api_keys k WHERE k.owner_id = ? AND k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at > ?))`;
 const CANCELLED = `(SELECT 1 FROM agent_connection_cancellations WHERE owner_id = ? AND request_id = ?)`;
 export class AgentConnectionStore {
   constructor(
@@ -142,7 +142,7 @@ export class AgentConnectionStore {
   async listKeys(ownerId: string) {
     const rows = await this.db
       .prepare(
-        "SELECT * FROM agent_api_keys WHERE owner_id = ? ORDER BY (revoked_at IS NULL AND expires_at > ?) DESC, created_at DESC LIMIT 100",
+        "SELECT * FROM agent_api_keys WHERE owner_id = ? ORDER BY (revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?)) DESC, created_at DESC LIMIT 100",
       )
       .bind(ownerId, this.clock())
       .all<KeyRow>();
@@ -243,7 +243,7 @@ export class AgentConnectionStore {
           JSON.stringify(input.scopes),
           input.requestId,
           now,
-          now + input.lifetimeDays * KEY_LIFETIME_MS,
+          input.lifetimeDays === null ? null : now + input.lifetimeDays * KEY_LIFETIME_MS,
           ...this.live(ownerId, now),
           ownerId,
           now,
@@ -410,7 +410,7 @@ export class AgentConnectionStore {
             key.hash,
             `pair:${pair.id}`,
             now,
-            now + pair.lifetime_days * KEY_LIFETIME_MS,
+            pair.lifetime_days === null ? null : now + pair.lifetime_days * KEY_LIFETIME_MS,
             pair.id,
             requestId,
             ...this.live(pair.owner_id, now),

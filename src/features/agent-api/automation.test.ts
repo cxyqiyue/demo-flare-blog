@@ -181,6 +181,22 @@ describe("article automation persisted authorization", () => {
       store.recordDraft(await active("key-b"), postId),
     ).rejects.toMatchObject({ code: "DRAFT_PROVENANCE_REJECTED" });
   });
+  it("binds a permanent key, authorizes its draft long after finite expiry and invalidates it on generation change", async () => {
+    await seedKey("permanent");
+    await run("UPDATE agent_api_keys SET expires_at=NULL WHERE id='permanent'");
+    const permanent = await active("permanent");
+    await expect(store.binding("key", permanent.keyId)).resolves.toEqual({ mode: permanent.mode, generation: permanent.generation });
+    await store.recordDraft(permanent, postId);
+    now += 36501 * 86400000;
+    await expect(store.authorizeWrite(permanent, input())).resolves.toBeUndefined();
+    const grant = await store.approve(permanent, input());
+    expect(grant.expiresAt).toBe(now + APPROVAL_LIFETIME_MS);
+    await expect(store.authorizeWrite(permanent, input("update", { approvalId: grant.id }))).resolves.toBeUndefined();
+    const next = await store.setMode("skill", permanent.generation);
+    await expect(store.binding("key", permanent.keyId)).resolves.toBeNull();
+    await expect(store.bind("key", permanent.keyId, next)).rejects.toMatchObject({ code: "POLICY_CONFLICT" });
+    await expect(store.authorizeWrite(permanent, input())).rejects.toMatchObject({ code: "AUTOMATION_CONNECTION_INVALID" });
+  });
   it("never infers ownership from an author or timestamp without provenance", async () => {
     await expect(store.authorizeWrite(identity, input())).rejects.toMatchObject(
       { code: "APPROVAL_REQUIRED" },

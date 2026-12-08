@@ -1,3 +1,4 @@
+import { AvatarImage } from "@/components/ui/avatar-image";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
@@ -247,11 +248,11 @@ export function SideBar({
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-8 h-8 rounded-lg border border-border/50 overflow-hidden flex items-center justify-center bg-background">
                 {user?.image ? (
-                  <img
+                  <AvatarImage
                     src={user.image}
                     alt={user.name}
                     className="w-full h-full object-cover"
-                  />
+                   />
                 ) : (
                   <User size={14} className="text-muted-foreground" />
                 )}
@@ -336,11 +337,11 @@ function FuwariSidebar({
         <div className="flex items-center gap-3 mb-4">
           <div className="w-12 h-12 rounded-xl shrink-0 bg-(--fuwari-btn-regular-bg) overflow-hidden flex items-center justify-center">
             {user?.image ? (
-              <img
+              <AvatarImage
                 src={user.image}
                 alt={user.name || ""}
                 className="w-full h-full object-cover"
-              />
+               />
             ) : (
               <User size={20} className="fuwari-text-50" />
             )}
@@ -648,11 +649,11 @@ function FlareSidebar({
         <div className="flex items-center gap-2.5 rounded-[0.7rem] px-2 py-1.5">
           <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-black/[0.06] dark:bg-white/[0.09]">
             {user?.image ? (
-              <img
+              <AvatarImage
                 src={user.image}
                 alt={user.name || ""}
                 className="h-full w-full object-cover"
-              />
+               />
             ) : (
               <User size={14} className="text-muted-foreground" />
             )}

@@ -20,6 +20,8 @@ export const ROUTE_REGEXPS: Array<RegExp> = [
   /^\/unsubscribe\/?$/,
   /^\/profile\/?$/,
   /^\/submit-friend-link\/?$/,
+  /^\/admin\/agent-guide\/?$/,
+  /^\/admin\/connections\/?$/,
   /^\/oauth\/consent\/?$/,
   /^\/post\/[^/]+\/?$/,
   /^\/admin\/announcements\/?$/,

@@ -1,3 +1,4 @@
+import { Select } from "@/components/ui/select";
 import {
   useMutation,
   useQueryClient,
@@ -132,7 +133,7 @@ function DashboardOverview() {
           }
           actions={
             <>
-              <select
+              <Select
                 aria-label={m.admin_overview_traffic_title()}
                 value={range}
                 onChange={(event) =>
@@ -150,7 +151,7 @@ function DashboardOverview() {
                     {label}
                   </option>
                 ))}
-              </select>
+              </Select>
               <Button
                 type="button"
                 variant="outline"

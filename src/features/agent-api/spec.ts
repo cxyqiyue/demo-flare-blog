@@ -160,7 +160,7 @@ const key = z
     prefix: z.string(),
     scopes: z.array(Contracts.ScopeSchema),
     createdAt: z.number(),
-    expiresAt: z.number(),
+    expiresAt: z.number().nullable(),
     revokedAt: z.number().nullable(),
     lastUsedAt: z.number().nullable(),
   })
@@ -170,7 +170,7 @@ const pairing = z
     id: z.uuid(),
     name: z.string(),
     scopes: z.array(Contracts.ScopeSchema),
-    lifetimeDays: z.number().int().min(1).max(90),
+    lifetimeDays: z.number().int().min(1).max(Contracts.MAX_KEY_LIFETIME_DAYS).nullable(),
     state: z.enum([
       "pending",
       "claiming",

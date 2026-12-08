@@ -26,6 +26,21 @@ export const IdSchema = z
 export const SaveTokenSchema = z.string().min(1).max(256);
 export const RequestIdSchema = z.uuid();
 export const ApprovalIdSchema = z.uuid();
+export const MAX_KEY_LIFETIME_DAYS = 36500;
+export const KeyExpirySchema = z.union([
+  z.object({ unit: z.literal("permanent") }).strict(),
+  z.object({
+    unit: z.enum(["days", "months", "years"]),
+    value: z.number().int().min(1).max(MAX_KEY_LIFETIME_DAYS),
+  }).strict().refine(
+    ({ unit, value }) => value * (unit === "months" ? 30 : unit === "years" ? 365 : 1) <= MAX_KEY_LIFETIME_DAYS,
+    "Connection lifetime may not exceed 36500 days",
+  ),
+]);
+export function expiryDays(expiry: z.infer<typeof KeyExpirySchema>): number | null {
+  if (expiry.unit === "permanent") return null;
+  return expiry.value * (expiry.unit === "months" ? 30 : expiry.unit === "years" ? 365 : 1);
+}
 export const KeyInputSchema = z
   .object({
     name: z.string().trim().min(1).max(80),
@@ -35,10 +50,19 @@ export const KeyInputSchema = z
       .max(AGENT_SCOPES.length)
       .default(DEFAULT_AGENT_SCOPES)
       .transform((scopes) => [...new Set(scopes)]),
-    lifetimeDays: z.number().int().min(1).max(90).default(30),
+    lifetimeDays: z.number().int().min(1).max(90).optional(),
+    expiresIn: KeyExpirySchema.optional(),
     requestId: RequestIdSchema,
   })
-  .strict();
+  .strict()
+  .refine(
+    (input) => input.lifetimeDays === undefined || input.expiresIn === undefined,
+    "Choose lifetimeDays or expiresIn, not both",
+  )
+  .transform(({ expiresIn, lifetimeDays, ...input }) => ({
+    ...input,
+    lifetimeDays: expiresIn === undefined ? lifetimeDays ?? 30 : expiryDays(expiresIn),
+  }));
 export type KeyInput = z.infer<typeof KeyInputSchema>;
 export const PairExchangeSchema = z
   .object({

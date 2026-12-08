@@ -1,3 +1,4 @@
+import { Select } from "@/components/ui/select";
 import { Check, Copy, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useId, useState } from "react";
 import { m } from "@/paraglide/messages";
@@ -91,7 +92,7 @@ export function ArticleApprovalPanel({
   const currentKeys = keys.filter(
     (key) =>
       !key.revokedAt &&
-      key.expiresAt > Date.now() &&
+      (key.expiresAt === null || key.expiresAt > Date.now()) &&
       key.binding &&
       key.binding.mode === policy?.mode &&
       key.binding.generation === policy?.generation &&
@@ -279,7 +280,7 @@ export function ArticleApprovalPanel({
       <div className="mt-5 grid gap-4 sm:grid-cols-2">
         <label className="space-y-2 text-sm font-medium">
           {m.automation_approval_connection()}
-          <select
+          <Select
             value={keyId}
             className={connectionInput}
             disabled={busy}
@@ -294,11 +295,11 @@ export function ArticleApprovalPanel({
                 {key.name} · {key.prefix}…
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <label className="space-y-2 text-sm font-medium">
           {m.automation_approval_action()}
-          <select
+          <Select
             value={action}
             className={connectionInput}
             disabled={busy}
@@ -313,7 +314,7 @@ export function ArticleApprovalPanel({
                 {actionLabel(item)}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
       </div>
       {currentKeys.length === 0 ? (
@@ -362,7 +363,7 @@ export function ArticleApprovalPanel({
           {needsRevision ? (
             <label className="block space-y-2 text-sm font-medium">
               {m.automation_approval_revision()}
-              <select
+              <Select
                 value={revisionId}
                 className={connectionInput}
                 disabled={busy}
@@ -380,7 +381,7 @@ export function ArticleApprovalPanel({
                       : "—"}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
           ) : null}
           <label

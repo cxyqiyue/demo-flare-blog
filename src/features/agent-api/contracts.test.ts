@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
   AGENT_SCOPES,
+  expiryDays,
+  KeyExpirySchema,
   KeyInputSchema,
   ManualRevisionSchema,
   PostActionSchema,
@@ -132,6 +134,14 @@ describe("Post-only automation contracts", () => {
       requestId: crypto.randomUUID(),
     });
     expect(parsed.lifetimeDays).toBe(30);
+    expect(expiryDays({unit: "months", value: 6})).toBe(180);
+    expect(expiryDays({unit: "years", value: 1})).toBe(365);
+    expect(expiryDays({unit: "permanent"})).toBeNull();
+    expect(KeyInputSchema.parse({name:"legacy",requestId:crypto.randomUUID(),lifetimeDays:90}).lifetimeDays).toBe(90);
+    expect(KeyInputSchema.safeParse({name:"legacy",requestId:crypto.randomUUID(),lifetimeDays:91}).success).toBe(false);
+    expect(KeyInputSchema.safeParse({name:"permanent",requestId:crypto.randomUUID(),expiresIn:{unit:"permanent"}}).data?.lifetimeDays).toBeNull();
+    expect(KeyInputSchema.safeParse({name:"custom",requestId:crypto.randomUUID(),expiresIn:{unit:"years",value:2}}).data?.lifetimeDays).toBe(730);
+    expect(KeyExpirySchema.safeParse({unit:"years",value:101}).success).toBe(false);
     expect(parsed.scopes.every((scope) => scope.endsWith(":read"))).toBe(true);
     for (const lifetimeDays of [0, 91, 1.5])
       expect(

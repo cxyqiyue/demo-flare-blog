@@ -175,7 +175,7 @@ async function approvalIdentity(
     !key ||
     key.owner_id !== ownerId ||
     key.revoked_at !== null ||
-    key.expires_at <= Date.now() ||
+    (key.expires_at !== null && key.expires_at <= Date.now()) ||
     !binding
   )
     throw new AgentApiError(

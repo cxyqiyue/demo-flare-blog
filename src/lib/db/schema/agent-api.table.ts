@@ -37,7 +37,7 @@ export const AgentApiKeysTable = sqliteTable(
     scopes: text("scopes", { mode: "json" }).$type<string[]>().notNull(),
     requestId: text("request_id").notNull(),
     createdAt: integer("created_at").notNull(),
-    expiresAt: integer("expires_at").notNull(),
+    expiresAt: integer("expires_at"),
     revokedAt: integer("revoked_at"),
     lastUsedAt: integer("last_used_at"),
   },
@@ -46,7 +46,7 @@ export const AgentApiKeysTable = sqliteTable(
     uniqueIndex("agent_api_keys_receipt_idx").on(t.ownerId, t.requestId),
     check(
       "agent_api_keys_lifetime_check",
-      sql`${t.expiresAt} > ${t.createdAt} AND ${t.expiresAt} <= ${t.createdAt} + 7776000000`,
+      sql`${t.expiresAt} IS NULL OR (${t.expiresAt} > ${t.createdAt} AND ${t.expiresAt} <= ${t.createdAt} + 3153600000000)`,
     ),
   ],
 );
@@ -61,7 +61,7 @@ export const AgentPairingsTable = sqliteTable(
     name: text("name").notNull(),
     codeHash: text("code_hash").notNull(),
     scopes: text("scopes", { mode: "json" }).$type<string[]>().notNull(),
-    lifetimeDays: integer("lifetime_days").notNull(),
+    lifetimeDays: integer("lifetime_days"),
     requestId: text("request_id").notNull(),
     claimRequestId: text("claim_request_id"),
     keyId: text("key_id").references(() => AgentApiKeysTable.id, {
@@ -83,7 +83,7 @@ export const AgentPairingsTable = sqliteTable(
     index("agent_pairings_owner_idx").on(t.ownerId),
     check(
       "agent_pairings_lifetime_check",
-      sql`${t.lifetimeDays} BETWEEN 1 AND 90`,
+      sql`${t.lifetimeDays} IS NULL OR ${t.lifetimeDays} BETWEEN 1 AND 36500`,
     ),
     check(
       "agent_pairings_state_check",
