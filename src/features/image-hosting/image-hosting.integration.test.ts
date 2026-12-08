@@ -47,6 +47,29 @@ describe("ImageHostingService", () => {
     });
   }
 
+  async function expectArticleUploadLink(
+    result: Awaited<ReturnType<typeof ImageHostingService.uploadForArticle>>,
+    mode: "protected" | "direct",
+    provider: "imgbb" | "ffsky",
+    providerId: string,
+    directUrl: string,
+  ) {
+    const media = await adminContext.db.select().from(MediaTable);
+    expect(media).toHaveLength(1);
+    expect(media[0]).toMatchObject({ provider: providerId, url: directUrl });
+    expect(media[0].key).toMatch(
+      new RegExp(`^api-key/${provider}/[^/]+\\.png$`),
+    );
+    expect(unwrap(result)).toMatchObject({
+      mode: "image-hosting",
+      provider,
+      url:
+        mode === "protected"
+          ? `/media/file/${providerId}/${media[0].key}`
+          : directUrl,
+    });
+  }
+
   function makeFile(name = "test-image.png") {
     return new File(["fake image content"], name, { type: "image/png" });
   }
@@ -200,12 +223,16 @@ describe("ImageHostingService", () => {
       expect(fetchMock).not.toHaveBeenCalled();
     });
 
-    it("should upload to imgbb when only imgbb article is enabled", async () => {
+    it.each([
+      "protected",
+      "direct",
+    ] as const)("should upload to imgbb when only imgbb article is enabled (%s)", async (mode) => {
       const fetchMock = stubFetch({
         body: { data: { url: "https://i.ibb.co/xyz/file.png" }, success: true },
         status: 200,
       });
       await seedImageHosting({
+        linkAccess: { ...DEFAULT_CONFIG.imageHosting?.linkAccess, mode },
         activeProvider: null,
         apiProviders: [
           {
@@ -226,11 +253,13 @@ describe("ImageHostingService", () => {
         formData,
       );
 
-      expect(unwrap(result)).toMatchObject({
-        mode: "image-hosting",
-        provider: "imgbb",
-        url: "https://i.ibb.co/xyz/file.png",
-      });
+      await expectArticleUploadLink(
+        result,
+        mode,
+        "imgbb",
+        "imgbb-1",
+        "https://i.ibb.co/xyz/file.png",
+      );
 
       expect(fetchMock).toHaveBeenCalledTimes(1);
       expect(fetchMock.mock.calls[0][0]).toBe(IMGBB_API_ENDPOINT);
@@ -240,7 +269,10 @@ describe("ImageHostingService", () => {
       expect(form?.get("source")).toBeNull();
     });
 
-    it("should upload to ffsky when only ffsky article is enabled", async () => {
+    it.each([
+      "protected",
+      "direct",
+    ] as const)("should upload to ffsky when only ffsky article is enabled (%s)", async (mode) => {
       const fetchMock = stubFetch({
         body: {
           success: { code: 200, message: "ok" },
@@ -248,6 +280,7 @@ describe("ImageHostingService", () => {
         },
       });
       await seedImageHosting({
+        linkAccess: { ...DEFAULT_CONFIG.imageHosting?.linkAccess, mode },
         activeProvider: null,
         apiProviders: [
           {
@@ -269,11 +302,13 @@ describe("ImageHostingService", () => {
         formData,
       );
 
-      expect(unwrap(result)).toMatchObject({
-        mode: "image-hosting",
-        provider: "ffsky",
-        url: "https://pic.ffsky.net/u/123/file.png",
-      });
+      await expectArticleUploadLink(
+        result,
+        mode,
+        "ffsky",
+        "ffsky-1",
+        "https://pic.ffsky.net/u/123/file.png",
+      );
 
       expect(fetchMock).toHaveBeenCalledTimes(1);
       expect(fetchMock.mock.calls[0][0]).toBe(DEFAULT_FFSKY_API_ENDPOINT);
@@ -321,7 +356,10 @@ describe("ImageHostingService", () => {
       expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
-    it("should fail over to ffsky when imgbb fails and ffsky is enabled", async () => {
+    it.each([
+      "protected",
+      "direct",
+    ] as const)("should fail over to ffsky when imgbb fails and ffsky is enabled (%s)", async (mode) => {
       const fetchMock = vi.fn(async (url: string) => {
         if (url === IMGBB_API_ENDPOINT) {
           return new Response(
@@ -343,6 +381,7 @@ describe("ImageHostingService", () => {
       });
       vi.stubGlobal("fetch", fetchMock);
       await seedImageHosting({
+        linkAccess: { ...DEFAULT_CONFIG.imageHosting?.linkAccess, mode },
         activeProvider: null,
         apiProviders: [
           {
@@ -370,11 +409,13 @@ describe("ImageHostingService", () => {
         formData,
       );
 
-      expect(unwrap(result)).toMatchObject({
-        mode: "image-hosting",
-        provider: "ffsky",
-        url: "https://pic.ffsky.net/u/456/f.png",
-      });
+      await expectArticleUploadLink(
+        result,
+        mode,
+        "ffsky",
+        "ffsky-1",
+        "https://pic.ffsky.net/u/456/f.png",
+      );
       expect(fetchMock).toHaveBeenCalledTimes(2);
       expect(fetchMock.mock.calls[0][0]).toBe(IMGBB_API_ENDPOINT);
       expect(fetchMock.mock.calls[1][0]).toBe(DEFAULT_FFSKY_API_ENDPOINT);
