@@ -579,6 +579,7 @@ describe("MediaService S3 media library", () => {
           endpoint: "https://s3.example.com",
         }),
         "images/blog/a.png",
+        { method: "GET" },
       );
     });
 

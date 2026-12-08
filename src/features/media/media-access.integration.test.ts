@@ -116,6 +116,76 @@ describe("real Hono media routes with current D1 authorization", () => {
     noStore(allowed);
   });
 
+  it.each([
+    ["bytes=0-0", "s", "bytes 0-0/12"],
+    ["bytes=7-", "bytes", "bytes 7-11/12"],
+    ["bytes=-5", "bytes", "bytes 7-11/12"],
+    ["bytes=7-99", "bytes", "bytes 7-11/12"],
+  ])("serves authorized R2 range %s with safe metadata", async (range, body, contentRange) => {
+    authState.session = createMockSession({ user: { id: "media-owner", email: "media-owner@example.com" } });
+    for (const url of [path + "?width=400", "/media/file/r2/media-access/secret%20image.webp"]) {
+      const response = await testRequest(app, url, { headers: { Range: range } });
+      expect(response.status).toBe(206);
+      expect(response.headers.get("Content-Range")).toBe(contentRange);
+      expect(response.headers.get("Content-Length")).toBe(String(body.length));
+      expect(response.headers.get("Accept-Ranges")).toBe("bytes");
+      expect(response.headers.get("Content-Type")).toBe("image/webp");
+      expect(response.headers.get("ETag")).toMatch(/^".+"$/);
+      expect(response.headers.get("Last-Modified")).toBeTruthy();
+      expect(await response.text()).toBe(body);
+      noStore(response);
+    }
+  });
+
+  it.each(["bytes=12-", "bytes=99-100"])("returns a private 416 for %s", async (range) => {
+    authState.session = createMockSession({ user: { id: "media-owner", email: "media-owner@example.com" } });
+    const response = await testRequest(app, path, { headers: { Range: range } });
+    expect(response.status).toBe(416);
+    expect(response.headers.get("Content-Range")).toBe("bytes */12");
+    expect(await response.text()).toBe("");
+    noStore(response);
+  });
+
+  it("uses strong If-Range validators and falls back to the complete current object", async () => {
+    authState.session = createMockSession({ user: { id: "media-owner", email: "media-owner@example.com" } });
+    const head = await testRequest(app, path, { method: "HEAD" });
+    const etag = head.headers.get("ETag");
+    expect(etag).toBeTruthy();
+    for (const validator of [etag!, head.headers.get("Last-Modified")!]) {
+      const ranged = await testRequest(app, path, { headers: { Range: "bytes=0-0", "If-Range": validator } });
+      expect(ranged.status).toBe(206);
+      expect(await ranged.text()).toBe("s");
+      noStore(ranged);
+    }
+    for (const validator of ['"stale"', `W/${etag}`, "invalid-date"]) {
+      const full = await testRequest(app, path, { headers: { Range: "bytes=0-0", "If-Range": validator } });
+      expect(full.status).toBe(200);
+      expect(full.headers.get("Content-Range")).toBeNull();
+      expect(full.headers.get("Content-Length")).toBe("12");
+      expect(await full.text()).toBe("secret bytes");
+      noStore(full);
+    }
+  });
+
+  it("rejects unauthorized Range before any R2 head/get and HEAD never reads bytes", async () => {
+    const get = vi.spyOn(env.R2, "get");
+    const head = vi.spyOn(env.R2, "head");
+    const denied = await testRequest(app, path, { headers: { Range: "bytes=0-0" } });
+    expect(denied.status).toBe(404);
+    noStore(denied);
+    expect(get).not.toHaveBeenCalled();
+    expect(head).not.toHaveBeenCalled();
+    authState.session = createMockSession({ user: { id: "media-owner", email: "media-owner@example.com" } });
+    const allowed = await testRequest(app, path, { method: "HEAD", headers: { Range: "bytes=0-0" } });
+    expect(allowed.status).toBe(200);
+    expect(allowed.headers.get("Content-Length")).toBe("12");
+    expect(allowed.headers.get("Content-Range")).toBeNull();
+    expect(await allowed.text()).toBe("");
+    expect(get).not.toHaveBeenCalled();
+    expect(head).toHaveBeenCalledTimes(1);
+    noStore(allowed);
+  });
+
   it("accepts only a valid password grant and immediately revokes it after password changes", async () => {
     await db
       .update(PostsTable)

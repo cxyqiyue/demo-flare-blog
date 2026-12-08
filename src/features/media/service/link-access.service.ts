@@ -2,8 +2,8 @@
  * 图链访问控制（防盗链）服务。
  *
  * 访问模式（设置中配置）：
- * - direct（默认）：第三方渠道返回原始直链，R2 原生仍走 /images/*。
- * - protected：所有渠道统一经 Worker 校验 Referer 后提供内容——
+ * - direct：显式选择时第三方渠道返回原始直链，R2 原生仍走 /images/*。
+ * - protected（未配置时默认）：所有渠道统一经 Worker 校验来源后提供内容——
  *   · r2-native → /images/:key 直接拦截；
  *   · 其他渠道 → /media/file/:provider/:key 代理路由。
  *
@@ -23,10 +23,12 @@ import {
   fetchS3ImageStream,
   resolveValidatedS3Config,
   type S3Config,
+  type S3ReadOptions,
 } from "@/features/image-hosting/s3/s3-upload";
 import { MediaTable } from "@/lib/db/schema/media.table";
 import { err, ok, type Result } from "@/lib/errors";
 import { getMediaByKey } from "../data/media.data";
+import { parseByteRange } from "../utils/byte-range";
 import { normalizeMediaIdentity } from "../utils/post-media-access";
 import {
   mediaProviderIdentity,
@@ -50,15 +52,16 @@ export interface LinkAccessSettings {
  * 裸域名，都能正确匹配对应主机（含其子域名）。
  */
 function normalizeDomainEntry(raw: string): string {
-  const withoutWildcard = raw.trim().toLowerCase().startsWith("*.")
-    ? `*.${raw.trim().toLowerCase().slice(2)}`
-    : raw.trim().toLowerCase();
-  return withoutWildcard
-    .replace(/^https?:\/\//, "")
-    .split(/[/?#]/)[0]
-    .split(":")[0]
-    .replace(/^www\./, "")
-    .trim();
+  try {
+    const value = raw.trim();
+    if (!value) return "";
+    const url = new URL(value.includes("://") ? value : `https://${value}`);
+    if (!/^https?:$/.test(url.protocol) || url.username || url.password)
+      return "";
+    return url.hostname.toLowerCase().replace(/^www\./, "").replace(/\.$/, "");
+  } catch {
+    return "";
+  }
 }
 
 export function getLinkAccessSettings(
@@ -67,7 +70,7 @@ export function getLinkAccessSettings(
 ): LinkAccessSettings {
   const linkAccess = config?.imageHosting?.linkAccess;
   return {
-    mode: linkAccess?.mode === "protected" ? "protected" : "direct",
+    mode: linkAccess?.mode === "direct" ? "direct" : "protected",
     refererAllowlist: (linkAccess?.refererAllowlist ?? [])
       .map(normalizeDomainEntry)
       .filter(Boolean),
@@ -85,7 +88,8 @@ function hostMatchesEntry(host: string, entry: string): boolean {
  * 判断请求是否被防盗链策略放行：
  * - 同站引用（Referer 主机与请求主机一致，或命中站点自身域名集合）
  *   始终放行——博客自己的页面永远能加载自己的图；
- * - 空 Referer 按 allowEmptyReferer 设置（默认放行，兼容直接打开/下载）；
+ * - 无 Referer 的 same-origin 浏览器请求放行，cross-site 请求拒绝；
+ * - 其他空 Referer 按 allowEmptyReferer（默认放行）兼容直接打开/旧客户端；
  * - 其余外站需命中白名单域名（含子域名，www 与裸域名等价）。
  */
 export function isRefererAllowed(
@@ -93,22 +97,25 @@ export function isRefererAllowed(
   settings: LinkAccessSettings,
 ): boolean {
   const referer = request.headers.get("referer")?.trim();
-  if (!referer) return settings.allowEmptyReferer;
+  const fetchSite = request.headers.get("sec-fetch-site")?.trim().toLowerCase();
+  if (!referer) {
+    if (fetchSite === "same-origin") return true;
+    if (fetchSite === "cross-site") return false;
+    return settings.allowEmptyReferer;
+  }
 
   let refererHost: string;
   try {
-    // hostname 不含端口，避免同站经不同端口访问时被误判为外站
-    refererHost = new URL(referer).hostname.toLowerCase();
+    const url = new URL(referer);
+    if (!/^https?:$/.test(url.protocol) || url.username || url.password)
+      return false;
+    refererHost = normalizeDomainEntry(url.origin);
   } catch {
     return false;
   }
 
-  let selfHost: string;
-  try {
-    selfHost = new URL(request.url).hostname.toLowerCase();
-  } catch {
-    return false;
-  }
+  const selfHost = normalizeDomainEntry(new URL(request.url).origin);
+  if (!refererHost || !selfHost) return false;
   if (refererHost === selfHost) return true;
 
   if (
@@ -146,12 +153,9 @@ export function buildMediaAccessUrl(
     case "discord":
       return `${MEDIA_PROXY_PREFIX}/discord/${encodeURIComponent(key)}`;
     default: {
-      // 仅可回源的渠道支持代理；API-Key 图床（无存储凭据）始终直链
-      const proxyable =
-        providerLabel === "s3" ||
-        providerLabel === "huggingface" ||
-        providerLabel === "webdav";
-      if (settings.mode === "protected" && proxyable) {
+      // Registered API-key uploads use the same controlled route as storage-backed
+      // channels. The proxy verifies the registered URL and current identity.
+      if (settings.mode === "protected") {
         return `${MEDIA_PROXY_PREFIX}/${encodeURIComponent(providerLabel)}/${key
           .split("/")
           .map(encodeURIComponent)
@@ -170,13 +174,46 @@ function proxyError(reason: string, message: string): ProxyResolveError {
   return { reason, message };
 }
 
+/** Only these caller-owned fields may cross the media proxy boundary. */
+export type MediaProxyReadOptions = S3ReadOptions;
+
+function safeProxyReadOptions(options: MediaProxyReadOptions): MediaProxyReadOptions {
+  const method = options.method === "HEAD" ? "HEAD" : "GET";
+  if (method === "HEAD") return { method };
+  const range = typeof options.range === "string" && options.range.length <= 256
+    ? parseByteRange(options.range)?.header
+    : undefined;
+  if (!range) return { method };
+  const ifRange = options.ifRange;
+  if (ifRange != null && (
+    typeof ifRange !== "string" || ifRange.length > 256 ||
+    !(/^(?:"[\x21\x23-\x7e]*"|W\/"[\x21\x23-\x7e]*")$/.test(ifRange) ||
+      Number.isFinite(Date.parse(ifRange)))
+  )) return { method };
+  return { method, range, ...(ifRange != null ? { ifRange } : {}) };
+}
+
 async function fetchUpstream(
   url: string,
+  options: MediaProxyReadOptions,
   init?: RequestInit,
 ): Promise<Result<Response, ProxyResolveError>> {
   try {
-    const upstream = await fetch(url, init);
-    if (!upstream.ok || !upstream.body) {
+    const headers = new Headers(init?.headers);
+    if (options.range) headers.set("range", options.range);
+    if (options.range && options.ifRange) headers.set("if-range", options.ifRange);
+    const upstream = await fetch(url, {
+      ...init,
+      method: options.method,
+      headers,
+      credentials: "omit",
+      redirect: "error",
+    });
+    if (
+      ![200, 206, 416].includes(upstream.status) ||
+      (options.method !== "HEAD" && upstream.status !== 416 && !upstream.body)
+    ) {
+      await upstream.body?.cancel();
       return err(proxyError("UPSTREAM_FETCH_FAILED", "Upstream fetch failed"));
     }
     return ok(upstream);
@@ -193,6 +230,7 @@ async function fetchUpstream(
 async function resolveTelegramUpstream(
   config: SystemConfig | undefined,
   rawKey: string,
+  options: MediaProxyReadOptions,
 ): Promise<Result<Response, ProxyResolveError>> {
   const tg = config?.imageHosting?.telegram;
   if (!tg?.botToken?.trim() || !tg.chatId?.trim()) {
@@ -217,12 +255,13 @@ async function resolveTelegramUpstream(
   if (result.error) {
     return err(proxyError(result.error.reason, result.error.message));
   }
-  return fetchUpstream(result.data.url);
+  return fetchUpstream(result.data.url, options);
 }
 
 async function resolveDiscordUpstream(
   config: SystemConfig | undefined,
   key: string,
+  options: MediaProxyReadOptions,
 ): Promise<Result<Response, ProxyResolveError>> {
   const dc = config?.imageHosting?.discord;
   if (!dc?.botToken?.trim() || !dc.channelId?.trim()) {
@@ -245,7 +284,7 @@ async function resolveDiscordUpstream(
   if (result.error) {
     return err(proxyError(result.error.reason, result.error.message));
   }
-  return fetchUpstream(result.data.url);
+  return fetchUpstream(result.data.url, options);
 }
 
 function resolveS3ConfigForProxy(
@@ -257,12 +296,13 @@ function resolveS3ConfigForProxy(
 async function resolveS3Upstream(
   config: SystemConfig | undefined,
   key: string,
+  options: MediaProxyReadOptions,
 ): Promise<Result<Response, ProxyResolveError>> {
   const cfg = resolveS3ConfigForProxy(config);
   if (!cfg)
     return err(proxyError("PROVIDER_NOT_CONFIGURED", "S3 not configured"));
-  // 必须走 SigV4 签名回源：公开读 URL 对私有桶/虚拟主机型端点不可用（502 根因）
-  const result = await fetchS3ImageStream(cfg, key);
+  // 私有桶及虚拟主机型端点需要 SigV4 鉴权，不依赖公开读 URL。
+  const result = await fetchS3ImageStream(cfg, key, options);
   if (result.error) {
     return err(proxyError(result.error.reason, result.error.message));
   }
@@ -272,6 +312,7 @@ async function resolveS3Upstream(
 async function resolveHuggingFaceUpstream(
   config: SystemConfig | undefined,
   key: string,
+  options: MediaProxyReadOptions,
 ): Promise<Result<Response, ProxyResolveError>> {
   const hf = config?.imageHosting?.huggingface;
   if (!hf?.repo?.trim()) {
@@ -285,6 +326,7 @@ async function resolveHuggingFaceUpstream(
     : {};
   return fetchUpstream(
     HuggingFaceChannelApi.buildHfResolveUrl(hf.repo.trim(), key),
+    options,
     {
       headers,
     },
@@ -294,6 +336,7 @@ async function resolveHuggingFaceUpstream(
 async function resolveWebDavUpstream(
   config: SystemConfig | undefined,
   key: string,
+  options: MediaProxyReadOptions,
 ): Promise<Result<Response, ProxyResolveError>> {
   const dav = config?.imageHosting?.webdav;
   if (!dav?.baseUrl?.trim()) {
@@ -307,7 +350,7 @@ async function resolveWebDavUpstream(
     );
     headers.Authorization = `Basic ${credentials}`;
   }
-  return fetchUpstream(WebDavChannelApi.buildWebDavUrl(dav, key), {
+  return fetchUpstream(WebDavChannelApi.buildWebDavUrl(dav, key), options, {
     headers,
     redirect: "error",
   });
@@ -322,7 +365,9 @@ export async function resolveProxiedMedia(
   provider: string,
   key: string,
   expectedProviderIdentity?: string | null,
+  readOptions: MediaProxyReadOptions = {},
 ): Promise<Result<Response, ProxyResolveError>> {
+  const options = safeProxyReadOptions(readOptions);
   const identity = normalizeMediaIdentity(provider, key);
   if (!identity) return err(proxyError("INVALID_KEY", "Invalid media key"));
   const config = await ConfigService.getSystemConfig(context);
@@ -373,15 +418,15 @@ export async function resolveProxiedMedia(
 
   switch (provider) {
     case "telegram":
-      return resolveTelegramUpstream(config, key);
+      return resolveTelegramUpstream(config, key, options);
     case "discord":
-      return resolveDiscordUpstream(config, key);
+      return resolveDiscordUpstream(config, key, options);
     case "s3":
-      return resolveS3Upstream(config, key);
+      return resolveS3Upstream(config, key, options);
     case "huggingface":
-      return resolveHuggingFaceUpstream(config, key);
+      return resolveHuggingFaceUpstream(config, key, options);
     case "webdav":
-      return resolveWebDavUpstream(config, key);
+      return resolveWebDavUpstream(config, key, options);
     case "r2-native":
     case "r2":
       return err(
@@ -404,7 +449,7 @@ export async function resolveProxiedMedia(
       }
       if (!/^https?:$/.test(url.protocol) || url.username || url.password)
         return err(proxyError("INVALID_URL", "Invalid upstream URL"));
-      return fetchUpstream(url.href);
+      return fetchUpstream(url.href, options);
     }
   }
 }

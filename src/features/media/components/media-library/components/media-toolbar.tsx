@@ -1,3 +1,4 @@
+import { Select } from "@/components/ui/select";
 import {
   ArrowUpDown,
   CheckSquare,
@@ -294,7 +295,7 @@ export function MediaToolbar({
               />
               {m.media_filter_unused()}
             </label>
-            <select
+            <Select
               aria-label={m.media_sort_label()}
               value={`${sortBy}:${sortDir}`}
               onChange={(event) => {
@@ -315,7 +316,7 @@ export function MediaToolbar({
                   {option.label}
                 </option>
               ))}
-            </select>
+            </Select>
             <Button
               type="button"
               variant="outline"
@@ -347,7 +348,7 @@ export function MediaToolbar({
           </Button>
           {selectedCount ? (
             <>
-              <select
+              <Select
                 aria-label={m.media_copy_format_label()}
                 value={copyFormat}
                 onChange={(event) =>
@@ -360,7 +361,7 @@ export function MediaToolbar({
                     {format.label}
                   </option>
                 ))}
-              </select>
+              </Select>
               <Button
                 type="button"
                 variant="outline"

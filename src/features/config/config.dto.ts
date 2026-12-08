@@ -108,7 +108,7 @@ export function toAdminSystemConfigSummary(
         ),
         Boolean(imageHosting?.webdav?.baseUrl?.trim()),
       ].filter(Boolean).length,
-      protectedLinks: imageHosting?.linkAccess?.mode === "protected",
+      protectedLinks: imageHosting?.linkAccess?.mode !== "direct",
     },
     challenge: {
       provider,

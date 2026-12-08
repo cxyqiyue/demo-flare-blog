@@ -24,6 +24,11 @@ import {
   resolveMediaRequestContext,
 } from "@/features/media/service/media.service";
 import { canReadPostMedia } from "@/features/media/service/post-media-access.service";
+import {
+  matchesIfRange,
+  parseByteRange,
+  resolveByteRange,
+} from "@/features/media/utils/byte-range";
 import { parseManagedMediaUrl } from "@/features/media/utils/post-media-access";
 import navigationFaviconRoute from "@/features/navigation/api/hono/favicon.route";
 import postsAdjacentRoute from "@/features/posts/api/hono/posts.adjacent.route";
@@ -269,6 +274,60 @@ app.on(
   },
 );
 
+function mediaProxyResponse(request: Request, upstream: Response): Response {
+  const headers = new Headers();
+  for (const name of [
+    "content-type", "content-length", "etag", "last-modified", "accept-ranges",
+  ]) {
+    const value = upstream.headers.get(name);
+    if (value) headers.set(name, value);
+  }
+  const size = (value: string) => /^\d+$/.test(value) && Number.isSafeInteger(Number(value))
+    ? Number(value) : null;
+  const length = headers.get("content-length");
+  if (length !== null && size(length) === null)
+    throw new Error("Invalid media upstream Content-Length");
+  const modified = headers.get("last-modified");
+  const lastModified = modified ? new Date(modified) : undefined;
+  if (lastModified && !Number.isFinite(lastModified.getTime()))
+    throw new Error("Invalid media upstream Last-Modified");
+  if (![200, 206, 416].includes(upstream.status))
+    throw new Error("Unexpected media upstream status");
+  const contentRange = upstream.headers.get("content-range");
+  if (upstream.status !== 200) {
+    const parsed = parseByteRange(request.headers.get("range") ?? "");
+    if (request.method !== "GET" || !parsed || !matchesIfRange(
+      request.headers.get("if-range"), headers.get("etag") ?? undefined, lastModified,
+    )) throw new Error("Unsolicited media range response");
+    if (upstream.status === 206) {
+      const match = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(contentRange ?? "");
+      const total = match ? size(match[3]) : null;
+      const selected = total !== null ? resolveByteRange(parsed, total) : null;
+      if (!match || !selected || size(match[1]) !== selected.start ||
+        size(match[2]) !== selected.end ||
+        (length !== null && size(length) !== selected.length))
+        throw new Error("Invalid media upstream Content-Range");
+      headers.set("content-length", String(selected.length));
+    } else {
+      const match = /^bytes \*\/(\d+)$/.exec(contentRange ?? "");
+      const total = match ? size(match[1]) : null;
+      if (total === null || resolveByteRange(parsed, total))
+        throw new Error("Invalid media unsatisfiable Content-Range");
+      headers.set("content-length", "0");
+    }
+    headers.set("content-range", contentRange!);
+    headers.set("accept-ranges", "bytes");
+  } else if (contentRange) {
+    throw new Error("Unexpected media full response Content-Range");
+  }
+  if (request.method === "HEAD" || upstream.status === 416) {
+    void upstream.body?.cancel().catch(() => {});
+    return new Response(null, { status: upstream.status, headers });
+  }
+  if (!upstream.body) throw new Error("Missing media upstream body");
+  return new Response(upstream.body, { status: upstream.status, headers });
+}
+
 // Provider credentials remain entirely inside the Worker, after current Post access.
 app.on(
   ["GET", "HEAD"],
@@ -316,6 +375,12 @@ app.on(
         context,
         c.req.param("provider"),
         c.req.param("key"),
+        undefined,
+        {
+          method: c.req.method === "HEAD" ? "HEAD" : "GET",
+          range: c.req.header("range"),
+          ifRange: c.req.header("if-range"),
+        },
       );
       if (result.error) {
         console.error(
@@ -327,16 +392,12 @@ app.on(
         );
         return c.text("Upstream unavailable", 502);
       }
-      const upstream = result.data;
-      const headers = new Headers();
-      for (const name of ["content-type", "content-length", "etag"]) {
-        const value = upstream.headers.get(name);
-        if (value) headers.set(name, value);
+      try {
+        return mediaProxyResponse(c.req.raw, result.data);
+      } catch {
+        await result.data.body?.cancel().catch(() => {});
+        return c.text("Upstream unavailable", 502);
       }
-      return new Response(c.req.method === "HEAD" ? null : upstream.body, {
-        status: 200,
-        headers,
-      });
     } catch (error) {
       console.error(
         JSON.stringify({

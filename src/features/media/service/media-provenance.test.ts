@@ -395,9 +395,11 @@ describe("WebDAV authenticated proxy origin", () => {
     expect(fetch).toHaveBeenCalledExactlyOnceWith(
       "https://dav.test/private/root/folder/a%20b.png",
       {
-        headers: {
+        method: "GET",
+        headers: new Headers({
           Authorization: `Basic ${btoa("fixture-user:fixture-password")}`,
-        },
+        }),
+        credentials: "omit",
         redirect: "error",
       },
     );

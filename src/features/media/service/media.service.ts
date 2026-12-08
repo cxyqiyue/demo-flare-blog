@@ -53,6 +53,11 @@ import {
 } from "@/features/media/service/link-access.service";
 import { getImageDimensions } from "@/features/media/utils/image-dimensions";
 import {
+  matchesIfRange,
+  parseByteRange,
+  resolveByteRange,
+} from "@/features/media/utils/byte-range";
+import {
   buildTransformOptions,
   getBasename,
   getContentTypeFromKey,
@@ -1279,43 +1284,100 @@ export async function handleImageRequest(
   if (isPrivateTaskStorageKey(key)) {
     const headers = new Headers();
     applyMediaNoStoreHeaders(headers);
-    return new Response("Not Found", { status: 404, headers });
+    const body = request.method === "HEAD" ? null : "Not Found";
+    return new Response(body, { status: 404, headers });
   }
   const url = new URL(request.url);
   const searchParams = url.searchParams;
 
-  const serveOriginal = async () => {
-    const object = await env.R2.get(key);
-    if (!object) {
-      const headers = new Headers();
-      applyMediaNoStoreHeaders(headers);
-      return new Response("Image not found", { status: 404, headers });
-    }
-
-    const contentType =
-      object.httpMetadata?.contentType ||
-      getContentTypeFromKey(key) ||
-      "application/octet-stream";
-
+  const missingOriginal = () => {
     const headers = new Headers();
-    object.writeHttpMetadata(headers);
-    headers.set("Content-Type", contentType);
-    headers.set("ETag", object.httpEtag);
-
     applyMediaNoStoreHeaders(headers);
-    return new Response(request.method === "HEAD" ? null : object.body, {
+    return new Response(request.method === "HEAD" ? null : "Image not found", {
+      status: 404,
       headers,
     });
+  };
+  const originalHeaders = (source: R2Object) => {
+    const headers = new Headers();
+    source.writeHttpMetadata(headers);
+    headers.set(
+      "Content-Type",
+      source.httpMetadata?.contentType ||
+        getContentTypeFromKey(key) ||
+        "application/octet-stream",
+    );
+    headers.set("ETag", source.httpEtag);
+    headers.set("Last-Modified", source.uploaded.toUTCString());
+    headers.set("Accept-Ranges", "bytes");
+    applyMediaNoStoreHeaders(headers);
+    return headers;
+  };
+  const serveOriginal = async () => {
+    if (request.method === "HEAD") {
+      const head = await env.R2.head(key);
+      if (!head) return missingOriginal();
+      const headers = originalHeaders(head);
+      headers.set("Content-Length", String(head.size));
+      return new Response(null, { status: 200, headers });
+    }
+
+    const rangeHeader = request.headers.get("range");
+    const parsedRange = rangeHeader ? parseByteRange(rangeHeader) : null;
+    if (parsedRange) {
+      const head = await env.R2.head(key);
+      if (!head) return missingOriginal();
+      if (
+        matchesIfRange(
+          request.headers.get("if-range"),
+          head.httpEtag,
+          head.uploaded,
+        )
+      ) {
+        const bounds = resolveByteRange(parsedRange, head.size);
+        if (!bounds) {
+          const headers = originalHeaders(head);
+          headers.set("Content-Range", `bytes */${head.size}`);
+          headers.set("Content-Length", "0");
+          return new Response(null, { status: 416, headers });
+        }
+        const ranged = await env.R2.get(key, {
+          range: { offset: bounds.start, length: bounds.length },
+          onlyIf: { etagMatches: head.etag },
+        });
+        if (!ranged) return missingOriginal();
+        // An overwrite between HEAD and GET must not mix old range metadata
+        // with new bytes. A failed conditional read falls back to the full object.
+        if ("body" in ranged) {
+          const headers = originalHeaders(ranged);
+          headers.set("Content-Length", String(bounds.length));
+          headers.set(
+            "Content-Range",
+            `bytes ${bounds.start}-${bounds.end}/${head.size}`,
+          );
+          return new Response(ranged.body, { status: 206, headers });
+        }
+      }
+    }
+
+    const object = await env.R2.get(key);
+    if (!object) return missingOriginal();
+    const headers = originalHeaders(object);
+    headers.set("Content-Length", String(object.size));
+    return new Response(object.body, { status: 200, headers });
   };
 
   // 1. 防止循环调用 & 显式请求原图
   const viaHeader = request.headers.get("via");
   const isLoop = viaHeader && /image-resizing/.test(viaHeader);
   const wantsOriginal = searchParams.get("original") === "true";
+  const contentType = getContentTypeFromKey(key);
 
   if (
     options?.originalOnly ||
     request.method === "HEAD" ||
+    request.headers.has("range") ||
+    (contentType === undefined || !contentType.startsWith("image/")) ||
     isLoop ||
     wantsOriginal
   ) {

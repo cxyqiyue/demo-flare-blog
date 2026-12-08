@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { ImageLinkAccessConfigSchema } from "@/features/config/config.schema";
 import type { SystemConfig } from "@/features/config/config.schema";
 import {
   buildMediaAccessUrl,
@@ -15,13 +16,26 @@ function request(url: string, referer?: string): Request {
 }
 
 describe("getLinkAccessSettings", () => {
-  it("falls back to direct mode with sane defaults", () => {
+  it("defaults to protected mode while preserving empty-source compatibility", () => {
     expect(getLinkAccessSettings(undefined)).toEqual({
-      mode: "direct",
+      mode: "protected",
       refererAllowlist: [],
       allowEmptyReferer: true,
       ownDomains: [],
     });
+  });
+
+  it("preserves explicit direct and strict empty-source choices through schema parsing", () => {
+    const config = { imageHosting: { linkAccess: ImageLinkAccessConfigSchema.parse({
+      mode: "direct", allowEmptyReferer: false,
+    }) } } as SystemConfig;
+    expect(getLinkAccessSettings(config)).toMatchObject({ mode: "direct", allowEmptyReferer: false });
+    expect(ImageLinkAccessConfigSchema.parse({}).mode).toBeUndefined();
+  });
+
+  it("normalizes exact own domains, URLs, ports and invalid entries", () => {
+    expect(getLinkAccessSettings(undefined, [" https://www.Example.com:8443/blog/ ", "foo.test.", "[::1]:3000", "https://u:p@evil.test", "ftp://bad.test", "::bad"])
+      .ownDomains).toEqual(["example.com", "foo.test", "[::1]"]);
   });
 
   it("normalizes the allowlist entries", () => {
@@ -122,6 +136,28 @@ describe("isRefererAllowed", () => {
         allowEmptyReferer: false,
       }),
     ).toBe(false);
+  });
+
+  it.each([
+    ["same-origin", undefined, false, true],
+    ["cross-site", undefined, true, false],
+    ["none", undefined, true, true],
+    ["none", undefined, false, false],
+    ["same-site", "https://self.com/post", false, true],
+    ["cross-site", "https://example.com/post", false, true],
+    ["cross-site", "https://evil.com/post", true, false],
+    ["same-origin", "https://evil.com/post", true, false],
+    ["cross-site", "https://self.com/post", false, true],
+  ])("combines Fetch Metadata and Referer (%s, %s)", (site, referer, allowEmptyReferer, expected) => {
+    const headers = new Headers({ "sec-fetch-site": site });
+    if (referer) headers.set("referer", referer);
+    expect(isRefererAllowed(new Request("https://self.com/i.jpg", { headers }), {
+      ...base, allowEmptyReferer,
+    })).toBe(expected);
+  });
+
+  it.each(["ftp://self.com/file", "https://u:p@self.com/post", "https://self.com.evil.test/x", "https://example.com@evil.test/x"])("rejects invalid or deceptive Referer %s", (referer) => {
+    expect(isRefererAllowed(request("https://self.com/i.jpg", referer), base)).toBe(false);
   });
 
   it("matches allowlist entries including subdomains and wildcard entries", () => {
@@ -228,12 +264,11 @@ describe("buildMediaAccessUrl", () => {
     );
   });
 
-  it("never proxies api-key beds even in protected mode", () => {
-    expect(buildMediaAccessUrl(protectedMode, "imgbb", "x.jpg", DIRECT)).toBe(
-      DIRECT,
+  it.each(["imgbb", "custom-id"])("proxies registered %s instances in protected mode and preserves explicit direct mode", (provider) => {
+    const key = "folder/a b?#雪.jpg";
+    expect(buildMediaAccessUrl(protectedMode, provider, key, DIRECT)).toBe(
+      `/media/file/${provider}/folder/a%20b%3F%23%E9%9B%AA.jpg`,
     );
-    expect(
-      buildMediaAccessUrl(protectedMode, "custom-id", "x.jpg", DIRECT),
-    ).toBe(DIRECT);
+    expect(buildMediaAccessUrl(directMode, provider, key, DIRECT)).toBe(DIRECT);
   });
 });
