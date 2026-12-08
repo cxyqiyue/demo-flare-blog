@@ -624,6 +624,10 @@
     box-shadow 200ms ease,
     transform 200ms var(--flare-ease);
 }
+.flare-post-card .text-xs {
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
 @media (hover: hover) {
   .flare-post-card:hover {
     transform: translateY(-3px);
@@ -1151,7 +1155,7 @@ html {
 
     --ring: 240 10% 3.9%;
 
-    --destructive: 0 84.2% 60.2%;
+    --destructive: 0 73% 42%;
     --destructive-foreground: 0 0% 98%;
 
     --warning: 38 92% 50%;
