@@ -1,3 +1,4 @@
+import { AvatarImage } from "@/components/ui/avatar-image";
 import { Link, useLocation, useRouteContext } from "@tanstack/react-router";
 import { LogOut, Menu, Search, UserIcon, X } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
@@ -140,7 +141,7 @@ export function Navbar({
           className="flare-nav-brand flex min-h-11 min-w-0 items-center gap-2.5 rounded-full px-2 py-1"
         >
           {avatar ? (
-            <img
+            <AvatarImage
               src={avatar}
               alt=""
               width={28}
@@ -149,7 +150,7 @@ export function Navbar({
                 "h-7 w-7 shrink-0 rounded-full object-cover ring-1",
                 onBanner ? "ring-white/35" : "ring-border/70",
               )}
-            />
+             />
           ) : null}
           <span
             className={cn(
@@ -206,11 +207,11 @@ export function Navbar({
                 aria-label={m.profile_title()}
               >
                 {user.image ? (
-                  <img
+                  <AvatarImage
                     src={user.image}
                     alt={user.name}
                     className="h-full w-full object-cover"
-                  />
+                   />
                 ) : (
                   <div
                     className={cn(

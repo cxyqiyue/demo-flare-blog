@@ -11,7 +11,7 @@ import type {
 import { FRIEND_LINK_APPLY_RULES_MAX } from "@/features/config/config.schema";
 import { CONFIG_KEYS } from "@/features/config/queries";
 import { useSystemSetting } from "@/features/config/hooks/use-system-setting";
-import { isFuwari } from "@/lib/theme-mode";
+import { isFlare, isFuwari } from "@/lib/theme-mode";
 import { FRIEND_LINKS_KEYS } from "../../queries";
 
 const EMPTY_SITE_INFO = {
@@ -113,16 +113,21 @@ export function FriendLinksConfigEditor() {
 
   if (isLoading) {
     return (
-      <div className="py-24 flex items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
+      <div
+        role="status"
+        aria-busy="true"
+        className={isFlare ? "flare-admin-panel flare-admin-state font-sans text-sm leading-6" : "py-24 flex items-center justify-center"}
+      >
+        <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" aria-hidden="true" />
+        {isFlare && <span>正在加载友链配置…</span>}
       </div>
     );
   }
 
   if (!config) {
-    return <div role="alert" className="space-y-3 py-12 text-center">
-      <p>Unable to load friend link configuration.</p>
-      <Button type="button" onClick={() => void queryClient.refetchQueries({ queryKey: CONFIG_KEYS.system })}>Retry</Button>
+    return <div role="alert" className={isFlare ? "flare-admin-panel flare-admin-state font-sans text-sm leading-6" : "space-y-3 py-12 text-center"}>
+      <p>{isFlare ? "无法加载友链配置，请重试。" : "Unable to load friend link configuration."}</p>
+      <Button type="button" onClick={() => void queryClient.refetchQueries({ queryKey: CONFIG_KEYS.system })}>{isFlare ? "重试" : "Retry"}</Button>
     </div>;
   }
 
@@ -240,6 +245,72 @@ export function FriendLinksConfigEditor() {
               <Save size={14} strokeWidth={1.5} />
             )}
             <span>Save</span>
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  if (isFlare) {
+    return (
+      <div className="grid min-w-0 gap-4 font-sans lg:grid-cols-2">
+        <section className="flare-admin-panel space-y-5">
+          <div className="space-y-1">
+            <h2 className="text-lg font-semibold leading-7 text-foreground">本站信息</h2>
+            <p className="text-sm leading-6 text-muted-foreground">这些信息会展示给友链申请者。</p>
+          </div>
+          <div className="space-y-4">
+            <SiteInfoField label="名称" value={siteInfo.name} onChange={(v) => handleSiteInfoChange("name", v)} placeholder="站点或博主名称" />
+            <SiteInfoField label="地址" value={siteInfo.url} onChange={(v) => handleSiteInfoChange("url", v)} placeholder="https://example.com" />
+            <SiteInfoField label="描述" value={siteInfo.description} onChange={(v) => handleSiteInfoChange("description", v)} placeholder="一句话介绍你的站点" />
+            <SiteInfoField label="头像" value={siteInfo.avatar} onChange={(v) => handleSiteInfoChange("avatar", v)} placeholder="头像图片链接" />
+            <SiteInfoField label="邮箱" value={siteInfo.email} onChange={(v) => handleSiteInfoChange("email", v)} placeholder="联系邮箱" />
+          </div>
+        </section>
+
+        <section className="flare-admin-panel min-w-0 space-y-5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="space-y-1">
+              <h2 className="text-lg font-semibold leading-7 text-foreground">申请须知</h2>
+              <p className="text-sm leading-6 text-muted-foreground">支持 Markdown，最多 {FRIEND_LINK_APPLY_RULES_MAX} 条。</p>
+            </div>
+            <Button type="button" variant="outline" size="sm" onClick={addRule} disabled={applyRulesRemaining <= 0}>
+              <Plus size={16} aria-hidden="true" />
+              添加规则（剩余 {applyRulesRemaining} 条）
+            </Button>
+          </div>
+          {applyRules.length === 0 ? (
+            <div className="flare-admin-state rounded-xl border border-dashed border-(--flare-border) text-sm leading-6">
+              <p>还没有申请规则。</p>
+              <p>添加规则后，申请者会在此查看要求。</p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {applyRules.map((rule, index) => (
+                <div key={rule.id} className="flex min-w-0 items-start gap-3">
+                  <span className="mt-3 min-w-7 shrink-0 text-right text-sm leading-6 tabular-nums text-muted-foreground" aria-hidden="true">{index + 1}.</span>
+                  <textarea
+                    aria-label={`申请规则 ${index + 1}`}
+                    value={rule.content}
+                    onChange={(e) => handleRuleChange(rule.id, e.target.value)}
+                    rows={3}
+                    maxLength={1000}
+                    placeholder="Markdown 内容，如：需先添加本站链接后再申请"
+                    className="min-h-24 min-w-0 flex-1 resize-y rounded-xl border border-(--flare-border-strong) bg-(--flare-surface-elevated) px-3 py-2.5 text-base leading-6 text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:text-sm"
+                  />
+                  <Button type="button" variant="ghost" size="icon" className="mt-1" onClick={() => removeRule(rule.id)} aria-label={`删除申请规则 ${index + 1}`}>
+                    <Trash2 size={16} aria-hidden="true" />
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <div className="flex justify-end border-t border-(--flare-border) pt-4 lg:col-span-2">
+          <Button onClick={handleSave} disabled={isLoading || !isLoaded || saving}>
+            {saving ? <Loader2 size={16} className="animate-spin" aria-hidden="true" /> : <Save size={16} aria-hidden="true" />}
+            {saving ? "正在保存…" : "保存更改"}
           </Button>
         </div>
       </div>
@@ -403,6 +474,15 @@ function SiteInfoField({
   onChange: (value: string) => void;
   placeholder?: string;
 }) {
+  if (isFlare) {
+    return (
+      <label className="block space-y-2 text-sm font-medium leading-6 text-foreground">
+        <span>{label}</span>
+        <Input value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} />
+      </label>
+    );
+  }
+
   return (
     <div className="space-y-1.5">
       <label className="text-[10px] font-mono text-muted-foreground uppercase tracking-wider">

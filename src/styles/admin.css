@@ -226,8 +226,31 @@
   --admin-surface: var(--flare-surface);
   --admin-canvas: var(--flare-ground);
   background: var(--flare-ground);
+  font-family: var(--font-sans);
   font-size: 15px;
   line-height: 1.6;
+}
+
+/* Legacy admin captions must remain readable in Chinese at every viewport. */
+.flare-admin
+:is(
+  .text-\[8px\],
+  .text-\[9px\],
+  .text-\[10px\],
+  .text-\[11px\],
+  .text-\[12px\],
+  .text-\[13px\],
+  .text-xs
+) {
+  font-size: 0.875rem !important;
+  line-height: 1.5 !important;
+}
+
+.flare-admin
+  :is(button, input, select, textarea, label, th, h1, h2, h3):not(.font-mono) {
+  font-family: var(--font-sans);
+  letter-spacing: normal;
+  text-transform: none;
 }
 
 .flare-admin :is(input, textarea, select) {
@@ -259,22 +282,6 @@
 
 .flare-admin :is(.rounded-lg, .rounded-xl, .rounded-2xl)[class*="border"] {
   border-color: var(--flare-border);
-}
-
-.flare-admin
-  :is(
-    .rounded-lg,
-    .rounded-xl,
-    .rounded-2xl
-  )[class*="border"][class*="bg-background"],
-.flare-admin
-  :is(
-    .rounded-lg,
-    .rounded-xl,
-    .rounded-2xl
-  )[class*="border"][class*="bg-muted"] {
-  background-color: var(--flare-surface);
-  box-shadow: 0 1px 2px rgb(15 23 42 / 0.04);
 }
 
 .flare-admin table {
@@ -349,7 +356,7 @@
   padding: 0.15rem 0.65rem;
   background: var(--flare-surface-soft);
   color: hsl(var(--muted-foreground));
-  font-size: 0.75rem;
+  font-size: 0.875rem;
   font-variant-numeric: tabular-nums;
 }
 .flare-admin-page-actions {
@@ -572,7 +579,7 @@
     height: auto;
     min-height: 2.5rem;
     padding: 0.5rem 0.25rem;
-    font-size: 0.75rem;
+    font-size: 0.875rem;
     white-space: normal;
   }
   .flare-post-editor > .flare-admin-page-header .flare-admin-page-actions svg {

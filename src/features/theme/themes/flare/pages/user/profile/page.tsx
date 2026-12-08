@@ -1,3 +1,4 @@
+import { AvatarImage } from "@/components/ui/avatar-image";
 import { Link } from "@tanstack/react-router";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -21,7 +22,7 @@ export function ProfilePage({
   const sectionClassName = "flare-surface p-5 md:p-7 space-y-5";
 
   return (
-    <div className="flare-profile flare-enter flex flex-col w-full space-y-4 md:space-y-6">
+    <div className="flare-profile flare-enter flex w-full flex-col space-y-4 font-sans text-sm leading-relaxed md:space-y-6">
       <section className={sectionClassName}>
         <PageHeading
           title={m.profile_settings()}
@@ -34,7 +35,7 @@ export function ProfilePage({
             style={{ viewTransitionName: "user-avatar" }}
           >
             {user.image ? (
-              <img
+              <AvatarImage
                 src={user.image}
                 alt={user.name}
                 className="w-full h-full object-cover"
@@ -49,7 +50,7 @@ export function ProfilePage({
             <h2 className="text-lg md:text-xl font-semibold text-foreground truncate">
               {user.name}
             </h2>
-            <div className="flex flex-col gap-0.5 text-xs text-muted-foreground">
+            <div className="flex flex-col gap-0.5 text-sm text-muted-foreground">
               <span>
                 {user.role === "admin"
                   ? m.profile_role_admin()
@@ -79,7 +80,7 @@ export function ProfilePage({
               className={inputClassName}
             />
             {profileForm.errors.name && (
-              <span className="text-xs text-destructive">
+              <span className="text-sm text-destructive">
                 {profileForm.errors.name.message}
               </span>
             )}
@@ -99,7 +100,7 @@ export function ProfilePage({
               placeholder={m.profile_avatar_url_placeholder()}
             />
             {profileForm.errors.image && (
-              <span className="text-xs text-destructive">
+              <span className="text-sm text-destructive">
                 {profileForm.errors.image.message}
               </span>
             )}
@@ -134,7 +135,7 @@ export function ProfilePage({
               <span className="text-sm font-medium text-foreground block">
                 {m.profile_email_notify()}
               </span>
-              <span className="text-xs text-muted-foreground block">
+              <span className="text-sm text-muted-foreground block">
                 {m.profile_email_notify_desc()}
               </span>
             </div>
@@ -166,7 +167,7 @@ export function ProfilePage({
             <span className="text-sm font-medium text-foreground block">
               {m.profile_subscription_label()}
             </span>
-            <span className="text-xs text-muted-foreground block">
+            <span className="text-sm text-muted-foreground block">
               {subscription.available
                 ? m.profile_subscription_desc()
                 : m.profile_subscription_no_email()}
@@ -212,7 +213,7 @@ export function ProfilePage({
                 className={inputClassName}
               />
               {passwordForm.errors.currentPassword && (
-                <span className="text-xs text-destructive">
+                <span className="text-sm text-destructive">
                   {passwordForm.errors.currentPassword.message}
                 </span>
               )}
@@ -232,7 +233,7 @@ export function ProfilePage({
                 className={inputClassName}
               />
               {passwordForm.errors.newPassword && (
-                <span className="text-xs text-destructive">
+                <span className="text-sm text-destructive">
                   {passwordForm.errors.newPassword.message}
                 </span>
               )}
@@ -252,7 +253,7 @@ export function ProfilePage({
                 className={inputClassName}
               />
               {passwordForm.errors.confirmPassword && (
-                <span className="text-xs text-destructive">
+                <span className="text-sm text-destructive">
                   {passwordForm.errors.confirmPassword.message}
                 </span>
               )}

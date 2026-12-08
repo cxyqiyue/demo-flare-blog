@@ -1,3 +1,4 @@
+import { Select } from "@/components/ui/select";
 import { ArrowUpDown, Filter, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import Dropdown from "@/components/ui/dropdown";
@@ -59,7 +60,7 @@ export function PostsToolbar({
           />
         </label>
         <div className="flex flex-wrap items-center gap-2">
-          <select
+          <Select
             aria-label={m.admin_posts_filter_status()}
             value={status}
             onChange={(event) =>
@@ -72,8 +73,8 @@ export function PostsToolbar({
                 {labels[value]}
               </option>
             ))}
-          </select>
-          <select
+          </Select>
+          <Select
             aria-label={m.post_published_at()}
             value={sortBy}
             onChange={(event) =>
@@ -83,7 +84,7 @@ export function PostsToolbar({
           >
             <option value="updatedAt">{m.post_last_updated()}</option>
             <option value="publishedAt">{m.post_published_at()}</option>
-          </select>
+          </Select>
           <Button
             type="button"
             variant="outline"

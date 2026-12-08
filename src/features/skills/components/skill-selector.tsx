@@ -1,3 +1,4 @@
+import { Select } from "@/components/ui/select";
 import { useQuery } from "@tanstack/react-query";
 import { Check, ChevronDown, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -34,7 +35,7 @@ export function SkillSelector({ value, onChange }: SkillSelectorProps) {
 
   if (isFlare)
     return (
-      <select
+      <Select
         aria-label={m.editor_meta_skill()}
         value={value ?? ""}
         onChange={(event) =>
@@ -48,7 +49,7 @@ export function SkillSelector({ value, onChange }: SkillSelectorProps) {
             {skill.name}
           </option>
         ))}
-      </select>
+      </Select>
     );
 
   return (

@@ -14,7 +14,7 @@ import { authClient } from "@/lib/auth/auth.client";
 import { preferredScrollBehavior } from "@/lib/scroll-behavior";
 import { cn } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
-import { CommentEditor } from "./comment-editor";
+import { LazyCommentEditor as CommentEditor } from "./lazy-comment-editor";
 import { CommentList } from "./comment-list";
 import { CommentSectionSkeleton } from "./comment-section-skeleton";
 

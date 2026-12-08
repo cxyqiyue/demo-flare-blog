@@ -1,6 +1,6 @@
 import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis } from "recharts";
 import type { TrafficData } from "@/features/dashboard/dashboard.schema";
-import { isFuwari } from "@/lib/theme-mode";
+import { isFlare, isFuwari } from "@/lib/theme-mode";
 import { formatMonthDayTime } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
 
@@ -9,20 +9,24 @@ export function TrafficChart({ data }: { data: Array<TrafficData> }) {
     return <FuwariTrafficChart data={data} />;
   }
 
+  const chartColor = isFlare
+    ? "hsl(var(--primary))"
+    : "hsl(var(--foreground))";
+
   return (
-    <div className="w-full h-full">
+    <div className={isFlare ? "h-full w-full font-sans" : "w-full h-full"}>
       <ResponsiveContainer width="100%" height="100%">
         <AreaChart data={data}>
           <defs>
             <linearGradient id="colorViews" x1="0" y1="0" x2="0" y2="1">
               <stop
                 offset="0%"
-                stopColor="hsl(var(--foreground))"
+                stopColor={chartColor}
                 stopOpacity={0.1}
               />
               <stop
                 offset="100%"
-                stopColor="hsl(var(--foreground))"
+                stopColor={chartColor}
                 stopOpacity={0}
               />
             </linearGradient>
@@ -33,15 +37,31 @@ export function TrafficChart({ data }: { data: Array<TrafficData> }) {
               if (active && payload.length) {
                 const point = payload[0].payload as TrafficData;
                 return (
-                  <div className="bg-background border border-border/50 p-3 text-xs shadow-none">
-                    <div className="text-[10px] font-mono text-muted-foreground uppercase tracking-wider mb-1">
+                  <div
+                    className={isFlare
+                      ? "rounded-xl border border-(--flare-border) bg-(--flare-surface-elevated) p-4 text-sm font-sans shadow-(--flare-shadow-float)"
+                      : "bg-background border border-border/50 p-3 text-xs shadow-none"}
+                  >
+                    <div
+                      className={isFlare
+                        ? "mb-1 text-sm leading-6 text-muted-foreground"
+                        : "text-[10px] font-mono text-muted-foreground uppercase tracking-wider mb-1"}
+                    >
                       {formatMonthDayTime(point.date)}
                     </div>
                     <div className="flex items-center gap-2">
-                      <span className="text-lg font-serif font-medium text-foreground">
+                      <span
+                        className={isFlare
+                          ? "text-xl font-semibold tabular-nums text-foreground"
+                          : "text-lg font-serif font-medium text-foreground"}
+                      >
                         {point.views}
                       </span>
-                      <span className="text-[9px] text-muted-foreground">
+                      <span
+                        className={isFlare
+                          ? "text-sm text-muted-foreground"
+                          : "text-[9px] text-muted-foreground"}
+                      >
                         {m.admin_overview_chart_views()}
                       </span>
                     </div>
@@ -59,7 +79,7 @@ export function TrafficChart({ data }: { data: Array<TrafficData> }) {
           <Area
             type="monotone"
             dataKey="views"
-            stroke="hsl(var(--foreground))"
+            stroke={chartColor}
             strokeWidth={1.5}
             fillOpacity={1}
             fill="url(#colorViews)"

@@ -18,13 +18,13 @@ import {
   formatBytes,
   formatNumber,
 } from "@/features/cloudflare-usage/service/cloudflare-usage.service";
-import { isFuwari } from "@/lib/theme-mode";
+import { isFlare, isFuwari } from "@/lib/theme-mode";
 import { cn } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
 
 function getPercentageColor(pct: number) {
-  if (pct >= 90) return "text-red-500";
-  if (pct >= 70) return "text-amber-500";
+  if (pct >= 90) return isFlare ? "text-red-700 dark:text-red-300" : "text-red-500";
+  if (pct >= 70) return isFlare ? "text-amber-800 dark:text-amber-300" : "text-amber-500";
   return "text-muted-foreground";
 }
 
@@ -81,19 +81,19 @@ function ServiceCard({
   if (service.error) {
     return (
       <div
-        className="space-y-3 p-4 border border-red-500/30 bg-red-500/5"
+        className={isFlare ? "min-w-0 space-y-3 rounded-xl border border-red-500/30 bg-red-500/5 p-4 font-sans" : "space-y-3 p-4 border border-red-500/30 bg-red-500/5"}
         title={service.error}
       >
         <div className="flex items-center justify-between">
-          <span className="text-xs font-mono uppercase tracking-wider text-muted-foreground">
+          <span className={isFlare ? "text-sm font-semibold leading-6 text-foreground" : "text-xs font-mono uppercase tracking-wider text-muted-foreground"}>
             {getCloudflareServiceLabel(service.service, service.displayName)}
           </span>
           <AlertTriangle size={12} className="text-red-500" />
         </div>
-        <div className="text-sm font-serif text-red-500">
+        <div className={isFlare ? "text-sm font-medium text-destructive" : "text-sm font-serif text-red-500"}>
           {m.cloudflare_usage_fetch_failed()}
         </div>
-        <p className="text-[10px] text-muted-foreground line-clamp-2 break-all">
+        <p className={isFlare ? "break-words text-sm leading-6 text-muted-foreground" : "text-[10px] text-muted-foreground line-clamp-2 break-all"}>
           {service.error}
         </p>
       </div>
@@ -104,11 +104,11 @@ function ServiceCard({
 
   return (
     <div
-      className="space-y-3 p-4 border border-border/20 bg-muted/10"
+      className={isFlare ? "min-w-0 space-y-3 rounded-xl border border-(--flare-border) bg-(--flare-surface-soft) p-4 font-sans" : "space-y-3 p-4 border border-border/20 bg-muted/10"}
       title={description}
     >
       <div className="flex items-center justify-between">
-        <span className="text-xs font-mono uppercase tracking-wider text-muted-foreground">
+        <span className={isFlare ? "text-sm font-semibold leading-6 text-foreground" : "text-xs font-mono uppercase tracking-wider text-muted-foreground"}>
           {getCloudflareServiceLabel(service.service, service.displayName)}
         </span>
         <span
@@ -122,7 +122,7 @@ function ServiceCard({
       </div>
 
       {description && (
-        <p className="text-[10px] leading-relaxed text-muted-foreground line-clamp-2 min-h-[2em]">
+        <p className={isFlare ? "text-sm leading-6 text-muted-foreground" : "text-[10px] leading-relaxed text-muted-foreground line-clamp-2 min-h-[2em]"}>
           {description}
         </p>
       )}
@@ -130,10 +130,10 @@ function ServiceCard({
       <UsageBar percentage={service.percentage} />
 
       <div className="flex items-baseline justify-between">
-        <span className="text-sm font-serif text-foreground">
+        <span className={isFlare ? "text-base font-semibold tabular-nums text-foreground" : "text-sm font-serif text-foreground"}>
           {formatValue(service.used, service.unit)}
         </span>
-        <span className="text-[10px] text-muted-foreground">
+        <span className={isFlare ? "text-sm leading-6 text-muted-foreground" : "text-[10px] text-muted-foreground"}>
           / {formatLimit(service.limit, service.unit)}
         </span>
       </div>
@@ -143,7 +143,7 @@ function ServiceCard({
 
 export function CloudflareUsageDashboard() {
   const queryClient = useQueryClient();
-  const { data, isLoading, isFetching } = useQuery(cloudflareUsageQuery);
+  const { data, isLoading, isFetching, isError } = useQuery(cloudflareUsageQuery);
   const { data: alertData } = useQuery(cloudflareAlertQuery);
 
   // 强制刷新：删除服务端 KV 缓存后重新拉取 Cloudflare Analytics
@@ -174,14 +174,31 @@ export function CloudflareUsageDashboard() {
   }
 
   if (isLoading) {
+    if (isFlare) {
+      return (
+        <div role="status" aria-busy="true" className="flare-admin-panel space-y-4 font-sans">
+          <div className="space-y-2">
+            <Skeleton className="h-6 w-48 rounded-lg" />
+            <Skeleton className="h-4 w-64 max-w-full rounded-lg" />
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            {Array.from({ length: 8 }).map((_, i) => (
+              <div key={i} className="space-y-3 rounded-xl border border-(--flare-border) bg-(--flare-surface-soft) p-4">
+                <div className="flex justify-between gap-3"><Skeleton className="h-5 w-28 rounded-md" /><Skeleton className="h-5 w-12 rounded-md" /></div>
+                <Skeleton className="h-4 w-full rounded-md" />
+                <Skeleton className="h-2 w-full rounded-full" />
+                <div className="flex justify-between"><Skeleton className="h-5 w-16 rounded-md" /><Skeleton className="h-4 w-20 rounded-md" /></div>
+              </div>
+            ))}
+          </div>
+        </div>
+      );
+    }
     return (
       <div className="space-y-6">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {Array.from({ length: 10 }).map((_, i) => (
-            <div
-              key={i}
-              className="h-36 border border-border/20 bg-muted/10 animate-pulse"
-            />
+            <div key={i} className="h-36 border border-border/20 bg-muted/10 animate-pulse" />
           ))}
         </div>
       </div>
@@ -190,28 +207,34 @@ export function CloudflareUsageDashboard() {
 
   if (services.length === 0) {
     return (
-      <div className="flex items-center justify-center p-12 border border-border/20 bg-muted/10">
-        <div className="text-center space-y-2">
-          <p className="text-sm text-muted-foreground">
-            {m.cloudflare_usage_empty()}
+      <div className={isFlare ? "flare-admin-panel flare-admin-state font-sans text-sm leading-6" : "flex items-center justify-center p-12 border border-border/20 bg-muted/10"} role={isFlare && isError ? "alert" : undefined}>
+        <div className="space-y-2 text-center">
+          <p className={isFlare ? "font-medium text-foreground" : "text-sm text-muted-foreground"}>
+            {isFlare && isError ? m.cloudflare_usage_fetch_failed() : m.cloudflare_usage_empty()}
           </p>
-          <p className="text-xs text-muted-foreground">
-            {m.cloudflare_usage_setup_hint()}
+          <p className={isFlare ? "text-sm leading-6 text-muted-foreground" : "text-xs text-muted-foreground"}>
+            {isFlare && isError ? m.cloudflare_usage_retry_help() : m.cloudflare_usage_setup_hint()}
           </p>
+          {isFlare && isError && (
+            <Button type="button" variant="outline" onClick={() => refreshMutation.mutate()} disabled={isRefreshing}>
+              <RefreshCw size={16} className={cn(isRefreshing && "animate-spin")} aria-hidden="true" />
+              重试
+            </Button>
+          )}
         </div>
       </div>
     );
   }
 
   return (
-    <div className="space-y-8 animate-in fade-in slide-in-from-bottom-2 duration-700">
+    <div className={isFlare ? "flare-admin-panel space-y-5 font-sans" : "space-y-8 animate-in fade-in slide-in-from-bottom-2 duration-700"}>
       {/* Header */}
       <div className="flex items-center justify-between">
         <div className="space-y-1">
-          <h3 className="text-lg font-serif font-medium text-foreground">
+          <h3 className={isFlare ? "text-lg font-semibold tabular-nums text-foreground" : "text-lg font-serif font-medium text-foreground"}>
             {m.cloudflare_usage_title()}
           </h3>
-          <p className="text-xs text-muted-foreground">
+          <p className={isFlare ? "text-sm leading-6 text-muted-foreground" : "text-xs text-muted-foreground"}>
             {m.cloudflare_usage_period()}
             {" · "}
             {m.cloudflare_usage_updated_at({
@@ -221,9 +244,9 @@ export function CloudflareUsageDashboard() {
         </div>
         <div className="flex items-center gap-3">
           {alertsCount > 0 && (
-            <div className="flex items-center gap-2 px-3 py-1.5 border border-amber-500/30 bg-amber-500/10">
+            <div className={isFlare ? "inline-flex items-center gap-2 rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-2" : "flex items-center gap-2 px-3 py-1.5 border border-amber-500/30 bg-amber-500/10"}>
               <AlertTriangle size={12} className="text-amber-500" />
-              <span className="text-xs text-amber-500 font-mono">
+              <span className={isFlare ? "text-sm font-medium text-amber-800 dark:text-amber-300" : "text-xs text-amber-500 font-mono"}>
                 {m.cloudflare_usage_above_threshold({ count: alertsCount })}
               </span>
             </div>
@@ -233,7 +256,7 @@ export function CloudflareUsageDashboard() {
             size="sm"
             onClick={() => refreshMutation.mutate()}
             disabled={isRefreshing}
-            className="rounded-none border-border/30 text-xs font-mono uppercase tracking-wider"
+            className={isFlare ? "gap-2" : "rounded-none border-border/30 text-xs font-mono uppercase tracking-wider"}
           >
             <RefreshCw
               size={12}
@@ -253,8 +276,8 @@ export function CloudflareUsageDashboard() {
 
       {/* Chart */}
       {services.length > 0 && (
-        <div className="border border-border/20 bg-muted/10 p-6">
-          <h4 className="text-sm font-medium text-foreground mb-4">
+        <div className={isFlare ? "min-w-0 rounded-xl border border-(--flare-border) bg-(--flare-surface-soft) p-4 sm:p-5" : "border border-border/20 bg-muted/10 p-6"}>
+          <h4 className={isFlare ? "mb-4 text-base font-semibold leading-7 text-foreground" : "text-sm font-medium text-foreground mb-4"}>
             {m.cloudflare_usage_comparison()}
           </h4>
           <div className="h-48">
@@ -291,12 +314,12 @@ export function CloudflareUsageDashboard() {
                     if (active && payload?.length) {
                       const point = payload[0].payload;
                       return (
-                        <div className="bg-background border border-border/50 p-3 text-xs shadow-none">
-                          <div className="text-[10px] font-mono text-muted-foreground uppercase tracking-wider mb-1">
+                        <div className={isFlare ? "rounded-xl border border-(--flare-border) bg-(--flare-surface-elevated) p-4 text-sm font-sans shadow-(--flare-shadow-float)" : "bg-background border border-border/50 p-3 text-xs shadow-none"}>
+                          <div className={isFlare ? "mb-1 text-sm leading-6 text-muted-foreground" : "text-[10px] font-mono text-muted-foreground uppercase tracking-wider mb-1"}>
                             {point.name}
                           </div>
                           <div className="flex items-center gap-2">
-                            <span className="text-lg font-serif font-medium text-foreground">
+                            <span className={isFlare ? "text-lg font-semibold tabular-nums text-foreground" : "text-lg font-serif font-medium text-foreground"}>
                               {point.value.toFixed(1)}%
                             </span>
                           </div>

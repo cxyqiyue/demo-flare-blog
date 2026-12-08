@@ -19,6 +19,7 @@ const queries = vi.hoisted(() => ({
       | Array<{ id: number; name: string; postCount: number }>
       | undefined,
     isPending: false,
+    isSuccess: false,
     isError: false,
     isFetching: false,
     refetch: vi.fn(),
@@ -28,6 +29,7 @@ const queries = vi.hoisted(() => ({
       | Array<{ id: number; name: string; postCount: number }>
       | undefined,
     isPending: false,
+    isSuccess: false,
     isError: false,
     isFetching: false,
     refetch: vi.fn(),
@@ -124,6 +126,7 @@ beforeEach(() => {
   for (const query of Object.values(queries)) {
     query.data = undefined;
     query.isPending = false;
+    query.isSuccess = false;
     query.isError = false;
     query.isFetching = false;
     query.refetch.mockReset();
@@ -331,14 +334,29 @@ describe("Flare search discovery", () => {
 });
 
 describe("Flare taxonomy recovery", () => {
-  it("hides successful empty categories and filters categories with no public posts", () => {
+  it.each(["categories", "tags"] as const)("keeps %s loading distinct from successful empty", (kind) => {
+    queries[kind].isPending = true;
+    const view = render(createElement(IndexWidgets));
+    const region = screen.getByRole("region", { name: `${kind}_title` });
+    expect(within(region).getByRole("status").textContent).toBe("posts_loading");
+    expect(within(region).queryByText(`${kind}_empty`)).toBeNull();
+    queries[kind].isPending = false;
+    queries[kind].isSuccess = true;
+    queries[kind].data = [];
+    view.rerender(createElement(IndexWidgets));
+    expect(within(region).getByRole("status").textContent).toBe(`${kind}_empty`);
+    expect(within(region).queryByRole("alert")).toBeNull();
+  });
+
+  it("shows successful empty categories and filters categories with no public posts", () => {
+    queries.categories.isSuccess = true;
     queries.categories.data = [
       { id: 1, name: "No public posts", postCount: 0 },
     ];
     const view = render(createElement(IndexWidgets));
-    expect(
-      screen.queryByRole("region", { name: "categories_title" }),
-    ).toBeNull();
+    const region = screen.getByRole("region", { name: "categories_title" });
+    expect(within(region).getByRole("status").textContent).toBe("categories_empty");
+    expect(within(region).queryByRole("link")).toBeNull();
     queries.categories.data.push({
       id: 2,
       name: "Public category",

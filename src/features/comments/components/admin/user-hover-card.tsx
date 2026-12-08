@@ -1,3 +1,4 @@
+import { AvatarImage } from "@/components/ui/avatar-image";
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import {
   HoverCard,
@@ -54,11 +55,11 @@ export function UserHoverCard({ user, children }: UserHoverCardProps) {
               </div>
               <div className="w-12 h-12 rounded-xl overflow-hidden shrink-0 bg-(--fuwari-btn-regular-bg)">
                 {user.image ? (
-                  <img
+                  <AvatarImage
                     src={user.image}
                     className="w-full h-full object-cover"
                     alt={user.name}
-                  />
+                   />
                 ) : (
                   <div className="w-full h-full flex items-center justify-center text-lg font-bold fuwari-text-50">
                     {user.name.slice(0, 1)}
@@ -132,11 +133,11 @@ export function UserHoverCard({ user, children }: UserHoverCardProps) {
             </div>
             <div className="w-14 h-14 border border-border transition-all duration-700 bg-muted">
               {user.image ? (
-                <img
+                <AvatarImage
                   src={user.image}
                   className="w-full h-full object-cover"
                   alt={user.name}
-                />
+                 />
               ) : (
                 <div className="w-full h-full flex items-center justify-center font-mono text-xs">
                   {user.name.slice(0, 1)}

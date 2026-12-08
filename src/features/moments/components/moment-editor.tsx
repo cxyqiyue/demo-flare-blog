@@ -31,6 +31,7 @@ import { Button } from "@/components/ui/button";
 import { getMomentExtensions } from "@/features/moments/components/moment-editor-config";
 import { useMarkdownMode } from "@/lib/markdown/markdown-mode";
 import { createMarkdownPasteHandler } from "@/lib/markdown/markdown-paste-handler";
+import { isFlare } from "@/lib/theme-mode";
 import { m } from "@/paraglide/messages";
 
 interface MomentEditorProps {
@@ -61,9 +62,11 @@ const ToolbarButton = ({
   <button
     type="button"
     onClick={onClick}
+    aria-label={label}
+    aria-pressed={isActive}
     title={label}
     className={clsx(
-      "p-1.5 shrink-0 rounded-sm transition-all duration-200 flex items-center justify-center",
+      isFlare ? "min-h-11 min-w-11 shrink-0 rounded-xl p-2 transition-colors flex items-center justify-center" : "p-1.5 shrink-0 rounded-sm transition-all duration-200 flex items-center justify-center",
       isActive
         ? "bg-foreground text-background"
         : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
@@ -256,7 +259,7 @@ export function MomentEditor({
   };
 
   return (
-    <div className="relative border border-border/20 bg-muted/5 rounded-sm transition-colors duration-300 hover:border-border/40 focus-within:border-border/50 focus-within:bg-background overflow-hidden">
+    <div className={isFlare ? "flare-content-editor relative overflow-hidden rounded-2xl border border-border bg-card focus-within:ring-2 focus-within:ring-ring/20" : "relative border border-border/20 bg-muted/5 rounded-sm transition-colors duration-300 hover:border-border/40 focus-within:border-border/50 focus-within:bg-background overflow-hidden"}>
       <input
         ref={fileInputRef}
         type="file"
@@ -409,7 +412,7 @@ export function MomentEditor({
               icon={FileText}
               label={m.editor_mode_rich()}
             />
-            <span className="text-[10px] font-mono text-muted-foreground/40 tracking-widest uppercase">
+            <span className={isFlare ? "text-sm font-sans text-muted-foreground tracking-normal normal-case" : "text-[10px] font-mono text-muted-foreground/40 tracking-widest uppercase"}>
               {m.editor_mode_markdown()}
             </span>
           </div>
@@ -417,14 +420,18 @@ export function MomentEditor({
             value={markdownText}
             onChange={(event) => handleMarkdownChange(event.target.value)}
             placeholder={m.moments_composer_placeholder()}
+            aria-label={m.moments_composer_placeholder()}
             spellCheck={false}
-            className="min-h-[120px] w-full bg-transparent px-3 py-3 text-sm leading-relaxed text-foreground focus:outline-none placeholder:text-muted-foreground/30 font-mono resize-y"
+            className={clsx(
+              "min-h-[120px] w-full bg-transparent px-3 py-3 text-sm leading-relaxed text-foreground focus:outline-none resize-y",
+              isFlare ? "font-sans placeholder:text-muted-foreground" : "font-mono placeholder:text-muted-foreground/30",
+            )}
           />
         </>
       )}
 
       <div className="flex items-center justify-between px-4 pb-2 pt-2 border-t border-border/10">
-        <div className="text-[10px] font-mono text-muted-foreground/30 tracking-widest pl-2">
+        <div className={isFlare ? "text-sm font-sans text-muted-foreground tracking-normal pl-2" : "text-[10px] font-mono text-muted-foreground/30 tracking-widest pl-2"}>
           {m.comments_editor_support_markdown()}
         </div>
         <div className="flex items-center gap-4">
@@ -435,7 +442,7 @@ export function MomentEditor({
                 sessionRef.current += 1;
                 onCancel();
               }}
-              className="text-[10px] uppercase tracking-widest text-muted-foreground/60 hover:text-foreground transition-colors"
+              className={isFlare ? "min-h-11 text-sm font-sans normal-case tracking-normal text-muted-foreground hover:text-foreground transition-colors" : "text-[10px] uppercase tracking-widest text-muted-foreground/60 hover:text-foreground transition-colors"}
             >
               {m.comments_editor_cancel()}
             </button>
@@ -449,7 +456,7 @@ export function MomentEditor({
               converting
             }
             onClick={handleSubmit}
-            className="h-8 px-4 text-[10px] font-bold uppercase tracking-widest flex items-center gap-2"
+            className={isFlare ? "min-h-11 px-4 text-sm font-sans font-bold normal-case tracking-normal flex items-center gap-2" : "h-8 px-4 text-[10px] font-bold uppercase tracking-widest flex items-center gap-2"}
           >
             <span>
               {isSubmitting || converting

@@ -49,7 +49,7 @@ const InsertModalInternal: React.FC<InsertModalProps> = ({
       classNames={{
         overlay: "bg-background/90 p-4 backdrop-blur-md md:p-6",
         header: "items-center border-border/10 px-4 py-6 sm:px-8 sm:py-6",
-        title: "text-xs font-mono font-normal leading-normal tracking-widest uppercase",
+        title: "text-sm font-sans font-normal leading-normal tracking-normal normal-case",
         content: "p-4 sm:p-8",
       }}
     >
@@ -57,7 +57,7 @@ const InsertModalInternal: React.FC<InsertModalProps> = ({
         <div className="space-y-3 group">
           <label
             htmlFor={inputId}
-            className="text-[10px] font-mono text-muted-foreground uppercase tracking-widest group-focus-within:text-foreground transition-colors"
+            className="text-sm font-sans text-muted-foreground normal-case tracking-normal group-focus-within:text-foreground transition-colors"
           >
             {type === "IMAGE"
               ? m.comments_editor_modal_image_label()
@@ -76,7 +76,7 @@ const InsertModalInternal: React.FC<InsertModalProps> = ({
               }
             }}
             placeholder="https://..."
-            className="w-full bg-transparent border-0 border-b border-border/40 text-foreground font-mono text-sm py-2 focus:border-foreground focus:outline-none transition-all placeholder:text-muted-foreground/20 rounded-none shadow-none"
+            className="w-full bg-transparent border-0 border-b border-border/40 text-foreground font-sans text-sm py-2 focus:border-foreground focus:outline-none transition-all placeholder:text-muted-foreground rounded-none shadow-none"
           />
         </div>
 
@@ -84,7 +84,7 @@ const InsertModalInternal: React.FC<InsertModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="text-[10px] font-mono font-bold uppercase tracking-widest text-muted-foreground hover:text-foreground transition-colors"
+            className="text-sm font-sans font-bold normal-case tracking-normal text-muted-foreground hover:text-foreground transition-colors"
           >
             {m.comments_editor_modal_cancel()}
           </button>
@@ -94,7 +94,7 @@ const InsertModalInternal: React.FC<InsertModalProps> = ({
             disabled={type === "LINK"
               ? !inputUrl.trim() && !initialUrl.trim()
               : !inputUrl.trim()}
-            className="text-[10px] font-mono font-bold uppercase tracking-widest text-foreground hover:opacity-70 transition-opacity disabled:opacity-30 disabled:cursor-not-allowed"
+            className="text-sm font-sans font-bold normal-case tracking-normal text-foreground hover:opacity-70 transition-opacity disabled:opacity-30 disabled:cursor-not-allowed"
           >
             {type === "LINK" && !inputUrl.trim() && initialUrl.trim()
               ? m.comments_editor_modal_remove_link()

@@ -1,5 +1,7 @@
+import { Select } from "@/components/ui/select";
 import type { ComponentProps } from "react";
 import { Button } from "@/components/ui/button";
+import DatePicker from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { SkillSelector } from "@/features/skills/components/skill-selector";
 import { TagSelector } from "@/features/tags/components/tag-selector";
@@ -16,7 +18,7 @@ export function FlareEditorMetadata(
       <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
         <label className="space-y-2 text-sm font-medium">
           <span>{m.editor_meta_status()}</span>
-          <select
+          <Select
             className="min-h-10 w-full rounded-xl border border-border bg-background px-3"
             value={post.status}
             onChange={(event) =>
@@ -25,11 +27,11 @@ export function FlareEditorMetadata(
           >
             <option value="draft">{m.editor_status_draft()}</option>
             <option value="published">{m.editor_status_published()}</option>
-          </select>
+          </Select>
         </label>
         <label className="space-y-2 text-sm font-medium">
           <span>{m.editor_meta_visibility()}</span>
-          <select
+          <Select
             className="min-h-10 w-full rounded-xl border border-border bg-background px-3"
             value={post.visibility}
             onChange={(event) =>
@@ -41,12 +43,12 @@ export function FlareEditorMetadata(
             <option value="public">{m.editor_visibility_public()}</option>
             <option value="private">{m.editor_visibility_private()}</option>
             <option value="password">{m.editor_visibility_password()}</option>
-          </select>
+          </Select>
         </label>
         <label className="space-y-2 text-sm font-medium">
           <span>{m.editor_meta_author()}</span>
           {props.canEditAuthor ? (
-            <select
+            <Select
               className="min-h-10 w-full rounded-xl border border-border bg-background px-3"
               value={post.authorId ?? ""}
               onChange={(event) => {
@@ -67,7 +69,7 @@ export function FlareEditorMetadata(
                   {author.name}
                 </option>
               ))}
-            </select>
+            </Select>
           ) : (
             <span className="block py-2 text-muted-foreground">
               {post.author || "—"}
@@ -76,13 +78,12 @@ export function FlareEditorMetadata(
         </label>
         <label className="space-y-2 text-sm font-medium">
           <span>{m.editor_meta_published_at()}</span>
-          <Input
-            type="date"
+          <DatePicker
             value={post.publishedAt ? toLocalDateString(post.publishedAt) : ""}
-            onChange={(event) =>
+            onChange={(date) =>
               onPostChange({
-                publishedAt: event.target.value
-                  ? new Date(`${event.target.value}T12:00:00Z`)
+                publishedAt: date
+                  ? new Date(`${date}T12:00:00Z`)
                   : null,
               })
             }

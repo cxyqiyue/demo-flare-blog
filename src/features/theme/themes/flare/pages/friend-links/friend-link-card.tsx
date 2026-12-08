@@ -1,3 +1,4 @@
+import { AvatarImage } from "@/components/ui/avatar-image";
 import type { PublicFriendLink } from "@/features/friend-links/friend-links.schema";
 
 interface FriendLinkCardProps {
@@ -20,12 +21,12 @@ export function FriendLinkCard({ link }: FriendLinkCardProps) {
       {/* Logo */}
       <div className="shrink-0 w-11 h-11 rounded-xl bg-muted/30 border border-border/40 flex items-center justify-center overflow-hidden">
         {link.logoUrl ? (
-          <img
+          <AvatarImage
             src={link.logoUrl}
             alt={link.siteName}
             className="w-full h-full object-cover transition-all duration-300"
             loading="lazy"
-          />
+           />
         ) : (
           <span className="text-sm font-semibold text-muted-foreground/70">
             {link.siteName.slice(0, 1)}

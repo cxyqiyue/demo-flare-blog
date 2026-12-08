@@ -434,7 +434,7 @@ describe.each([
     );
   });
 
-  it("does not close a reopened edit session when the cancelled request completes", async () => {
+  it("blocks reopening until a cancelled request settles and permits a fresh edit session", async () => {
     const pending = deferred<MomentUpdateReceipt>();
     const onUpdate = vi.fn(() => pending.promise);
     const view = render(
@@ -450,23 +450,25 @@ describe.each([
     );
     openEdit(view.container);
     await ready("rich");
+    const oldBody = body("rich");
     submit();
     await waitFor(() => expect(onUpdate).toHaveBeenCalledOnce());
     fireEvent.click(
       screen.getByRole("button", { name: "comments_editor_cancel" }),
     );
-    {
-      const edit = view.container
-        .querySelector("svg.lucide-pencil")
-        ?.closest("button");
-      expect(edit?.disabled).toBe(true);
-      await act(async () =>
-        pending.resolve({ saved: true, saveToken: "cancelled-token" }),
-      );
-    }
-    openEdit(view.container);
+    await waitFor(() => expect(oldBody.isConnected).toBe(false));
+    const edit = screen.getByRole<HTMLButtonElement>("button", {
+      name: "announcements_actions_edit",
+    });
+    expect(edit.disabled).toBe(true);
+    await act(async () =>
+      pending.resolve({ saved: true, saveToken: "cancelled-token" }),
+    );
+    await waitFor(() => expect(edit.disabled).toBe(false));
+    await act(async () => fireEvent.click(edit));
     await ready("rich");
-    typeBody("rich", "new session");
+    expect(body("rich")).not.toBe(oldBody);
+    await act(async () => typeBody("rich", "new session"));
     expect(body("rich").value).toBe("new session");
     expect(screen.getByLabelText("moments_video_input_label")).toBeTruthy();
   });

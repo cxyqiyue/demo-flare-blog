@@ -85,7 +85,7 @@ export function ExpandableContent({
           type="button"
           aria-expanded={expanded}
           onClick={() => setExpanded(!expanded)}
-          className="mt-1 text-xs text-muted-foreground hover:text-primary font-medium hover:underline flex items-center gap-1"
+          className="mt-1 text-sm text-muted-foreground hover:text-primary font-medium hover:underline flex items-center gap-1"
         >
           {expanded ? m.common_collapse() : m.common_expand_all()}
         </button>

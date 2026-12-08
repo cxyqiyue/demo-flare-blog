@@ -1,7 +1,7 @@
 import type { JSONContent } from "@tiptap/react";
 import clsx from "clsx";
 import { m } from "@/paraglide/messages";
-import { CommentEditor } from "./comment-editor";
+import { LazyCommentEditor as CommentEditor } from "./lazy-comment-editor";
 
 interface CommentReplyFormProps {
   parentUserName: string;
@@ -26,10 +26,10 @@ export const CommentReplyForm = ({
       )}
     >
       <div className="mb-2 flex items-center gap-2">
-        <span className="text-[10px] font-mono text-muted-foreground uppercase tracking-wider">
+        <span className="text-sm font-sans text-muted-foreground normal-case tracking-normal">
           {m.comments_item_reply()}
         </span>
-        <span className="text-xs font-medium text-primary">
+        <span className="text-sm font-medium text-primary">
           @{parentUserName}
         </span>
       </div>

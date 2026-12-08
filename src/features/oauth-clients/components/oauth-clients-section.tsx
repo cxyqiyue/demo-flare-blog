@@ -27,7 +27,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { OAUTH_MANAGED_SCOPES } from "@/features/oauth-provider/oauth-provider.shared";
-import { isFuwari } from "@/lib/theme-mode";
+import { isFlare, isFuwari } from "@/lib/theme-mode";
 import { formatDate } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
 import { useOAuthClients } from "../hooks/use-oauth-clients";
@@ -57,6 +57,25 @@ function MCPEndpointCard({ endpoint }: { endpoint: string }) {
       toast.error("Failed to copy");
     }
   };
+
+  if (isFlare) {
+    return (
+      <Card className="flare-admin-panel space-y-4 font-sans">
+        <CardHeader className="p-0">
+          <CardTitle className="text-base leading-7">{m.settings_mcp_endpoint_label()}</CardTitle>
+          <CardDescription className="text-sm leading-6">{m.settings_mcp_endpoint_desc?.() || "使用此地址连接博客的 MCP 客户端。"}</CardDescription>
+        </CardHeader>
+        <CardContent className="p-0">
+          <div className="flex min-w-0 items-center gap-3 rounded-xl border border-(--flare-border) bg-(--flare-surface-soft) p-3">
+            <code className="min-w-0 flex-1 break-all text-sm leading-6 text-foreground">{endpoint}</code>
+            <Button type="button" size="icon" variant="ghost" className="shrink-0" onClick={copyToClipboard} aria-label={copied ? "已复制 MCP 地址" : "复制 MCP 地址"}>
+              {copied ? <Check className="h-4 w-4 text-emerald-600" aria-hidden="true" /> : <Copy className="h-4 w-4" aria-hidden="true" />}
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+    );
+  }
 
   if (isFuwari) {
     return (
@@ -176,6 +195,44 @@ function OAuthConnectionCard({
     });
     setIsEditing(false);
   };
+
+  if (isFlare) {
+    return (
+      <Card className="flare-admin-list-row group space-y-5 font-sans">
+        <CardHeader className="flex flex-row items-start justify-between gap-4 p-0">
+          <div className="flex min-w-0 flex-1 items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-(--flare-border) bg-(--flare-surface-soft)">
+              {connection.clientIcon ? <img src={connection.clientIcon} alt={connection.clientName ?? "客户端"} className="h-full w-full object-cover" referrerPolicy="no-referrer" /> : <ShieldCheck className="h-5 w-5 text-muted-foreground" aria-hidden="true" />}
+            </div>
+            <div className="min-w-0 space-y-1">
+              {isEditing && onRename ? (
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <Input autoFocus value={clientName} className="min-w-40 max-w-sm text-base sm:text-sm" onChange={(e) => setClientName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") handleRename(); if (e.key === "Escape") { setClientName(connection.clientName ?? ""); setIsEditing(false); } }} />
+                  <Button type="button" size="icon" onClick={handleRename} aria-label="保存名称"><Check className="h-4 w-4" aria-hidden="true" /></Button>
+                  <Button type="button" size="icon" variant="ghost" onClick={() => { setClientName(connection.clientName ?? ""); setIsEditing(false); }} aria-label="取消重命名"><X className="h-4 w-4" aria-hidden="true" /></Button>
+                </div>
+              ) : (
+                <div className="flex min-w-0 items-center gap-2">
+                  <CardTitle className="truncate text-base leading-7">{connection.clientName || m.settings_mcp_connection_unnamed()}</CardTitle>
+                  {onRename && <Button type="button" size="icon" variant="ghost" className="shrink-0" onClick={() => setIsEditing(true)} aria-label="重命名客户端"><Edit2 className="h-4 w-4" aria-hidden="true" /></Button>}
+                </div>
+              )}
+              <CardDescription className="break-all text-sm leading-6">客户端 ID：{connection.clientId}</CardDescription>
+            </div>
+          </div>
+          <Button type="button" variant="destructive" size="icon" className="shrink-0" onClick={() => setDeleteOpen(true)} aria-label="断开客户端连接"><Trash2 className="h-4 w-4" aria-hidden="true" /></Button>
+        </CardHeader>
+        <CardContent className="space-y-5 p-0">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-2"><h5 className="text-sm font-semibold leading-6 text-foreground">{m.settings_mcp_connection_timeline?.() || "时间线"}</h5><p className="text-sm leading-6 text-muted-foreground">{m.settings_mcp_connection_connected_label()}：{formatDate(connection.createdAt, { includeTime: true })}</p></div>
+            <div className="space-y-2"><h5 className="text-sm font-semibold leading-6 text-foreground">{m.settings_mcp_connection_granted_scopes()}</h5><div className="flex flex-wrap gap-2">{managedScopes.length > 0 ? managedScopes.map((scope) => <Badge key={scope} variant="outline" className="h-auto px-2 py-1 text-sm font-mono leading-5">{scope}</Badge>) : <span className="text-sm leading-6 text-muted-foreground">{m.settings_mcp_connection_no_business_scopes()}</span>}</div></div>
+          </div>
+          {connection.redirectUris.length > 0 && <div className="space-y-2"><h5 className="text-sm font-semibold leading-6 text-foreground">{m.settings_mcp_connection_redirect_uris()}</h5><div className="space-y-2">{connection.redirectUris.map((uri) => <div key={uri} className="flex min-w-0 items-start gap-2 text-sm leading-6 text-muted-foreground"><ExternalLink className="mt-1 h-4 w-4 shrink-0" aria-hidden="true" /><span className="break-all">{uri}</span></div>)}</div></div>}
+        </CardContent>
+        <ConfirmationModal isOpen={deleteOpen} onClose={() => setDeleteOpen(false)} onConfirm={async () => { await onDelete(connection.consentId); setDeleteOpen(false); }} title={m.settings_mcp_connection_disconnect_title()} message={m.settings_mcp_connection_disconnect_desc({ client: connection.clientName || connection.clientId })} confirmLabel={m.settings_mcp_connection_disconnect_btn()} isDanger />
+      </Card>
+    );
+  }
 
   if (isFuwari) {
     return (
@@ -560,6 +617,37 @@ export function OAuthClientsSection({
       },
     );
   };
+
+  if (isFlare) {
+    return (
+      <div className="flare-admin-panel space-y-5 font-sans">
+        {showEndpoint && <MCPEndpointCard endpoint={mcpEndpoint} />}
+        <section className="space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-1">
+              <h2 className="text-xl font-semibold leading-8 text-foreground">{m.settings_mcp_connections_title()}</h2>
+              <p className="max-w-2xl text-sm leading-6 text-muted-foreground">{m.settings_mcp_connections_desc()}</p>
+            </div>
+            <Badge variant="secondary" className="text-sm leading-6">{connectionCountLabel}</Badge>
+          </div>
+        </section>
+        <div className="flare-admin-list">
+          {isLoading ? (
+            <div role="status" aria-busy="true" className="flare-admin-state rounded-xl border border-dashed border-(--flare-border)">
+              <span className="text-sm leading-6">正在加载已连接客户端…</span>
+            </div>
+          ) : connections.length > 0 ? (
+            connections.map((connection) => <OAuthConnectionCard key={connection.consentId} connection={connection} onDelete={handleDelete} onRename={canRename ? handleRename : undefined} />)
+          ) : (
+            <div className="flare-admin-state rounded-xl border border-dashed border-(--flare-border)">
+              <ExternalLink className="h-7 w-7 text-muted-foreground" aria-hidden="true" />
+              <p className="text-sm leading-6">{m.settings_mcp_empty_connections()}</p>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   if (isFuwari) {
     return (

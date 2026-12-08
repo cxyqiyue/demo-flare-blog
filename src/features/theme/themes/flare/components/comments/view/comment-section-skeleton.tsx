@@ -19,9 +19,9 @@ export const CommentSectionSkeleton = ({
 
       {/* Main Editor Skeleton */}
       <div className="space-y-4">
-        <Skeleton className="h-32 w-full rounded-sm" />
+        <Skeleton className="h-32 w-full rounded-xl" />
         <div className="flex justify-end">
-          <Skeleton className="h-10 w-24 rounded-sm" />
+          <Skeleton className="h-10 w-24 rounded-xl" />
         </div>
       </div>
 

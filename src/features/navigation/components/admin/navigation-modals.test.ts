@@ -191,9 +191,12 @@ describe("navigation form sessions", () => {
         },
       }),
     );
-    fireEvent.change(screen.getByRole("combobox"), {
-      target: { value: "__new__" },
-    });
+    fireEvent.click(screen.getByRole("combobox"));
+    fireEvent.click(
+      screen.getByRole("option", {
+        name: "navigation_admin_folder_modal_add…",
+      }),
+    );
     fireEvent.change(
       screen.getByPlaceholderText("navigation_field_folder_name"),
       { target: { value: "New folder" } },

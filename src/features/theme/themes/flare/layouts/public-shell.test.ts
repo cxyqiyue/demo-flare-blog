@@ -224,6 +224,11 @@ describe("Flare public identity and route shells", () => {
     expect(
       view.container.querySelector('[data-reading="true"]'),
     ).not.toBeNull();
+    const discovery = screen.getByRole("complementary", { name: "Index widgets" });
+    expect(discovery.closest(".flare-inner-after")).not.toBeNull();
+    expect(
+      screen.getByRole("main").compareDocumentPosition(discovery) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     probe.location = { pathname: "/navigation", href: "/navigation" };
     view.rerender(shell());
     expect(screen.queryByRole("complementary")).toBeNull();

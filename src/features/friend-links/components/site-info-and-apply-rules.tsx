@@ -34,6 +34,21 @@ function getThemeStyles(): ThemeStyles {
 
         divider: "border-b border-(--fuwari-meta-divider)",
       };
+    case "flare":
+      return {
+        header:
+          "py-3 text-left font-sans text-base font-semibold leading-7 text-foreground first:pr-4 last:pl-4 sm:first:pr-6 sm:last:pl-6",
+        siteInfoCell:
+          "font-sans text-sm leading-7 text-foreground break-all [&_p]:my-0 [&_ul]:my-1 [&_ol]:my-1 [&_a]:text-primary [&_a]:underline [&_a]:underline-offset-4",
+        ruleIndex:
+          "min-w-6 shrink-0 whitespace-nowrap text-right font-sans text-sm font-medium tabular-nums leading-7 text-muted-foreground",
+        valueLink:
+          "font-sans text-sm leading-7 text-primary underline underline-offset-4 break-all hover:decoration-2",
+        valueText: "font-sans text-sm leading-7 text-foreground break-all",
+        markdown: (color) =>
+          `font-sans text-sm leading-7 ${color} [&_p]:my-0 [&_p]:inline [&_ul]:my-1 [&_ol]:my-1 [&_li]:my-0.5 [&_a]:text-primary [&_a]:underline [&_a]:underline-offset-4`,
+        divider: "border-b border-(--flare-border)",
+      };
     case "default":
     default:
       return {
@@ -125,7 +140,7 @@ export function SiteInfoAndApplyRules({
           return (
             <tr key={row.label}>
               {/* 本站信息：标签 名称：值 在同一格 */}
-              <td className={`w-1/2 py-3 align-top ${styles.divider}`}>
+              <td className={`w-1/2 py-3 align-top ${__THEME_NAME__ === "flare" ? "pr-4 sm:pr-6" : ""} ${styles.divider}`}>
                 <span className={styles.siteInfoCell}>
                   {row.label}
                   {row.value ? "：" : ""}
@@ -163,7 +178,7 @@ export function SiteInfoAndApplyRules({
               </td>
 
               {/* 申请须知 */}
-              <td className={`w-1/2 py-3 align-top ${styles.divider}`}>
+              <td className={`w-1/2 py-3 align-top ${__THEME_NAME__ === "flare" ? "pl-4 sm:pl-6" : ""} ${styles.divider}`}>
                 {rule ? (
                   <div className="flex gap-2">
                     <span className={styles.ruleIndex}>{index + 1}、</span>
