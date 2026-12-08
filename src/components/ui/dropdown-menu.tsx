@@ -1,3 +1,4 @@
+import { Select } from "@/components/ui/select";
 import { ChevronDown } from "lucide-react";
 import type React from "react";
 import { useEffect, useRef, useState } from "react";
@@ -42,7 +43,7 @@ const DropdownMenu: React.FC<DropdownMenuProps> = ({
 
   if (isFlare)
     return (
-      <select
+      <Select
         aria-label={selectedOption?.label || "选择选项"}
         value={value}
         onChange={(event) => onChange(event.target.value)}
@@ -53,7 +54,7 @@ const DropdownMenu: React.FC<DropdownMenuProps> = ({
             {option.label}
           </option>
         ))}
-      </select>
+      </Select>
     );
 
   return (
