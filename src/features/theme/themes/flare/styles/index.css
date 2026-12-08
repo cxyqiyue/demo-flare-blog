@@ -1144,7 +1144,7 @@ html {
     --border: 240 5.9% 90%;
     --input: 240 5.9% 90%;
 
-    --primary: 221 65% 44%;
+    --primary: 221 65% 40%;
     --primary-foreground: 0 0% 98%;
 
     --secondary: 240 4.8% 95.9%;
@@ -1155,7 +1155,7 @@ html {
 
     --ring: 240 10% 3.9%;
 
-    --destructive: 0 73% 42%;
+    --destructive: 0 73% 38%;
     --destructive-foreground: 0 0% 98%;
 
     --warning: 38 92% 50%;
