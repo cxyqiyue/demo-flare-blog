@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import ConfirmationModal from "@/components/ui/confirmation-modal";
 import { buildSearchIndexFn } from "@/features/search/api/search.api";
+import { isFlare } from "@/lib/theme-mode";
 import { m } from "@/paraglide/messages";
 
 export function SearchMaintenance() {
@@ -38,14 +39,30 @@ export function SearchMaintenance() {
   };
 
   return (
-    <div className="flex flex-col overflow-hidden border border-border/30 bg-background/50">
-      <div className="flex-1 p-8 space-y-6">
+    <div
+      className={
+        isFlare
+          ? "flex min-w-0 flex-col overflow-hidden rounded-lg border border-border/60 bg-card"
+          : "flex flex-col overflow-hidden border border-border/30 bg-background/50"
+      }
+    >
+      <div
+        className={
+          isFlare ? "flex-1 space-y-5 p-4 sm:p-5" : "flex-1 p-8 space-y-6"
+        }
+      >
         <div className="flex items-center gap-4">
           <div className="rounded-sm bg-muted/30 p-3">
             <Database size={20} className="text-muted-foreground" />
           </div>
           <div className="space-y-1">
-            <h4 className="text-lg font-serif font-medium text-foreground tracking-tight">
+            <h4
+              className={
+                isFlare
+                  ? "text-base font-semibold text-foreground"
+                  : "text-lg font-serif font-medium text-foreground tracking-tight"
+              }
+            >
               {m.settings_maintenance_search_title()}
             </h4>
             <p className="text-sm text-muted-foreground leading-relaxed">
@@ -59,12 +76,20 @@ export function SearchMaintenance() {
         </p>
       </div>
 
-      <div className="px-8 pb-8 mt-auto">
+      <div
+        className={
+          isFlare ? "mt-auto px-4 pb-4 sm:px-5 sm:pb-5" : "px-8 pb-8 mt-auto"
+        }
+      >
         <Button
           type="button"
           onClick={() => setIsModalOpen(true)}
           disabled={rebuildSearchIndexMutation.isPending}
-          className="h-10 w-full gap-3 rounded-none bg-foreground px-4 font-mono text-[10px] uppercase tracking-[0.2em] text-background transition-opacity hover:opacity-90"
+          className={
+            isFlare
+              ? "h-10 w-full gap-2 rounded-md bg-foreground px-4 text-sm font-medium text-background transition-opacity hover:opacity-90 disabled:opacity-50"
+              : "h-10 w-full gap-3 rounded-none bg-foreground px-4 font-mono text-[10px] uppercase tracking-[0.2em] text-background transition-opacity hover:opacity-90"
+          }
         >
           {rebuildSearchIndexMutation.isPending ? (
             <RefreshCw size={12} className="animate-spin" />

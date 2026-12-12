@@ -44,8 +44,8 @@ export function PostsToolbar({
       IN_PROGRESS: m.admin_posts_filter_in_progress(),
     };
     return (
-      <div className="flex flex-col gap-3 rounded-2xl border border-border/60 bg-card p-4 xl:flex-row xl:items-center">
-        <label className="relative min-w-0 flex-1">
+      <div className="flex min-w-0 flex-col gap-3 rounded-2xl border border-border/60 bg-card p-4 xl:flex-row xl:items-center">
+        <label className="relative min-w-0 w-full xl:max-w-xl xl:flex-1">
           <Search
             size={16}
             className="absolute left-3 top-3 text-muted-foreground"
@@ -59,14 +59,14 @@ export function PostsToolbar({
             className="pl-9"
           />
         </label>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="grid min-w-0 grid-cols-1 gap-2 sm:flex sm:flex-wrap xl:shrink-0">
           <Select
             aria-label={m.admin_posts_filter_status()}
             value={status}
             onChange={(event) =>
               onStatusChange(event.target.value as StatusFilter)
             }
-            className="min-h-10 rounded-xl border border-border bg-background px-3 text-sm"
+            className="min-h-10 w-full min-w-0 rounded-xl border border-border bg-background px-3 text-sm sm:w-48"
           >
             {STATUS_FILTERS.map((value) => (
               <option key={value} value={value}>
@@ -80,7 +80,7 @@ export function PostsToolbar({
             onChange={(event) =>
               onSortUpdate({ sortBy: event.target.value as SortField })
             }
-            className="min-h-10 rounded-xl border border-border bg-background px-3 text-sm"
+            className="min-h-10 w-full min-w-0 rounded-xl border border-border bg-background px-3 text-sm sm:w-48"
           >
             <option value="updatedAt">{m.post_last_updated()}</option>
             <option value="publishedAt">{m.post_published_at()}</option>

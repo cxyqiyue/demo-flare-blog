@@ -309,6 +309,37 @@ describe("system settings route initial load safety", () => {
   });
 });
 
+describe("settings section deep links", () => {
+  it.each([
+    "default",
+    "fuwari",
+    "flare",
+  ])("honors the Agent Skill CTA and browser search changes in %s", (theme) => {
+    mocks.theme = theme;
+    mocks.settings = loadedSettings;
+    mocks.hasLoadedSettings = true;
+    mocks.search = { section: "agent-skill" };
+    const view = render(createElement(Component));
+    expect(
+      view
+        .getByRole("tab", { name: /automation_settings_skill_tab/ })
+        .getAttribute("aria-selected"),
+    ).toBe("true");
+    expect(view.queryByRole("textbox", { name: "site title" })).toBeNull();
+    mocks.search = { section: "site" };
+    view.rerender(createElement(Component));
+    expect(view.getByRole("textbox", { name: "site title" })).toBeDefined();
+    fireEvent.click(
+      view.getByRole("tab", { name: /automation_settings_skill_tab/ }),
+    );
+    expect(mocks.navigate).toHaveBeenCalledWith({
+      search: expect.any(Function),
+    });
+    const update = mocks.navigate.mock.calls.at(-1)?.[0].search;
+    expect(update({ section: "site" })).toEqual({ section: "agent-skill" });
+  });
+});
+
 describe("Flare settings section acknowledgements", () => {
   it("keeps another section dirty after saving the current section", async () => {
     mocks.settings = loadedSettings;

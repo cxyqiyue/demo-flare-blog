@@ -6,6 +6,7 @@ import { FlareAdminState } from "@/features/theme/themes/flare/components/admin/
 import { formatBytes } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
 import type { MediaDirectoryFile, MediaFolder } from "../types";
+import { MediaImage } from "./media-image";
 
 interface FlareMediaListProps {
   view: "grid" | "table";
@@ -47,7 +48,7 @@ export function FlareMediaList(props: FlareMediaListProps) {
       <div
         className={
           grid
-            ? "grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5"
+            ? "grid grid-cols-1 gap-3 min-[480px]:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4"
             : "flare-admin-list"
         }
       >
@@ -57,7 +58,7 @@ export function FlareMediaList(props: FlareMediaListProps) {
             data-selected={props.selectedIds.has(folder.key)}
             className={
               grid
-                ? "min-w-0 rounded-xl border border-border/60 bg-card p-3"
+                ? "min-w-0 rounded-xl border border-border/60 bg-card p-3 shadow-sm sm:p-4"
                 : "flare-admin-list-row flare-media-row"
             }
           >
@@ -74,7 +75,7 @@ export function FlareMediaList(props: FlareMediaListProps) {
             <button
               type="button"
               onClick={() => props.onOpenFolder(folder.key)}
-              className={`flex w-full min-w-0 gap-3 rounded-lg text-left hover:text-primary ${grid ? "flex-col items-center bg-muted/30 p-4" : "items-center p-2"}`}
+              className={`flex w-full min-w-0 gap-3 rounded-lg text-left hover:text-primary ${grid ? "flex-col items-center gap-3 bg-muted/30 p-4 text-center" : "items-center p-2"}`}
             >
               <Folder size={grid ? 36 : 22} className="shrink-0 text-primary" />
               <span className="w-full break-words text-sm font-medium">
@@ -112,7 +113,7 @@ export function FlareMediaList(props: FlareMediaListProps) {
             data-selected={props.selectedIds.has(asset.key)}
             className={
               grid
-                ? `min-w-0 rounded-xl border bg-card p-3 ${props.selectedIds.has(asset.key) ? "border-primary" : "border-border/60"}`
+                ? `min-w-0 rounded-xl border bg-card p-3 shadow-sm sm:p-4 ${props.selectedIds.has(asset.key) ? "border-primary" : "border-border/60"}`
                 : "flare-admin-list-row flare-media-row"
             }
           >
@@ -131,16 +132,15 @@ export function FlareMediaList(props: FlareMediaListProps) {
             <button
               type="button"
               onClick={() => props.onPreview(asset)}
-              className={`flex w-full min-w-0 gap-3 rounded-lg text-left hover:text-primary ${grid ? "flex-col" : "items-center"}`}
+              className={`flex w-full min-w-0 gap-3 rounded-lg text-left hover:text-primary ${grid ? "flex-col items-stretch gap-3" : "items-center"}`}
             >
               <span
                 className={`flex shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted/30 ${grid ? "aspect-square w-full" : "size-12"}`}
               >
                 {asset.mimeType.startsWith("image/") ? (
-                  <img
+                  <MediaImage
                     src={asset.url || getOptimizedImageUrl(asset.key)}
                     alt=""
-                    loading="lazy"
                     className="size-full object-cover"
                   />
                 ) : (
@@ -148,12 +148,17 @@ export function FlareMediaList(props: FlareMediaListProps) {
                 )}
               </span>
               <span className="min-w-0 space-y-1">
-                <span className="block break-all text-sm font-medium">
+                <span className="block break-words text-sm font-medium [overflow-wrap:anywhere]">
                   {asset.fileName}
                 </span>
-                <span className="block break-all text-xs text-muted-foreground">
+                <span className="block break-words text-xs text-muted-foreground [overflow-wrap:anywhere]">
                   {formatBytes(asset.sizeInBytes)} · {asset.mimeType}
                 </span>
+                {asset.width && asset.height ? (
+                  <span className="block text-xs tabular-nums text-muted-foreground">
+                    {asset.width} x {asset.height}
+                  </span>
+                ) : null}
               </span>
             </button>
             {props.onRenameFile || props.onDeleteFile ? (

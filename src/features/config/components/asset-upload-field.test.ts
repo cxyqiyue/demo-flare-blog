@@ -402,6 +402,16 @@ describe("SocialLinksEditor asset storage identity", () => {
     const view = render(createElement(Harness, { rows: initialRows }), {
       wrapper,
     });
+    expect(
+      view.getByRole("combobox", {
+        name: "settings_site_section_social_title 1",
+      }),
+    ).toBeTruthy();
+    expect(
+      view.getByRole("combobox", {
+        name: "settings_site_section_social_title 2",
+      }),
+    ).toBeTruthy();
     startUpload(view.container, 1);
     await waitFor(() => expect(mocks.upload).toHaveBeenCalledTimes(1));
     const oldPath = (mocks.upload.mock.calls[0][0].data as FormData).get(

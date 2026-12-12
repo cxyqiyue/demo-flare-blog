@@ -1,3 +1,37 @@
+import { parseManagedMediaUrl } from "@/features/media/utils/post-media-access";
+
+/** Accept only explicit same-site controlled paths as relative video URLs. */
+function resolveManagedRelativeVideo(value: string) {
+  if (
+    value.startsWith("//") ||
+    value.includes("\\") ||
+    [...value].some(
+      (char) => char.charCodeAt(0) <= 32 || char.charCodeAt(0) === 127,
+    )
+  )
+    return null;
+  const path = value.split(/[?#]/, 1)[0];
+  if (!path.startsWith("/images/") && !path.startsWith("/media/file/"))
+    return null;
+  try {
+    const segments = path.split("/").slice(1).map(decodeURIComponent);
+    if (
+      segments.some(
+        (segment) =>
+          segment === "." ||
+          segment === ".." ||
+          segment.includes("/") ||
+          segment.includes("\\"),
+      )
+    )
+      return null;
+  } catch {
+    return null;
+  }
+  if (!parseManagedMediaUrl(value)) return null;
+  return { kind: "direct" as const, src: value, pageUrl: value };
+}
+
 /** Only known embed hosts or HTTP video files are accepted; no arbitrary iframe URL. */
 export function resolveMomentVideo(
   value: string,
@@ -5,6 +39,8 @@ export function resolveMomentVideo(
   | { kind: "embed" | "direct"; src: string; pageUrl: string }
   | { kind: "hosted"; src: string; pageUrl: string; poster: string }
   | null {
+  const relativeVideo = resolveManagedRelativeVideo(value);
+  if (relativeVideo) return relativeVideo;
   try {
     const url = new URL(value);
     if (url.protocol !== "https:" && url.protocol !== "http:") return null;

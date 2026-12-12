@@ -3,8 +3,8 @@ import { MomentSkeleton } from "./moment-skeleton";
 
 export function MomentsPageSkeleton() {
   return (
-    <div className="w-full space-y-4 md:space-y-6">
-      <section className="flare-surface p-5 md:p-7 space-y-3">
+    <div className="flare-moments-page flex w-full flex-col gap-4">
+      <section className="flare-surface flare-collection-header space-y-3">
         <h1 className="text-2xl md:text-3xl font-semibold tracking-tight text-foreground">
           {m.moments_title()}
         </h1>
@@ -13,7 +13,7 @@ export function MomentsPageSkeleton() {
         </p>
       </section>
 
-      <section className="flare-surface p-4 md:p-6 space-y-4">
+      <section className="space-y-4 md:space-y-5">
         {Array.from({ length: 3 }).map((_, i) => (
           <MomentSkeleton key={i} />
         ))}

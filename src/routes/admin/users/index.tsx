@@ -40,12 +40,18 @@ function UsersAdminPage() {
   const { search, page } = Route.useSearch();
   const navigate = Route.useNavigate();
   const [searchInput, setSearchInput] = useUrlSearchInput(search, (value) => {
-    void navigate({ search: (prev: ReturnType<typeof Route.useSearch>) => ({ ...prev, search: value || undefined, page: 1 }) });
+    void navigate({
+      search: (prev: ReturnType<typeof Route.useSearch>) => ({
+        ...prev,
+        search: value || undefined,
+        page: 1,
+      }),
+    });
   });
 
   if (isFlare) {
     return (
-      <div className="space-y-5 pb-12">
+      <div className="flare-admin-page">
         <FlareAdminHeader
           title={m.users_admin_title()}
           description={m.users_admin_tag()}
@@ -57,7 +63,7 @@ function UsersAdminPage() {
             placeholder={m.users_search_placeholder()}
             value={searchInput}
             onChange={(event) => setSearchInput(event.target.value)}
-            className="max-w-lg"
+            className="w-full min-w-0 max-w-lg"
           />
         </FlareAdminPanel>
         <FlareAdminPanel>
@@ -147,7 +153,7 @@ function FuwariUsersAdminPage({
             <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 fuwari-text-30 w-4 h-4 pointer-events-none" />
             <Input
               aria-label={m.users_search_placeholder()}
-            placeholder={m.users_search_placeholder()}
+              placeholder={m.users_search_placeholder()}
               value={searchInput}
               onChange={(e) => onSearchInputChange(e.target.value)}
               className="pl-9 h-10"

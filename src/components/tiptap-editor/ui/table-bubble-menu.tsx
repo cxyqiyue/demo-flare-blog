@@ -12,6 +12,7 @@ import {
   Trash2,
 } from "lucide-react";
 import type React from "react";
+import { isFlare } from "@/lib/theme-mode";
 import { cn } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
 
@@ -40,20 +41,29 @@ const MenuButton: React.FC<MenuButtonProps> = ({
     onClick={onClick}
     disabled={disabled}
     className={cn(
-      "h-7 w-7 shrink-0 flex items-center justify-center rounded-sm transition-all duration-200",
+      isFlare
+        ? "h-11 w-11 shrink-0 flex items-center justify-center rounded-xl transition-colors focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-primary"
+        : "h-7 w-7 shrink-0 flex items-center justify-center rounded-sm transition-all duration-200",
       disabled && "opacity-30 cursor-not-allowed",
       !disabled &&
         !isActive &&
         !isDestructive &&
         "text-muted-foreground/70 hover:text-foreground hover:bg-muted/50",
-      isActive && "bg-foreground text-background shadow-sm",
+      isActive &&
+        (isFlare
+          ? "bg-primary/10 text-primary"
+          : "bg-foreground text-background shadow-sm"),
       isDestructive &&
-        "text-muted-foreground/70 hover:text-red-500 hover:bg-red-500/10",
+        (isFlare
+          ? "text-destructive hover:bg-destructive/10"
+          : "text-muted-foreground/70 hover:text-red-500 hover:bg-red-500/10"),
     )}
     title={label}
+    aria-label={isFlare ? label : undefined}
+    aria-pressed={isFlare ? isActive : undefined}
     type="button"
   >
-    <Icon size={14} strokeWidth={isActive ? 2.5 : 2} />
+    <Icon size={isFlare ? 18 : 14} strokeWidth={isActive ? 2.5 : 2} />
   </button>
 );
 
@@ -75,7 +85,12 @@ export const TableBubbleMenu: React.FC<TableBubbleMenuProps> = ({ editor }) => {
         placement: "top",
         offset: 8,
       }}
-      className="flex items-center p-1 rounded-md border border-border/60 bg-background/95 backdrop-blur-md shadow-lg gap-0.5 max-w-[calc(100vw-1rem)] overflow-x-auto overscroll-x-contain"
+      className={cn(
+        "flex max-w-[calc(100vw-1rem)] items-center gap-0.5 overflow-x-auto overscroll-x-contain border p-1 shadow-lg",
+        isFlare
+          ? "rounded-2xl border-border bg-card font-sans"
+          : "rounded-md border-border/60 bg-background/95 backdrop-blur-md",
+      )}
     >
       {/* Column Operations */}
       <div className="flex items-center gap-0.5">

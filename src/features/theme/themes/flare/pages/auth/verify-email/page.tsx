@@ -22,7 +22,10 @@ export function VerifyEmailPage({ status, error }: VerifyEmailPageProps) {
         </h1>
       </header>
 
-      <div className="flex flex-col items-center justify-center space-y-5 py-2">
+      <div
+        role={status === "ERROR" ? "alert" : "status"}
+        className="flex flex-col items-center justify-center space-y-5 py-2"
+      >
         {status === "ANALYZING" ? (
           <div className="flex flex-col items-center gap-3 text-muted-foreground">
             <Loader2 size={28} className="animate-spin" />

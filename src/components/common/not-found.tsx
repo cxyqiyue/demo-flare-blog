@@ -11,7 +11,7 @@ export function NotFound() {
   if (isFlare)
     return (
       <section className="flare-surface mx-auto flex min-h-80 w-full max-w-2xl flex-col items-center justify-center gap-5 p-6 text-center sm:p-10">
-        <span className="text-5xl font-bold tabular-nums text-primary/60">
+        <span className="text-5xl font-bold tabular-nums text-primary">
           404
         </span>
         <h1 className="text-2xl font-bold">{m.not_found_title()}</h1>

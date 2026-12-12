@@ -9,6 +9,11 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { m } from "@/paraglide/messages";
+import {
+  AGENT_CONNECTIONS_HREF,
+  AGENT_GUIDE_HREF,
+  AGENT_OPENAPI_HREF,
+} from "../links";
 import { AutomationModeControl } from "./automation-mode-control";
 import {
   connectionButton,
@@ -80,12 +85,27 @@ function SkillInstallationCard() {
           <p className="text-sm leading-relaxed text-muted-foreground">
             {m.automation_skill_step_pair_help()}
           </p>
-          <a className={connectionPrimaryButton} href="/admin/connections">
+          <a className={connectionPrimaryButton} href={AGENT_CONNECTIONS_HREF}>
             <Link2 size={16} />
             {m.automation_manage_connections()}
           </a>
         </li>
       </ol>
+      <div className="mt-5 flex flex-wrap gap-3">
+        <a className={connectionPrimaryButton} href={AGENT_GUIDE_HREF}>
+          <BookOpen size={16} />
+          {m.connections_docs()}
+        </a>
+        <a
+          className={connectionButton}
+          href={AGENT_OPENAPI_HREF}
+          target="_blank"
+          rel="noreferrer"
+        >
+          <ExternalLink size={16} />
+          OpenAPI JSON
+        </a>
+      </div>
       <a
         href={SKILL_SOURCE}
         target="_blank"
@@ -141,18 +161,22 @@ function AutomationEndpoints() {
         {m.automation_legacy_help()}
       </p>
       <div className="mt-5 flex flex-wrap gap-3">
-        <a className={connectionPrimaryButton} href="/admin/connections">
+        <a className={connectionPrimaryButton} href={AGENT_CONNECTIONS_HREF}>
           <Link2 size={16} />
           {m.automation_manage_connections()}
         </a>
+        <a className={connectionPrimaryButton} href={AGENT_GUIDE_HREF}>
+          <BookOpen size={16} />
+          {m.connections_docs()}
+        </a>
         <a
           className={connectionButton}
-          href="/api/v1/spec"
+          href={AGENT_OPENAPI_HREF}
           target="_blank"
           rel="noreferrer"
         >
-          <BookOpen size={16} />
-          {m.connections_docs()}
+          <ExternalLink size={16} />
+          OpenAPI JSON
         </a>
       </div>
     </section>

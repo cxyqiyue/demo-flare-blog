@@ -1,6 +1,6 @@
 import { Loader2, Wifi } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { isFuwari } from "@/lib/theme-mode";
+import { isFlare, isFuwari } from "@/lib/theme-mode";
 import { cn } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
 
@@ -76,8 +76,20 @@ export function EmailTestToolbar({
   }
 
   return (
-    <div className="flex flex-col items-center justify-between gap-6 bg-muted/10 p-6 px-10 sm:flex-row">
-      <div className="flex items-center gap-6">
+    <div
+      className={
+        isFlare
+          ? "flex min-w-0 flex-col items-start justify-between gap-4 rounded-lg bg-muted/30 p-4 sm:flex-row sm:items-center sm:p-5"
+          : "flex flex-col items-center justify-between gap-6 bg-muted/10 p-6 px-10 sm:flex-row"
+      }
+    >
+      <div
+        className={
+          isFlare
+            ? "flex min-w-0 flex-wrap items-center gap-3 sm:gap-5"
+            : "flex items-center gap-6"
+        }
+      >
         <div className="flex items-center gap-3">
           <div
             className={`h-2.5 w-2.5 rounded-full transition-all duration-700 ${
@@ -90,7 +102,15 @@ export function EmailTestToolbar({
                     : "bg-muted-foreground/20"
             }`}
           />
-          <span className="text-sm font-serif font-medium text-foreground">
+          <span
+            role="status"
+            aria-live="polite"
+            className={
+              isFlare
+                ? "text-sm font-medium text-foreground"
+                : "text-sm font-serif font-medium text-foreground"
+            }
+          >
             {status === "SUCCESS"
               ? m.settings_email_test_status_success()
               : status === "ERROR"
@@ -101,9 +121,21 @@ export function EmailTestToolbar({
           </span>
         </div>
 
-        <span className="hidden h-4 w-px bg-border/30 md:block" />
+        <span
+          className={
+            isFlare
+              ? "hidden h-4 w-px bg-border/50 md:block"
+              : "hidden h-4 w-px bg-border/30 md:block"
+          }
+        />
 
-        <p className="hidden text-xs text-muted-foreground md:block">
+        <p
+          className={
+            isFlare
+              ? "hidden max-w-xl text-sm text-muted-foreground md:block"
+              : "hidden text-xs text-muted-foreground md:block"
+          }
+        >
           {status === "IDLE"
             ? m.settings_email_test_hint_idle()
             : m.settings_email_test_hint_current({ status })}
@@ -115,9 +147,11 @@ export function EmailTestToolbar({
         variant="outline"
         onClick={onTest}
         disabled={status === "TESTING" || !isConfigured}
-        className={`h-10 rounded-none border-border/50 px-8 text-[10px] font-mono uppercase tracking-[0.2em] transition-all hover:bg-background ${
-          !isConfigured ? "cursor-not-allowed opacity-30" : "text-foreground"
-        }`}
+        className={
+          isFlare
+            ? "h-10 shrink-0 rounded-lg border-border/60 px-4 text-sm font-medium transition-colors hover:bg-background disabled:opacity-50"
+            : `h-10 rounded-none border-border/50 px-8 text-[10px] font-mono uppercase tracking-[0.2em] transition-all hover:bg-background ${!isConfigured ? "cursor-not-allowed opacity-30" : "text-foreground"}`
+        }
       >
         {status === "TESTING" ? (
           <Loader2 size={12} className="mr-3 animate-spin" />

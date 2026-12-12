@@ -16,6 +16,7 @@ import { PublicPostTagsTable } from "@/lib/db/schema/posts.table";
 import { createNodeD1 } from "../../../tests/node-d1";
 import * as RevisionRepo from "./data/post-revisions.data";
 import * as PostRepo from "./data/posts.data";
+import { PostItemSchema } from "./schema/posts.schema";
 import { toRevisionSnapshot } from "./services/post-revisions.service";
 import { generateSummaryByPostId } from "./services/posts.service";
 
@@ -91,6 +92,17 @@ beforeEach(async () => {
 afterEach(() => storage.close());
 
 describe("content snapshots and CAS on real Node SQLite / D1 adapter", () => {
+  it("returns related-post rows that satisfy the public item contract without secrets", async () => {
+    const { post } = await fixture("related-contract");
+    const rows = await PostRepo.getPublicPostsByIds(storage.db, [post.id]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ id: post.id, passwordHint: null });
+    expect(PostItemSchema.array().safeParse(rows).success).toBe(true);
+    expect(rows[0]).not.toHaveProperty("passwordHash");
+    expect(rows[0]).not.toHaveProperty("passwordCipher");
+    expect(rows[0]).not.toHaveProperty("saveToken");
+  });
+
   it("keeps metadata, body, slug, taxonomy and cover A across every public projection after saving draft B", async () => {
     const f = await fixture();
     const [tagB] = await storage.db

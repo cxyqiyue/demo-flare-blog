@@ -57,6 +57,7 @@ export function MediaLibrary() {
     isDeleting,
     requestDelete,
     confirmDelete,
+    deleteFromPreview,
     cancelDelete,
     loadMore,
     hasMore,
@@ -94,6 +95,9 @@ export function MediaLibrary() {
     null,
   );
   const [isNewFolderOpen, setIsNewFolderOpen] = useState(false);
+  useEffect(() => {
+    setPreviewAsset(null);
+  }, [currentProviderId]);
   const [renameFolderTarget, setRenameFolderTarget] =
     useState<MediaFolder | null>(null);
   const [uploadFolder, setUploadFolder] = useState<string>("");
@@ -720,20 +724,61 @@ export function MediaLibrary() {
           />
         ) : null}
         {isPending ? (
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-8">
-            {Array.from({ length: 12 }).map((_, i) => (
-              <div key={i} className="flex flex-col space-y-4 animate-pulse">
-                <div className="aspect-square bg-muted rounded-none" />
-                <div className="space-y-2 px-1">
-                  <div className="h-3 w-3/4 bg-muted rounded-none" />
-                  <div className="flex justify-between">
-                    <div className="h-2 w-1/4 bg-muted rounded-none opacity-50" />
-                    <div className="h-2 w-1/4 bg-muted rounded-none opacity-50" />
+          isFlare ? (
+            <div
+              className={
+                view === "grid"
+                  ? "grid grid-cols-1 gap-3 min-[480px]:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4"
+                  : "flare-admin-list"
+              }
+              role="status"
+              aria-label={m.media_grid_loading()}
+              aria-busy="true"
+            >
+              {Array.from({ length: 8 }).map((_, i) =>
+                view === "grid" ? (
+                  <div
+                    key={i}
+                    className="min-w-0 animate-pulse rounded-xl border border-border/60 bg-card p-3 shadow-sm sm:p-4"
+                  >
+                    <div className="mb-2 h-5 w-16 rounded bg-muted" />
+                    <div className="aspect-square w-full rounded-lg bg-muted/60" />
+                    <div className="mt-3 h-4 w-3/4 rounded bg-muted" />
+                    <div className="mt-2 h-3 w-1/2 rounded bg-muted/70" />
+                    <div className="mt-3 h-9 w-24 rounded-lg bg-muted/60" />
+                  </div>
+                ) : (
+                  <div
+                    key={i}
+                    className="flare-admin-list-row flare-media-row animate-pulse"
+                  >
+                    <div className="size-5 rounded bg-muted" />
+                    <div className="size-12 rounded-lg bg-muted/60" />
+                    <div className="min-w-0 flex-1 space-y-2">
+                      <div className="h-4 w-1/2 rounded bg-muted" />
+                      <div className="h-3 w-1/3 rounded bg-muted/70" />
+                    </div>
+                    <div className="h-9 w-20 rounded-lg bg-muted/60" />
+                  </div>
+                ),
+              )}
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-8 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
+              {Array.from({ length: 12 }).map((_, i) => (
+                <div key={i} className="flex animate-pulse flex-col space-y-4">
+                  <div className="aspect-square rounded-none bg-muted" />
+                  <div className="space-y-2 px-1">
+                    <div className="h-3 w-3/4 rounded-none bg-muted" />
+                    <div className="flex justify-between">
+                      <div className="h-2 w-1/4 rounded-none bg-muted opacity-50" />
+                      <div className="h-2 w-1/4 rounded-none bg-muted opacity-50" />
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )
         ) : isFlare &&
           externalError &&
           !mediaItems.length &&
@@ -848,7 +893,12 @@ export function MediaLibrary() {
           createFolder.mutate(
             { name, parent: currentFolder },
             {
-              onSettled: () => setIsNewFolderOpen(false),
+              onSuccess: (result) => {
+                if (isFlare && !result.error) setIsNewFolderOpen(false);
+              },
+              onSettled: () => {
+                if (!isFlare) setIsNewFolderOpen(false);
+              },
             },
           );
         }}
@@ -865,7 +915,14 @@ export function MediaLibrary() {
           if (!renameFolderTarget) return;
           renameFolder.mutate(
             { key: renameFolderTarget.key, name },
-            { onSettled: () => setRenameFolderTarget(null) },
+            {
+              onSuccess: (result) => {
+                if (isFlare && !result.error) setRenameFolderTarget(null);
+              },
+              onSettled: () => {
+                if (!isFlare) setRenameFolderTarget(null);
+              },
+            },
           );
         }}
         isSubmitting={renameFolder.isPending}
@@ -926,10 +983,12 @@ export function MediaLibrary() {
         }
         onDelete={
           currentProvider?.canDelete
-            ? async (key) => {
-                const allowed = requestDelete([key]);
-                if (allowed.length > 0) confirmDelete(allowed);
-              }
+            ? isFlare
+              ? deleteFromPreview
+              : async (key) => {
+                  const allowed = requestDelete([key]);
+                  if (allowed.length > 0) confirmDelete(allowed);
+                }
             : undefined
         }
         folders={folders}

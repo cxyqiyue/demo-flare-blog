@@ -46,13 +46,21 @@ export function LoginForm({ form, isEmailConfigured }: LoginFormProps) {
                 id="login-email"
                 type="email"
                 {...register("email")}
+                aria-invalid={Boolean(errors.email)}
+                aria-describedby={
+                  errors.email ? "login-email-error" : undefined
+                }
                 className={inputClassName}
                 placeholder={m.login_email_placeholder()}
                 autoComplete="username"
                 disabled={isSubmitting || isSendingOtp || otpLocked}
               />
               {errors.email && (
-                <span className="text-xs text-destructive block">
+                <span
+                  id={"login-email-error"}
+                  role="alert"
+                  className="text-xs text-destructive block"
+                >
                   {errors.email.message}
                 </span>
               )}
@@ -79,13 +87,21 @@ export function LoginForm({ form, isEmailConfigured }: LoginFormProps) {
                 id="login-password"
                 type="password"
                 {...register("password")}
+                aria-invalid={Boolean(errors.password)}
+                aria-describedby={
+                  errors.password ? "login-password-error" : undefined
+                }
                 className={inputClassName}
                 placeholder={m.login_password_placeholder()}
                 autoComplete="current-password"
                 disabled={isSubmitting || isSendingOtp || otpLocked}
               />
               {errors.password && (
-                <span className="text-xs text-destructive block">
+                <span
+                  id={"login-password-error"}
+                  role="alert"
+                  className="text-xs text-destructive block"
+                >
                   {errors.password.message}
                 </span>
               )}
@@ -141,12 +157,18 @@ export function LoginForm({ form, isEmailConfigured }: LoginFormProps) {
               autoComplete="one-time-code"
               maxLength={6}
               {...register("otp")}
+              aria-invalid={Boolean(errors.otp)}
+              aria-describedby={errors.otp ? "login-otp-error" : undefined}
               className="h-12 rounded-lg border border-border/60 bg-background/60 px-3 text-center text-lg font-mono tracking-[0.4em] shadow-none focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:border-border"
               placeholder="••••••"
               disabled={isSubmitting || isSendingOtp || loginStep === "SUCCESS"}
             />
             {errors.otp && (
-              <span className="text-xs text-destructive block">
+              <span
+                id={"login-otp-error"}
+                role="alert"
+                className="text-xs text-destructive block"
+              >
                 {errors.otp.message}
               </span>
             )}

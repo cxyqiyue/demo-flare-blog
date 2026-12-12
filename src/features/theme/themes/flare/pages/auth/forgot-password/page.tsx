@@ -8,14 +8,17 @@ export function ForgotPasswordPage({
 }: ForgotPasswordPageProps) {
   if (forgotPasswordForm.isSent) {
     return (
-      <div className="text-center space-y-6 animate-in fade-in duration-500">
+      <div
+        role="status"
+        className="text-center space-y-6 animate-in fade-in duration-500"
+      >
         <div className="space-y-2">
           <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
             {m.forgot_password_success_label()}
           </p>
-          <h3 className="text-xl md:text-2xl font-semibold tracking-tight text-foreground">
+          <h1 className="text-xl md:text-2xl font-semibold tracking-tight text-foreground">
             {m.forgot_password_success_title()}
-          </h3>
+          </h1>
           <p className="text-sm text-muted-foreground leading-6">
             {m.forgot_password_success_desc({
               email: forgotPasswordForm.sentEmail,

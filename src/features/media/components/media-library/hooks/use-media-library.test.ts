@@ -7,6 +7,7 @@ import type { MediaProvider } from "@/features/media/media.schema";
 
 const mocks = vi.hoisted(() => ({
   provider: "s3",
+  linkedKeys: [] as string[],
   deleteFiles: vi.fn(),
   deleteFolders: vi.fn(),
   deleteImage: vi.fn(),
@@ -22,7 +23,9 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@tanstack/react-query", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/react-query")>()),
   useInfiniteQuery: () => ({ data: undefined, isPending: false }),
-  useQuery: () => ({ data: undefined }),
+  useQuery: (options: { queryKey?: string[] }) => ({
+    data: options.queryKey?.[1] === "linked" ? mocks.linkedKeys : undefined,
+  }),
 }));
 vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => vi.fn(),
@@ -44,7 +47,7 @@ vi.mock("@/features/media/api/media.api", () => ({
 }));
 vi.mock("@/features/media/queries", () => ({
   MEDIA_KEYS: { all: ["media"], dir: () => ["media", "directory"] },
-  linkedMediaKeysQuery: () => ({}),
+  linkedMediaKeysQuery: () => ({ queryKey: ["media", "linked"] }),
   totalMediaSizeQuery: {},
 }));
 vi.mock("sonner", () => ({
@@ -72,7 +75,7 @@ const providers: MediaProvider[] = ["s3", "webdav"].map((id) => ({
   canCreateFolder: true,
 }));
 
-function setup() {
+function setup(availableProviders = providers) {
   const client = new QueryClient({
     defaultOptions: { mutations: { retry: false } },
   });
@@ -80,7 +83,7 @@ function setup() {
   const wrapper = ({ children }: { children: ReactNode }) =>
     createElement(QueryClientProvider, { client }, children);
   return {
-    ...renderHook(() => useMediaLibrary(providers), { wrapper }),
+    ...renderHook(() => useMediaLibrary(availableProviders), { wrapper }),
     invalidate,
   };
 }
@@ -103,8 +106,203 @@ function partialFolderError() {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.provider = "s3";
+  mocks.linkedKeys = [];
 });
 afterEach(cleanup);
+
+describe("confirmed preview deletion outcomes", () => {
+  it.each([
+    true,
+    false,
+    "reject",
+  ] as const)("returns the actual %s result without opening a second confirmation", async (outcome) => {
+    if (outcome === "reject")
+      mocks.deleteFiles.mockRejectedValueOnce(new Error("offline"));
+    else
+      mocks.deleteFiles.mockResolvedValueOnce({
+        deletedKeys: outcome ? ["photo.png"] : [],
+        failedKeys: outcome ? [] : ["photo.png"],
+        skipped: 0,
+      });
+    const { result } = setup();
+    let deleted: boolean | undefined;
+    await act(async () => {
+      deleted = await result.current.deleteFromPreview("photo.png");
+    });
+    expect(deleted).toBe(outcome === true);
+    expect(mocks.deleteFiles).toHaveBeenCalledExactlyOnceWith({
+      data: { providerId: "s3", keys: ["photo.png"] },
+    });
+    expect(result.current.deleteTarget).toBeNull();
+    if (outcome === "reject") expect(mocks.error).toHaveBeenCalled();
+  });
+
+  it("does not treat a resolved but skipped file as deleted", async () => {
+    mocks.deleteFiles.mockResolvedValueOnce({
+      deletedKeys: [],
+      failedKeys: [],
+      skipped: 1,
+    });
+    const { result } = setup();
+    let deleted: boolean | undefined;
+    await act(async () => {
+      deleted = await result.current.deleteFromPreview("photo.png");
+    });
+    expect(deleted).toBe(false);
+    expect(result.current.deleteTarget).toBeNull();
+    expect(mocks.success).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "linked R2 file",
+    "provider without delete capability",
+    "folder",
+  ] as const)("does not send a preview deletion request for a %s", async (blocked) => {
+    if (blocked === "linked R2 file") {
+      mocks.provider = "r2";
+      mocks.linkedKeys = ["photo.png"];
+    }
+    const availableProviders: MediaProvider[] = [
+      ...providers.map((provider) => ({
+        ...provider,
+        canDelete: blocked !== "provider without delete capability",
+      })),
+      { ...providers[0], id: "r2", name: "R2", type: "r2" },
+    ];
+    const { result, invalidate } = setup(availableProviders);
+    const key = blocked === "folder" ? "photos/" : "photo.png";
+    let deleted: boolean | undefined;
+    await act(async () => {
+      deleted = await result.current.deleteFromPreview(key);
+    });
+    expect(deleted).toBe(false);
+    expect(mocks.deleteImage).not.toHaveBeenCalled();
+    expect(mocks.deleteFiles).not.toHaveBeenCalled();
+    expect(mocks.deleteFolders).not.toHaveBeenCalled();
+    expect(invalidate).not.toHaveBeenCalled();
+    expect(mocks.success).not.toHaveBeenCalled();
+    expect(result.current.deleteTarget).toBeNull();
+    expect(result.current.deletePreview).toBeNull();
+    if (blocked === "linked R2 file") {
+      expect(result.current.linkedMediaIds.has(key)).toBe(true);
+      expect(mocks.warning).toHaveBeenCalledExactlyOnceWith(
+        "media_toast_protected_delete",
+        { description: 'media_toast_protected_delete_desc{"count":1}' },
+      );
+    }
+  });
+
+  it("clears the submitted batch confirmation and preview after deletion settles", async () => {
+    let finish!: (value: {
+      deletedKeys: string[];
+      failedKeys: string[];
+      skipped: number;
+    }) => void;
+    mocks.deleteFiles.mockReturnValueOnce(
+      new Promise<{
+        deletedKeys: string[];
+        failedKeys: string[];
+        skipped: number;
+      }>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const { result } = setup();
+    act(() => {
+      result.current.toggleSelection("photo.png");
+      result.current.requestDelete(["photo.png"]);
+    });
+    act(() => result.current.confirmDelete());
+    await waitFor(() => expect(result.current.isDeleting).toBe(true));
+    expect(result.current.deleteTarget).toEqual(["photo.png"]);
+    expect(result.current.deletePreview).toEqual({ files: 1, folders: 0 });
+    await act(async () => {
+      finish({ deletedKeys: ["photo.png"], failedKeys: [], skipped: 0 });
+    });
+    await waitFor(() => expect(result.current.isDeleting).toBe(false));
+    expect(result.current.deleteTarget).toBeNull();
+    expect(result.current.deletePreview).toBeNull();
+    expect([...result.current.selectedIds]).toEqual([]);
+    expect(mocks.deleteFiles).toHaveBeenCalledExactlyOnceWith({
+      data: { providerId: "s3", keys: ["photo.png"] },
+    });
+  });
+
+  it.each([
+    ["preview", true],
+    ["preview", false],
+    ["preview", "reject"],
+    ["batch", true],
+    ["batch", false],
+    ["batch", "reject"],
+  ] as const)("preserves a new provider's batch confirmation and selection after a late %s %s result", async (entry, outcome) => {
+    let finish!: (value: {
+      deletedKeys: string[];
+      failedKeys: string[];
+      skipped: number;
+    }) => void;
+    let reject!: (reason: Error) => void;
+    mocks.deleteFiles.mockReturnValueOnce(
+      new Promise<{
+        deletedKeys: string[];
+        failedKeys: string[];
+        skipped: number;
+      }>((resolve, fail) => {
+        finish = resolve;
+        reject = fail;
+      }),
+    );
+    const { result, rerender } = setup();
+    let previewDeletion: Promise<boolean> | undefined;
+    if (entry === "preview") {
+      act(() => {
+        previewDeletion = result.current.deleteFromPreview("photo.png");
+      });
+    } else {
+      act(() => result.current.requestDelete(["photo.png"]));
+      act(() => result.current.confirmDelete());
+    }
+    await waitFor(() => expect(result.current.isDeleting).toBe(true));
+    expect(mocks.deleteFiles).toHaveBeenCalledExactlyOnceWith({
+      data: { providerId: "s3", keys: ["photo.png"] },
+    });
+
+    mocks.provider = "webdav";
+    rerender();
+    expect(result.current.currentProviderId).toBe("webdav");
+    act(() => {
+      result.current.toggleSelection("photo.png");
+      result.current.toggleSelection("unsubmitted.png");
+      result.current.requestDelete(["photo.png"]);
+    });
+    expect(result.current.deleteTarget).toEqual(["photo.png"]);
+    expect(result.current.deletePreview).toEqual({ files: 1, folders: 0 });
+
+    let deleted: boolean | undefined;
+    await act(async () => {
+      if (outcome === "reject") reject(new Error("provider A offline"));
+      else {
+        finish({
+          deletedKeys: outcome ? ["photo.png"] : [],
+          failedKeys: outcome ? [] : ["photo.png"],
+          skipped: 0,
+        });
+      }
+      if (previewDeletion) deleted = await previewDeletion;
+    });
+    await waitFor(() => expect(result.current.isDeleting).toBe(false));
+    if (entry === "preview") expect(deleted).toBe(outcome === true);
+    expect(result.current.deleteTarget).toEqual(["photo.png"]);
+    expect(result.current.deletePreview).toEqual({ files: 1, folders: 0 });
+    expect([...result.current.selectedIds]).toEqual([
+      "photo.png",
+      "unsubmitted.png",
+    ]);
+    expect(mocks.deleteFiles).toHaveBeenCalledOnce();
+    expect(mocks.deleteImage).not.toHaveBeenCalled();
+    expect(mocks.deleteFolders).not.toHaveBeenCalled();
+  });
+});
 
 describe("media deletion partial folder outcomes", () => {
   it("clears only successful folder keys from a folder-only error and warns about partial deletion", async () => {

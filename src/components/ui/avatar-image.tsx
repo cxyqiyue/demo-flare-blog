@@ -1,5 +1,6 @@
-import { useState } from "react";
 import type { ImgHTMLAttributes, ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useImageReferrerPolicy } from "@/lib/image-request-policy";
 import { cn } from "@/lib/utils";
 
 type AvatarImageProps = Omit<ImgHTMLAttributes<HTMLImageElement>, "src"> & {
@@ -25,7 +26,17 @@ function AvatarImageContent({
   ...props
 }: AvatarImageProps) {
   const source = src?.trim();
+  const imageReferrerPolicy = useImageReferrerPolicy(source ?? "");
   const [failed, setFailed] = useState(false);
+  const imageRef = useRef<HTMLImageElement>(null);
+  useEffect(() => {
+    const image = imageRef.current;
+    // SSR images may finish before React attaches error listeners. Replay only
+    // an observed native failure, so caller fallback chains still receive it.
+    if (image?.complete && image.naturalWidth === 0) {
+      image.dispatchEvent(new Event("error"));
+    }
+  }, []);
   if (!source || failed) {
     return (
       <span
@@ -37,37 +48,24 @@ function AvatarImageContent({
           className,
         )}
       >
-        {fallback ?? ((name?.trim() || alt?.trim() || "").slice(0, 1).toLocaleUpperCase() || "?")}
+        {fallback ??
+          ((name?.trim() || alt?.trim() || "")
+            .slice(0, 1)
+            .toLocaleUpperCase() ||
+            "?")}
       </span>
     );
-  }
-  // A remote host can use /images/ or /media/file/ too. Only a verified
-  // same-origin URL may retain the site's Referer, regardless of its path.
-  let sameOrigin = false;
-  try {
-    if (typeof window !== "undefined") {
-      sameOrigin =
-        new URL(source, window.location.href).origin === window.location.origin;
-    } else {
-      // During SSR there is no trusted host to compare absolute URLs against.
-      sameOrigin =
-        !/^[a-z][a-z\d+.-]*:/i.test(source) && !/^[\\/]{2}/.test(source);
-    }
-  } catch {
-    // An invalid source fails into the fallback without sending a Referer.
   }
   return (
     <img
       {...props}
+      ref={imageRef}
       src={source}
       alt={alt}
       className={className}
       decoding="async"
-      crossOrigin={sameOrigin ? crossOrigin : "anonymous"}
-      referrerPolicy={
-        referrerPolicy ??
-        (sameOrigin ? "strict-origin-when-cross-origin" : "no-referrer")
-      }
+      crossOrigin={crossOrigin}
+      referrerPolicy={referrerPolicy ?? imageReferrerPolicy}
       onError={(event) => {
         setFailed(true);
         onError?.(event);

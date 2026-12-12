@@ -7,6 +7,7 @@ import type {
   UpdateState,
   WorkflowStatus,
 } from "@/features/version/version.schema";
+import { isFlare } from "@/lib/theme-mode";
 import { m } from "@/paraglide/messages";
 
 function stateLabel(state: UpdateState) {
@@ -78,7 +79,13 @@ export function VersionMaintenance() {
             <Activity size={20} />
           </div>
           <div className="space-y-1">
-            <h3 className="text-lg font-serif font-medium text-foreground tracking-tight">
+            <h3
+              className={
+                isFlare
+                  ? "text-lg font-semibold text-foreground"
+                  : "text-lg font-serif font-medium text-foreground tracking-tight"
+              }
+            >
               {m.settings_maintenance_version_title()}
             </h3>
             <p className="text-sm text-muted-foreground">

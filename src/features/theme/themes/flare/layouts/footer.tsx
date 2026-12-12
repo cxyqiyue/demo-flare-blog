@@ -1,5 +1,6 @@
 import { ClientOnly, Link, useRouteContext } from "@tanstack/react-router";
 import { UserRound } from "lucide-react";
+import { AvatarImage } from "@/components/ui/avatar-image";
 import type { NavOption } from "@/features/theme/contract/layouts";
 import { m } from "@/paraglide/messages";
 import { SocialLinks } from "../components/social-links";
@@ -19,12 +20,13 @@ export function Footer({ navOptions }: FooterProps) {
         <div className="min-w-0 space-y-3">
           <div className="flex min-w-0 items-center gap-3">
             {avatar ? (
-              <img
+              <AvatarImage
                 src={avatar}
                 alt=""
                 width={48}
                 height={48}
                 loading="lazy"
+                fallback={<UserRound size={20} aria-hidden="true" />}
                 className="size-12 shrink-0 rounded-full object-cover"
               />
             ) : (

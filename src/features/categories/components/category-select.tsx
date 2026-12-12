@@ -54,9 +54,12 @@ export function CategorySelect({
         ),
       );
       select(category.id);
-      void queryClient.invalidateQueries({
-        queryKey: categoriesQueryOptions.queryKey,
-      });
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: categoriesQueryOptions.queryKey,
+        }),
+        queryClient.invalidateQueries({ queryKey: ["posts"] }),
+      ]);
     },
   });
 

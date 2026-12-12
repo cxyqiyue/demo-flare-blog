@@ -30,6 +30,7 @@ import {
   OAUTH_MANAGED_SCOPES,
   resolveOAuthRequestedScopes,
 } from "@/features/oauth-provider/oauth-provider.shared";
+import { isFlare } from "@/lib/theme-mode";
 import { cn } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
 
@@ -165,10 +166,34 @@ function RouteComponent() {
   const isCompleted = completedRedirectUrl !== null;
 
   return (
-    <div className="min-h-screen bg-background/50 flex flex-col items-center justify-center p-6 sm:p-10">
-      <div className="w-full max-w-2xl animate-in fade-in slide-in-from-bottom-6 duration-1000">
-        <Card className="border-border/30 shadow-2xl shadow-foreground/5 bg-card/80 backdrop-blur-sm overflow-hidden rounded-2xl">
-          <CardHeader className="space-y-8 pb-10 border-b border-border/10 bg-muted/5 p-10">
+    <div
+      className={
+        isFlare
+          ? "min-h-screen bg-(--flare-ground) px-4 py-8 font-sans sm:px-6 sm:py-12"
+          : "min-h-screen bg-background/50 flex flex-col items-center justify-center p-6 sm:p-10"
+      }
+    >
+      <div
+        className={
+          isFlare
+            ? "mx-auto w-full max-w-2xl animate-in fade-in slide-in-from-bottom-6 duration-1000"
+            : "w-full max-w-2xl animate-in fade-in slide-in-from-bottom-6 duration-1000"
+        }
+      >
+        <Card
+          className={
+            isFlare
+              ? "flare-surface overflow-hidden"
+              : "border-border/30 shadow-2xl shadow-foreground/5 bg-card/80 backdrop-blur-sm overflow-hidden rounded-2xl"
+          }
+        >
+          <CardHeader
+            className={
+              isFlare
+                ? "space-y-5 border-b border-border/60 p-5 sm:p-8"
+                : "space-y-8 pb-10 border-b border-border/10 bg-muted/5 p-10"
+            }
+          >
             <div className="flex justify-center">
               <div className="h-24 w-24 rounded-3xl bg-foreground/3 border border-foreground/10 flex items-center justify-center overflow-hidden shadow-inner">
                 {clientIcon ? (
@@ -184,28 +209,45 @@ function RouteComponent() {
             </div>
 
             <div className="space-y-3 text-center">
-              <p className="text-[11px] uppercase font-mono tracking-[0.4em] text-muted-foreground/60">
+              <p
+                className={
+                  isFlare
+                    ? "text-sm font-medium text-muted-foreground"
+                    : "text-[11px] uppercase font-mono tracking-[0.4em] text-muted-foreground/60"
+                }
+              >
                 {m.oauth_consent_eyebrow()}
               </p>
-              <CardTitle className="text-3xl sm:text-4xl font-serif tracking-tight">
-                {m.oauth_consent_title()}
-              </CardTitle>
+              {isFlare ? (
+                <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+                  {m.oauth_consent_title()}
+                </h1>
+              ) : (
+                <CardTitle className="text-3xl sm:text-4xl font-serif tracking-tight">
+                  {m.oauth_consent_title()}
+                </CardTitle>
+              )}
               <CardDescription className="text-base font-medium text-foreground/80 mt-2">
                 {m.oauth_consent_client({ client: clientName })}
               </CardDescription>
             </div>
           </CardHeader>
 
-          <CardContent className="space-y-10 p-10">
+          <CardContent
+            className={isFlare ? "space-y-6 p-5 sm:p-8" : "space-y-10 p-10"}
+          >
             {isCompleted && (
-              <div className="space-y-5 rounded-2xl border border-foreground/15 bg-foreground/3 p-6 text-center">
+              <div
+                role="status"
+                className="space-y-5 rounded-2xl border border-foreground/15 bg-foreground/3 p-6 text-center"
+              >
                 <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border border-foreground/15 bg-background">
                   <Check className="h-5 w-5 text-foreground/80" />
                 </div>
                 <div className="space-y-2">
-                  <h4 className="text-base font-medium">
+                  <h2 className="text-base font-medium">
                     {m.oauth_consent_success_title()}
-                  </h4>
+                  </h2>
                   <p className="text-sm text-muted-foreground">
                     {m.oauth_consent_success_desc()}
                   </p>
@@ -218,16 +260,26 @@ function RouteComponent() {
               <div className="space-y-4">
                 <div className="flex items-center gap-3">
                   <Shield className="h-4 w-4 text-muted-foreground/60" />
-                  <h4 className="text-xs font-mono uppercase tracking-[0.25em] text-muted-foreground/60">
+                  <h2
+                    className={
+                      isFlare
+                        ? "text-sm font-semibold text-muted-foreground"
+                        : "text-xs font-mono uppercase tracking-[0.25em] text-muted-foreground/60"
+                    }
+                  >
                     {m.oauth_consent_required_scopes_label()}
-                  </h4>
+                  </h2>
                 </div>
                 <div className="flex flex-wrap gap-2.5">
                   {requiredSystemScopes.map((scope) => (
                     <Badge
                       key={scope}
                       variant="secondary"
-                      className="px-3 py-1 rounded-none font-mono text-[10px] bg-muted/40 border-border/20 lowercase tracking-wide"
+                      className={
+                        isFlare
+                          ? "rounded-full border-border/60 bg-muted/40 px-3 py-1 font-mono text-xs"
+                          : "px-3 py-1 rounded-none font-mono text-[10px] bg-muted/40 border-border/20 lowercase tracking-wide"
+                      }
                     >
                       {scope}
                     </Badge>
@@ -241,9 +293,15 @@ function RouteComponent() {
               <div className="space-y-5">
                 <div className="flex items-center gap-3">
                   <ShieldAlert className="h-4 w-4 text-muted-foreground/60" />
-                  <h4 className="text-xs font-mono uppercase tracking-[0.25em] text-muted-foreground/60">
+                  <h2
+                    className={
+                      isFlare
+                        ? "text-sm font-semibold text-muted-foreground"
+                        : "text-xs font-mono uppercase tracking-[0.25em] text-muted-foreground/60"
+                    }
+                  >
                     {m.oauth_consent_choose_business_scopes()}
-                  </h4>
+                  </h2>
                 </div>
                 <div className="grid gap-3">
                   {requestedManagedScopes.map((scope) => {
@@ -258,12 +316,19 @@ function RouteComponent() {
                             : "bg-transparent border-border/20 hover:border-border/40",
                         )}
                       >
-                        <div className="space-y-1">
-                          <span className="font-mono text-xs uppercase tracking-widest text-foreground/90 group-hover:text-foreground transition-colors">
+                        <div className="min-w-0 space-y-1">
+                          <span
+                            className={
+                              isFlare
+                                ? "break-all font-mono text-sm text-foreground"
+                                : "font-mono text-xs uppercase tracking-widest text-foreground/90 group-hover:text-foreground transition-colors"
+                            }
+                          >
                             {scope}
                           </span>
                         </div>
                         <Checkbox
+                          disabled={isPending}
                           checked={isSelected}
                           onCheckedChange={(checked) => {
                             setSelectedManagedScopes((current) =>
@@ -283,7 +348,13 @@ function RouteComponent() {
               !isCompleted &&
               requestedScopes.length === 0 && (
                 <div className="py-12 text-center border border-dashed border-border/20 bg-muted/5 rounded-2xl">
-                  <p className="text-sm text-muted-foreground/60 italic font-mono">
+                  <p
+                    className={
+                      isFlare
+                        ? "text-sm text-muted-foreground"
+                        : "text-sm text-muted-foreground/60 italic font-mono"
+                    }
+                  >
                     {m.oauth_consent_no_scopes()}
                   </p>
                 </div>
@@ -291,20 +362,39 @@ function RouteComponent() {
             )}
 
             {error && (
-              <div className="p-5 bg-destructive/5 border border-destructive/20 text-destructive text-sm font-mono animate-in fade-in slide-in-from-top-3 rounded-xl shadow-sm">
+              <div
+                role="alert"
+                className={
+                  isFlare
+                    ? "rounded-xl border border-destructive/25 bg-destructive/5 p-4 text-sm text-destructive"
+                    : "p-5 bg-destructive/5 border border-destructive/20 text-destructive text-sm font-mono animate-in fade-in slide-in-from-top-3 rounded-xl shadow-sm"
+                }
+              >
                 <div className="flex items-center gap-3">
-                  <span className="shrink-0 font-bold">ERROR //</span>
+                  {!isFlare && (
+                    <span className="shrink-0 font-bold">ERROR //</span>
+                  )}
                   <p>{error}</p>
                 </div>
               </div>
             )}
           </CardContent>
 
-          <CardFooter className="p-10 pt-0 flex flex-col sm:flex-row gap-4">
+          <CardFooter
+            className={
+              isFlare
+                ? "flex flex-col gap-3 p-5 pt-0 sm:flex-row sm:p-8 sm:pt-0"
+                : "p-10 pt-0 flex flex-col sm:flex-row gap-4"
+            }
+          >
             {isCompleted && completedRedirectUrl ? (
               <Button
                 type="button"
-                className="flex-1 h-14 rounded-xl font-mono text-xs uppercase tracking-[0.25em] group shadow-lg shadow-foreground/5"
+                className={
+                  isFlare
+                    ? "group min-h-11 flex-1 rounded-full px-5 text-sm font-medium"
+                    : "flex-1 h-14 rounded-xl font-mono text-xs uppercase tracking-[0.25em] group shadow-lg shadow-foreground/5"
+                }
                 onClick={() => window.location.assign(completedRedirectUrl)}
               >
                 {m.oauth_consent_open_client()}
@@ -314,7 +404,11 @@ function RouteComponent() {
               <>
                 <Button
                   type="button"
-                  className="flex-1 h-14 rounded-xl font-mono text-xs uppercase tracking-[0.25em] group shadow-lg shadow-foreground/5"
+                  className={
+                    isFlare
+                      ? "group min-h-11 flex-1 rounded-full px-5 text-sm font-medium"
+                      : "flex-1 h-14 rounded-xl font-mono text-xs uppercase tracking-[0.25em] group shadow-lg shadow-foreground/5"
+                  }
                   disabled={isPending}
                   onClick={() => submitConsent(true)}
                 >
@@ -329,7 +423,11 @@ function RouteComponent() {
                 </Button>
                 <Button
                   type="button"
-                  className="flex-1 h-14 rounded-xl font-mono text-xs uppercase tracking-[0.25em] group"
+                  className={
+                    isFlare
+                      ? "group min-h-11 flex-1 rounded-full px-5 text-sm font-medium"
+                      : "flex-1 h-14 rounded-xl font-mono text-xs uppercase tracking-[0.25em] group"
+                  }
                   disabled={isPending}
                   onClick={() => submitConsent(false)}
                   variant="outline"
@@ -342,7 +440,13 @@ function RouteComponent() {
           </CardFooter>
         </Card>
 
-        <p className="mt-10 text-center text-[11px] text-muted-foreground/30 font-mono uppercase tracking-[0.4em] mix-blend-multiply dark:mix-blend-screen px-4">
+        <p
+          className={
+            isFlare
+              ? "mt-6 px-4 text-center text-xs text-muted-foreground"
+              : "mt-10 text-center text-[11px] text-muted-foreground/30 font-mono uppercase tracking-[0.4em] mix-blend-multiply dark:mix-blend-screen px-4"
+          }
+        >
           {m.oauth_consent_secured_by()}
         </p>
       </div>

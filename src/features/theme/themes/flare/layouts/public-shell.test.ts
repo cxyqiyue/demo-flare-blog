@@ -224,10 +224,13 @@ describe("Flare public identity and route shells", () => {
     expect(
       view.container.querySelector('[data-reading="true"]'),
     ).not.toBeNull();
-    const discovery = screen.getByRole("complementary", { name: "Index widgets" });
+    const discovery = screen.getByRole("complementary", {
+      name: "Index widgets",
+    });
     expect(discovery.closest(".flare-inner-after")).not.toBeNull();
     expect(
-      screen.getByRole("main").compareDocumentPosition(discovery) & Node.DOCUMENT_POSITION_FOLLOWING,
+      screen.getByRole("main").compareDocumentPosition(discovery) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     probe.location = { pathname: "/navigation", href: "/navigation" };
     view.rerender(shell());
@@ -329,5 +332,35 @@ describe("Flare public mobile navigation focus", () => {
     expect(
       within(menu).queryByRole("button", { name: "profile_logout" }) !== null,
     ).toBe(Boolean(user));
+  });
+});
+
+describe("Flare continuous navigation and Moments lane", () => {
+  it("changes only the navigation dimensions after scrolling", () => {
+    render(shell());
+    const header = document.querySelector("header.flare-nav") as HTMLElement;
+    const plate = header.firstElementChild;
+    const initialClass = plate?.className;
+    const initialText = header.innerHTML;
+    expect(plate?.classList.contains("flare-nav-plate")).toBe(true);
+    expect(header.style.width).toBe("100%");
+    vi.stubGlobal("scrollY", 1000);
+    fireEvent.scroll(window);
+    expect(header.dataset.onBanner).toBe("false");
+    expect(header.style.width).toBe("calc(100% - 1rem)");
+    expect(plate?.className).toBe(initialClass);
+    expect(header.innerHTML).toBe(initialText);
+  });
+
+  it("places Moments and the bottom discovery widgets in one constrained lane", () => {
+    probe.location = { pathname: "/moments", href: "/moments" };
+    render(shell({ children: createElement("h1", null, "Moments") }));
+    const lane = document.querySelector('[data-moments="true"]');
+    expect(lane?.contains(screen.getByRole("main"))).toBe(true);
+    expect(
+      lane?.contains(
+        screen.getByRole("complementary", { name: "Index widgets" }),
+      ),
+    ).toBe(true);
   });
 });

@@ -26,11 +26,19 @@ export function FriendLinkSubmitForm({ form }: FriendLinkSubmitFormProps) {
           <Input
             id="friend-link-site-name"
             {...register("siteName")}
+            aria-invalid={Boolean(errors.siteName)}
+            aria-describedby={
+              errors.siteName ? "friend-link-site-name-error" : undefined
+            }
             className={inputClassName}
             placeholder={m.friend_link_placeholder_site_name_default()}
           />
           {errors.siteName && (
-            <span className="text-xs text-destructive">
+            <span
+              id={"friend-link-site-name-error"}
+              role="alert"
+              className="text-xs text-destructive"
+            >
               {errors.siteName.message}
             </span>
           )}
@@ -46,11 +54,19 @@ export function FriendLinkSubmitForm({ form }: FriendLinkSubmitFormProps) {
           <Input
             id="friend-link-site-url"
             {...register("siteUrl")}
+            aria-invalid={Boolean(errors.siteUrl)}
+            aria-describedby={
+              errors.siteUrl ? "friend-link-site-url-error" : undefined
+            }
             className={inputClassName}
             placeholder={m.friend_link_placeholder_site_url()}
           />
           {errors.siteUrl && (
-            <span className="text-xs text-destructive">
+            <span
+              id={"friend-link-site-url-error"}
+              role="alert"
+              className="text-xs text-destructive"
+            >
               {errors.siteUrl.message}
             </span>
           )}
@@ -67,11 +83,19 @@ export function FriendLinkSubmitForm({ form }: FriendLinkSubmitFormProps) {
         <Input
           id="friend-link-description"
           {...register("description")}
+          aria-invalid={Boolean(errors.description)}
+          aria-describedby={
+            errors.description ? "friend-link-description-error" : undefined
+          }
           className={inputClassName}
           placeholder={m.friend_link_placeholder_description_default()}
         />
         {errors.description && (
-          <span className="text-xs text-destructive">
+          <span
+            id={"friend-link-description-error"}
+            role="alert"
+            className="text-xs text-destructive"
+          >
             {errors.description.message}
           </span>
         )}
@@ -88,11 +112,19 @@ export function FriendLinkSubmitForm({ form }: FriendLinkSubmitFormProps) {
           <Input
             id="friend-link-logo-url"
             {...register("logoUrl")}
+            aria-invalid={Boolean(errors.logoUrl)}
+            aria-describedby={
+              errors.logoUrl ? "friend-link-logo-url-error" : undefined
+            }
             className={inputClassName}
             placeholder={m.friend_link_placeholder_site_url()}
           />
           {errors.logoUrl && (
-            <span className="text-xs text-destructive">
+            <span
+              id={"friend-link-logo-url-error"}
+              role="alert"
+              className="text-xs text-destructive"
+            >
               {errors.logoUrl.message}
             </span>
           )}
@@ -108,11 +140,21 @@ export function FriendLinkSubmitForm({ form }: FriendLinkSubmitFormProps) {
           <Input
             id="friend-link-contact-email"
             {...register("contactEmail")}
+            aria-invalid={Boolean(errors.contactEmail)}
+            aria-describedby={
+              errors.contactEmail
+                ? "friend-link-contact-email-error"
+                : undefined
+            }
             className={inputClassName}
             placeholder={m.friend_link_placeholder_contact_email_default()}
           />
           {errors.contactEmail && (
-            <span className="text-xs text-destructive">
+            <span
+              id={"friend-link-contact-email-error"}
+              role="alert"
+              className="text-xs text-destructive"
+            >
               {errors.contactEmail.message}
             </span>
           )}

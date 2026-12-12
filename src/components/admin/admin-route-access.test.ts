@@ -7,6 +7,7 @@ describe("admin route access", () => {
   it.each([
     "/admin",
     "/admin/posts",
+    "/admin/categories",
     "/admin/connections",
     "/admin/connections/",
   ])("requires a session for %s", (pathname) => {
@@ -25,6 +26,8 @@ describe("admin route access", () => {
     "/admin",
     "/admin/posts",
     "/admin/settings",
+    "/admin/categories",
+    "/admin/categories/",
     "/admin/agent-guide",
     "/admin/agent-guide/",
     "/admin/connections-other",

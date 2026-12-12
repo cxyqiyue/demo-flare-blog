@@ -91,7 +91,8 @@ function FriendLinkStatusBadge({ status }: { status: string }) {
   };
 
   const styles: Record<string, string> = {
-    approved: "text-green-600 border-green-600/30",
+    approved:
+      "text-green-700 border-green-700/30 dark:text-green-600 dark:border-green-600/30",
     pending: "text-amber-500 border-amber-500/30",
     rejected: "text-red-500 border-red-500/30",
   };

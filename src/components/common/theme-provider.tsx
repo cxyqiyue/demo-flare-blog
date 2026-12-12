@@ -54,13 +54,6 @@ const handleThemeChange = createClientOnlyFn((userTheme: UserTheme) => {
   }
 });
 
-const setupPreferredListener = createClientOnlyFn(() => {
-  const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
-  const handler = () => handleThemeChange("system");
-  mediaQuery.addEventListener("change", handler);
-  return () => mediaQuery.removeEventListener("change", handler);
-});
-
 const themeScript = (() => {
   function themeFn() {
     try {
@@ -100,14 +93,26 @@ interface ThemeProviderProps {
   children: ReactNode;
 }
 export function ThemeProvider({ children }: ThemeProviderProps) {
-  const [userTheme, setUserTheme] = useState<UserTheme>(getStoredUserTheme);
+  const [userTheme, setUserTheme] = useState<UserTheme>("system");
+  const [systemTheme, setSystemTheme] = useState<AppTheme>("light");
+
+  useEffect(() => {
+    setUserTheme(getStoredUserTheme());
+    setSystemTheme(getSystemTheme());
+  }, []);
 
   useEffect(() => {
     if (userTheme !== "system") return;
-    return setupPreferredListener();
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const update = () => {
+      setSystemTheme(getSystemTheme());
+      handleThemeChange("system");
+    };
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
   }, [userTheme]);
 
-  const appTheme = userTheme === "system" ? getSystemTheme() : userTheme;
+  const appTheme = userTheme === "system" ? systemTheme : userTheme;
 
   const setTheme = (newUserTheme: UserTheme) => {
     const validatedTheme = UserThemeSchema.parse(newUserTheme);

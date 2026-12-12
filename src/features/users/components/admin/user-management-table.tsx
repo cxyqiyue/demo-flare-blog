@@ -86,7 +86,9 @@ export const UserManagementTable = ({
       <>
         {isFlare ? (
           <FlareAdminState
-            title={m.users_empty()}
+            error={isError}
+            busy={isFetching}
+            title={isError ? m.users_admin_load_fail() : m.users_empty()}
             action={
               <Button
                 variant="outline"
@@ -126,7 +128,7 @@ export const UserManagementTable = ({
   if (isFlare) {
     return (
       <div className="space-y-5">
-        <div className="flare-admin-batch-bar text-sm text-muted-foreground">
+        <div className="flare-admin-batch-bar flex min-w-0 flex-wrap text-sm text-muted-foreground">
           {m.admin_items_count({ count: response.total })}
         </div>
         {isError ? (
@@ -144,7 +146,7 @@ export const UserManagementTable = ({
             }
           />
         ) : null}
-        <div className="flare-admin-list">
+        <div className="flare-admin-list" aria-busy={isFetching}>
           {response.items.map((item) => (
             <UserRow key={item.id} item={item} actor={response.currentUser} />
           ))}
@@ -284,7 +286,7 @@ const UserRow = ({
               )}
             </div>
             <div className="min-w-0 flex-1">
-              <p className="break-words font-semibold">
+              <p className="break-words font-semibold [overflow-wrap:anywhere]">
                 {item.name}
                 {isSelf ? (
                   <span className="ml-2 text-xs font-normal text-muted-foreground">
@@ -297,7 +299,7 @@ const UserRow = ({
               </p>
             </div>
           </div>
-          <div className="flex flex-wrap gap-2 text-xs xl:max-w-80">
+          <div className="flex min-w-0 flex-wrap gap-2 text-sm xl:max-w-80">
             <span className="rounded-lg bg-muted px-2 py-1">
               {item.isSuperAdmin
                 ? m.users_role_super()
@@ -317,7 +319,7 @@ const UserRow = ({
               {formatDate(item.createdAt)}
             </span>
           </div>
-          <div className="flex flex-wrap justify-end gap-2 border-t border-border/50 pt-3 xl:border-0 xl:pt-0">
+          <div className="flex min-w-0 flex-wrap justify-start gap-2 border-t border-border/50 pt-3 sm:justify-end xl:border-0 xl:pt-0">
             {canManage ? (
               <>
                 <Button
@@ -717,7 +719,7 @@ const BanModal = ({
             maxLength={500}
             rows={3}
             placeholder={m.users_ban_modal_placeholder()}
-            className="w-full rounded-xl border border-border bg-background p-3 text-sm"
+            className="w-full min-w-0 resize-y rounded-xl border border-border bg-background p-3 text-base leading-6 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:text-sm"
           />
         </label>
       </ConfirmationModal>

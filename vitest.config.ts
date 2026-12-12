@@ -8,17 +8,21 @@ import viteTsConfigPaths from "vite-tsconfig-paths";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig(async () => {
+  const localPreview = process.env.LOCAL_PREVIEW === "true";
   const migrationsPath = path.join(__dirname, "migrations");
   const migrations = await readD1Migrations(migrationsPath);
 
   return {
+    ...(localPreview ? { envDir: false as const } : {}),
     plugins: [
       viteTsConfigPaths({
         projects: ["./tsconfig.json"],
       }),
       cloudflareTest({
         wrangler: {
-          configPath: "./wrangler.jsonc",
+          configPath:
+            (localPreview && process.env.LOCAL_WRANGLER_CONFIG) ||
+            "./wrangler.jsonc",
           environment: "test",
         },
         miniflare: {
@@ -48,7 +52,7 @@ export default defineConfig(async () => {
       },
     },
     test: {
-      env: loadEnv("test", process.cwd(), "VITE_"),
+      env: localPreview ? {} : loadEnv("test", process.cwd(), "VITE_"),
       setupFiles: ["./tests/apply-migrations.ts"],
       include: ["src/**/*.integration.test.ts"],
       testTimeout: 50_000,

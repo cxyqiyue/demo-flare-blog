@@ -3,7 +3,7 @@ import { Database, HardDrive, Loader2, RefreshCw } from "lucide-react";
 import { useFormContext } from "react-hook-form";
 import { getStorageStatusFn } from "@/features/config/api/storage.api";
 import type { SystemConfig } from "@/features/config/config.schema";
-import { isFuwari } from "@/lib/theme-mode";
+import { isFlare, isFuwari } from "@/lib/theme-mode";
 import { cn } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
 
@@ -23,6 +23,7 @@ export function StorageSettingsSection() {
 
   const {
     data: status,
+    error,
     refetch,
     isFetching,
   } = useQuery<StorageStatus>({
@@ -57,10 +58,22 @@ export function StorageSettingsSection() {
   }
 
   return (
-    <div className="space-y-12 animate-in fade-in slide-in-from-bottom-2 duration-700">
+    <div
+      className={
+        isFlare
+          ? "space-y-6"
+          : "space-y-12 animate-in fade-in slide-in-from-bottom-2 duration-700"
+      }
+    >
       {/* KV 状态与控制 */}
-      <section className="border border-border/30 bg-background/50 p-8">
-        <div className="space-y-6">
+      <section
+        className={
+          isFlare
+            ? "rounded-lg border border-border/60 bg-card p-4 sm:p-5"
+            : "border border-border/30 bg-background/50 p-8"
+        }
+      >
+        <div className={isFlare ? "space-y-5" : "space-y-6"}>
           <div className="flex items-center gap-4">
             <div className="rounded-sm bg-muted/40 p-2">
               <HardDrive size={16} className="text-muted-foreground" />
@@ -76,7 +89,13 @@ export function StorageSettingsSection() {
           </div>
 
           {/* KV 开关 */}
-          <div className="flex items-center justify-between gap-4 border border-border/20 bg-muted/10 p-5">
+          <div
+            className={
+              isFlare
+                ? "flex items-center justify-between gap-4 rounded-md border border-border/60 bg-background/50 p-4"
+                : "flex items-center justify-between gap-4 border border-border/20 bg-muted/10 p-5"
+            }
+          >
             <div className="space-y-1">
               <p className="text-sm font-medium text-foreground">
                 {m.settings_storage_enable_kv()}
@@ -88,6 +107,7 @@ export function StorageSettingsSection() {
             <button
               type="button"
               role="switch"
+              aria-label={m.settings_storage_enable_kv()}
               aria-checked={kvEnabled}
               onClick={() => toggleKv(!kvEnabled)}
               className={cn(
@@ -109,13 +129,25 @@ export function StorageSettingsSection() {
           {/* KV 状态展示 */}
           <div className="space-y-4">
             <div className="flex items-center justify-between">
-              <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+              <p
+                className={
+                  isFlare
+                    ? "text-sm font-medium text-foreground"
+                    : "text-xs font-medium uppercase tracking-wider text-muted-foreground"
+                }
+              >
                 {m.settings_storage_current_status()}
               </p>
               <button
                 type="button"
-                onClick={() => refetch()}
-                className="flex items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
+                onClick={() => refetch({ cancelRefetch: false })}
+                disabled={isFetching}
+                aria-busy={isFetching}
+                className={
+                  isFlare
+                    ? "flex h-9 items-center gap-2 rounded-md border border-border/60 bg-background px-3 text-sm text-foreground transition-colors hover:bg-muted/40"
+                    : "flex items-center gap-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
+                }
               >
                 {isFetching ? (
                   <Loader2 size={12} className="animate-spin" />
@@ -126,52 +158,99 @@ export function StorageSettingsSection() {
               </button>
             </div>
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-              <div className="border border-border/20 bg-muted/10 p-4">
+            {error && (
+              <p role="alert" className="break-words text-sm text-destructive">
+                {error instanceof Error && error.message
+                  ? error.message
+                  : m.settings_storage_status_fallback()}
+              </p>
+            )}
+            <div
+              className={
+                isFlare
+                  ? "grid grid-cols-1 gap-3 lg:grid-cols-3"
+                  : "grid grid-cols-1 gap-4 sm:grid-cols-3"
+              }
+            >
+              <div
+                className={
+                  isFlare
+                    ? "min-w-0 rounded-md border border-border/60 bg-background/50 p-4"
+                    : "border border-border/20 bg-muted/10 p-4"
+                }
+              >
                 <p className="text-xs text-muted-foreground">
                   {m.settings_storage_status_label()}
                 </p>
                 <p className="mt-1 text-sm font-medium text-foreground">
-                  {status === undefined && !isFetching
-                    ? m.settings_storage_status_loading()
-                    : kv?.enabled
-                      ? m.settings_storage_status_normal()
-                      : kv?.autoDisabled
-                        ? m.settings_storage_status_auto_disabled()
-                        : kv?.userDisabled
-                          ? m.settings_storage_status_user_disabled()
-                          : m.settings_storage_status_fallback()}
+                  {isFlare
+                    ? status === undefined
+                      ? isFetching
+                        ? m.settings_storage_status_loading()
+                        : m.settings_storage_status_fallback()
+                      : kv?.enabled
+                        ? m.settings_storage_status_normal()
+                        : kv?.autoDisabled
+                          ? m.settings_storage_status_auto_disabled()
+                          : kv?.userDisabled
+                            ? m.settings_storage_status_user_disabled()
+                            : m.settings_storage_status_fallback()
+                    : status === undefined && !isFetching
+                      ? m.settings_storage_status_loading()
+                      : kv?.enabled
+                        ? m.settings_storage_status_normal()
+                        : kv?.autoDisabled
+                          ? m.settings_storage_status_auto_disabled()
+                          : kv?.userDisabled
+                            ? m.settings_storage_status_user_disabled()
+                            : m.settings_storage_status_fallback()}
                 </p>
               </div>
-              <div className="border border-border/20 bg-muted/10 p-4">
+              <div
+                className={
+                  isFlare
+                    ? "min-w-0 rounded-md border border-border/60 bg-background/50 p-4"
+                    : "border border-border/20 bg-muted/10 p-4"
+                }
+              >
                 <p className="text-xs text-muted-foreground">
                   {m.settings_storage_count_today()}
                 </p>
-                <p className="mt-1 text-sm font-medium text-foreground">
-                  {kvCount} / {kvLimit}
+                <p className="mt-1 text-sm font-medium tabular-nums text-foreground">
+                  {isFlare && !kv ? "—" : `${kvCount} / ${kvLimit}`}
                 </p>
-                <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-muted/40">
-                  <div
-                    className={cn(
-                      "h-full rounded-full transition-all",
-                      kvPct >= 90
-                        ? "bg-red-500"
-                        : kvPct >= 60
-                          ? "bg-amber-500"
-                          : "bg-emerald-500",
-                    )}
-                    style={{ width: `${kvPct}%` }}
-                  />
-                </div>
+                {(!isFlare || kv) && (
+                  <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-muted/40">
+                    <div
+                      className={cn(
+                        "h-full rounded-full transition-all",
+                        kvPct >= 90
+                          ? "bg-red-500"
+                          : kvPct >= 60
+                            ? "bg-amber-500"
+                            : "bg-emerald-500",
+                      )}
+                      style={{ width: `${kvPct}%` }}
+                    />
+                  </div>
+                )}
               </div>
-              <div className="border border-border/20 bg-muted/10 p-4">
+              <div
+                className={
+                  isFlare
+                    ? "min-w-0 rounded-md border border-border/60 bg-background/50 p-4"
+                    : "border border-border/20 bg-muted/10 p-4"
+                }
+              >
                 <p className="text-xs text-muted-foreground">
                   {m.settings_storage_auto_recovery()}
                 </p>
                 <p className="mt-1 text-sm font-medium text-foreground">
-                  {kv?.autoDisabled
-                    ? m.settings_storage_auto_recovery_on()
-                    : m.settings_storage_auto_recovery_off()}
+                  {isFlare && !kv
+                    ? "—"
+                    : kv?.autoDisabled
+                      ? m.settings_storage_auto_recovery_on()
+                      : m.settings_storage_auto_recovery_off()}
                 </p>
               </div>
             </div>
@@ -180,7 +259,13 @@ export function StorageSettingsSection() {
       </section>
 
       {/* D1 状态 */}
-      <section className="border border-border/30 bg-background/50 p-8">
+      <section
+        className={
+          isFlare
+            ? "rounded-lg border border-border/60 bg-card p-4 sm:p-5"
+            : "border border-border/30 bg-background/50 p-8"
+        }
+      >
         <div className="flex items-start gap-4">
           <div className="rounded-sm bg-emerald-500/10 p-2">
             <Database size={16} className="text-emerald-500/70" />
@@ -203,7 +288,13 @@ export function StorageSettingsSection() {
       </section>
 
       {/* 降级说明 */}
-      <section className="border border-border/30 bg-background/50 p-8">
+      <section
+        className={
+          isFlare
+            ? "rounded-lg border border-border/60 bg-card p-4 sm:p-5"
+            : "border border-border/30 bg-background/50 p-8"
+        }
+      >
         <div className="space-y-3">
           <h5 className="text-sm font-medium text-foreground">
             {m.settings_storage_fallback_title()}
@@ -294,6 +385,8 @@ function FuwariStorageSettingsSection({
             <button
               type="button"
               onClick={() => onRefresh()}
+              disabled={isFetching}
+              aria-busy={isFetching}
               className="flex items-center gap-1.5 rounded-lg fuwari-btn-regular h-8 px-3 text-xs font-medium fuwari-text-75 hover:text-(--fuwari-primary) active:scale-95 transition-all"
             >
               {isFetching ? (

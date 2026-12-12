@@ -1,8 +1,30 @@
+import { useState } from "react";
 import { AvatarImage } from "@/components/ui/avatar-image";
 import type { PublicFriendLink } from "@/features/friend-links/friend-links.schema";
 
 interface FriendLinkCardProps {
   link: PublicFriendLink;
+}
+
+function FriendLinkLogo({ link }: FriendLinkCardProps) {
+  const sources = [
+    ...new Set(
+      [link.logoUrl, link.user?.image]
+        .map((source) => source?.trim())
+        .filter((source): source is string => Boolean(source)),
+    ),
+  ];
+  const [sourceIndex, setSourceIndex] = useState(0);
+  return (
+    <AvatarImage
+      src={sources[sourceIndex]}
+      alt={link.siteName}
+      name={link.siteName}
+      className="h-full w-full object-cover"
+      loading="lazy"
+      onError={() => setSourceIndex((index) => index + 1)}
+    />
+  );
 }
 
 export function FriendLinkCard({ link }: FriendLinkCardProps) {
@@ -20,18 +42,10 @@ export function FriendLinkCard({ link }: FriendLinkCardProps) {
     >
       {/* Logo */}
       <div className="shrink-0 w-11 h-11 rounded-xl bg-muted/30 border border-border/40 flex items-center justify-center overflow-hidden">
-        {link.logoUrl ? (
-          <AvatarImage
-            src={link.logoUrl}
-            alt={link.siteName}
-            className="w-full h-full object-cover transition-all duration-300"
-            loading="lazy"
-           />
-        ) : (
-          <span className="text-sm font-semibold text-muted-foreground/70">
-            {link.siteName.slice(0, 1)}
-          </span>
-        )}
+        <FriendLinkLogo
+          key={JSON.stringify([link.logoUrl, link.user?.image])}
+          link={link}
+        />
       </div>
 
       <div className="flex-1 min-w-0 space-y-1">

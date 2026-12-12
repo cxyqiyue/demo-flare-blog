@@ -28,11 +28,19 @@ export function ResetPasswordForm({ form }: ResetPasswordFormProps) {
             type="password"
             id="new-password"
             {...register("password")}
+            aria-invalid={Boolean(errors.password)}
+            aria-describedby={
+              errors.password ? "new-password-error" : undefined
+            }
             className="h-11 rounded-lg border border-border/60 bg-background/60 px-3 text-base md:text-sm shadow-none focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:border-border"
             placeholder={m.login_password_placeholder()}
           />
           {errors.password && (
-            <span className="text-xs text-destructive block">
+            <span
+              id={"new-password-error"}
+              role="alert"
+              className="text-xs text-destructive block"
+            >
               {errors.password.message}
             </span>
           )}
@@ -49,11 +57,19 @@ export function ResetPasswordForm({ form }: ResetPasswordFormProps) {
             type="password"
             id="confirm-password"
             {...register("confirmPassword")}
+            aria-invalid={Boolean(errors.confirmPassword)}
+            aria-describedby={
+              errors.confirmPassword ? "confirm-password-error" : undefined
+            }
             className="h-11 rounded-lg border border-border/60 bg-background/60 px-3 text-base md:text-sm shadow-none focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:border-border"
             placeholder={m.login_password_placeholder()}
           />
           {errors.confirmPassword && (
-            <span className="text-xs text-destructive block">
+            <span
+              id={"confirm-password-error"}
+              role="alert"
+              className="text-xs text-destructive block"
+            >
               {errors.confirmPassword.message}
             </span>
           )}

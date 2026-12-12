@@ -1,6 +1,6 @@
 import type { VariantProps } from "class-variance-authority";
 import { cva } from "class-variance-authority";
-import type * as React from "react";
+import * as React from "react";
 import { isFlare, isFuwari } from "@/lib/theme-mode";
 import { cn } from "@/lib/utils";
 
@@ -71,14 +71,90 @@ function Button({
   className,
   variant,
   size,
+  asChild = false,
+  children,
+  disabled,
+  onClick,
   ...props
 }: ButtonProps & { ref?: React.Ref<HTMLButtonElement> }) {
+  if (asChild) {
+    if (!React.isValidElement(children)) {
+      throw new Error("Button with asChild requires one valid React element");
+    }
+
+    const child = children as React.ReactElement<{
+      className?: string;
+      onClick?: React.MouseEventHandler<HTMLElement>;
+      ref?: React.Ref<HTMLElement>;
+      tabIndex?: number;
+    }>;
+    const childProps = child.props;
+    const mergedRef = (node: HTMLElement | null) => {
+      for (const childRef of [
+        childProps.ref,
+        ref as React.Ref<HTMLElement> | undefined,
+      ]) {
+        if (typeof childRef === "function") childRef(node);
+        else if (childRef) {
+          (childRef as React.MutableRefObject<HTMLElement | null>).current =
+            node;
+        }
+      }
+    };
+    const handleClick: React.MouseEventHandler<HTMLElement> = (event) => {
+      if (disabled) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+      childProps.onClick?.(event);
+      if (!event.defaultPrevented) {
+        onClick?.(event as React.MouseEvent<HTMLButtonElement>);
+      }
+    };
+
+    // Preserve all child event handlers, not only click (e.g. Tooltip focus
+    // and menu pointer handlers). A child can prevent the wrapper action.
+    const mergedProps: Record<string, unknown> = { ...props };
+    for (const [name, handler] of Object.entries(props)) {
+      const childHandler = (childProps as Record<string, unknown>)[name];
+      if (
+        /^on[A-Z]/.test(name) &&
+        typeof handler === "function" &&
+        typeof childHandler === "function"
+      ) {
+        mergedProps[name] = (event: React.SyntheticEvent<HTMLElement>) => {
+          childHandler(event);
+          if (!event.defaultPrevented) handler(event);
+        };
+      }
+    }
+
+    return React.cloneElement(child, {
+      ...mergedProps,
+      className: buttonVariants({
+        variant,
+        size,
+        className: cn(className, childProps.className),
+      }),
+      ref: mergedRef,
+      ...(disabled ? { "aria-disabled": true, tabIndex: -1 } : {}),
+      ...(disabled || onClick || childProps.onClick
+        ? { onClick: handleClick }
+        : {}),
+    });
+  }
+
   return (
     <button
       className={cn(buttonVariants({ variant, size, className }))}
       ref={ref}
+      disabled={disabled}
+      onClick={onClick}
       {...props}
-    />
+    >
+      {children}
+    </button>
   );
 }
 Button.displayName = "Button";

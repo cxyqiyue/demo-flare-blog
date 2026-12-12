@@ -76,7 +76,10 @@ export function ProfilePage({
           <form onSubmit={profileForm.handleSubmit} className="space-y-8">
             <div className="space-y-6">
               <div className="space-y-2 group">
-                <label htmlFor="profile-name" className="text-[10px] font-mono text-muted-foreground uppercase tracking-wider group-focus-within:text-foreground transition-colors">
+                <label
+                  htmlFor="profile-name"
+                  className="text-[10px] font-mono text-muted-foreground uppercase tracking-wider group-focus-within:text-foreground transition-colors"
+                >
                   {m.profile_name()}
                 </label>
                 <Input
@@ -92,7 +95,10 @@ export function ProfilePage({
               </div>
 
               <div className="space-y-2 group">
-                <label htmlFor="profile-image" className="text-[10px] font-mono text-muted-foreground uppercase tracking-wider group-focus-within:text-foreground transition-colors">
+                <label
+                  htmlFor="profile-image"
+                  className="text-[10px] font-mono text-muted-foreground uppercase tracking-wider group-focus-within:text-foreground transition-colors"
+                >
                   {m.profile_avatar_url()}
                 </label>
                 <Input
@@ -211,13 +217,16 @@ export function ProfilePage({
               </h3>
               <form onSubmit={passwordForm.handleSubmit} className="space-y-6">
                 <div className="space-y-2 group">
-                  <label htmlFor="profile-current-password" className="text-[10px] font-mono text-muted-foreground uppercase tracking-wider group-focus-within:text-foreground transition-colors">
+                  <label
+                    htmlFor="profile-current-password"
+                    className="text-[10px] font-mono text-muted-foreground uppercase tracking-wider group-focus-within:text-foreground transition-colors"
+                  >
                     {m.profile_current_password()}
                   </label>
                   <Input
                     type="password"
                     {...passwordForm.register("currentPassword")}
-                  id="profile-current-password"
+                    id="profile-current-password"
                     className="bg-transparent border-0 border-b border-border text-foreground font-sans text-sm px-0 rounded-none focus-visible:ring-0 focus-visible:border-foreground transition-all placeholder:text-muted-foreground/30 shadow-none h-auto py-2"
                   />
                   {passwordForm.errors.currentPassword && (
@@ -228,13 +237,16 @@ export function ProfilePage({
                 </div>
 
                 <div className="space-y-2 group">
-                  <label htmlFor="profile-new-password" className="text-[10px] font-mono text-muted-foreground uppercase tracking-wider group-focus-within:text-foreground transition-colors">
+                  <label
+                    htmlFor="profile-new-password"
+                    className="text-[10px] font-mono text-muted-foreground uppercase tracking-wider group-focus-within:text-foreground transition-colors"
+                  >
                     {m.profile_new_password()}
                   </label>
                   <Input
                     type="password"
                     {...passwordForm.register("newPassword")}
-                  id="profile-new-password"
+                    id="profile-new-password"
                     className="bg-transparent border-0 border-b border-border text-foreground font-sans text-sm px-0 rounded-none focus-visible:ring-0 focus-visible:border-foreground transition-all placeholder:text-muted-foreground/30 shadow-none h-auto py-2"
                   />
                   {passwordForm.errors.newPassword && (
@@ -245,13 +257,16 @@ export function ProfilePage({
                 </div>
 
                 <div className="space-y-2 group">
-                  <label htmlFor="profile-confirm-password" className="text-[10px] font-mono text-muted-foreground uppercase tracking-wider group-focus-within:text-foreground transition-colors">
+                  <label
+                    htmlFor="profile-confirm-password"
+                    className="text-[10px] font-mono text-muted-foreground uppercase tracking-wider group-focus-within:text-foreground transition-colors"
+                  >
                     {m.profile_confirm_password()}
                   </label>
                   <Input
                     type="password"
                     {...passwordForm.register("confirmPassword")}
-                  id="profile-confirm-password"
+                    id="profile-confirm-password"
                     className="bg-transparent border-0 border-b border-border text-foreground font-sans text-sm px-0 rounded-none focus-visible:ring-0 focus-visible:border-foreground transition-all placeholder:text-muted-foreground/30 shadow-none h-auto py-2"
                   />
                   {passwordForm.errors.confirmPassword && (
@@ -298,7 +313,7 @@ export function ProfilePage({
           <Button
             variant="ghost"
             onClick={logout}
-            className="font-mono text-xs text-destructive/60 hover:text-destructive hover:bg-transparent p-0 h-auto transition-colors tracking-widest"
+            className="font-mono text-xs text-red-700 dark:text-red-400 hover:text-red-800 dark:hover:text-red-300 hover:bg-transparent p-0 h-auto transition-colors tracking-widest"
           >
             [ {m.profile_logout()} ]
           </Button>

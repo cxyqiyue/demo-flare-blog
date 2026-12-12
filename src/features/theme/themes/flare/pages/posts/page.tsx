@@ -1,17 +1,14 @@
 import { Link } from "@tanstack/react-router";
-import { ArrowDown, FolderOpen, Hash, RotateCw, X } from "lucide-react";
+import { ArrowDown, RotateCw, X } from "lucide-react";
 import { useMemo } from "react";
 import type { PostsPageProps } from "@/features/theme/contract/pages";
 import { m } from "@/paraglide/messages";
-import { CollapsibleChips } from "../../components/collapsible-chips";
 import { PageHeading } from "../../components/page-heading";
 import { PostCover } from "../../components/post-cover";
 import { PostDate } from "../../components/post-date";
 
 export function PostsPage({
   posts,
-  tags,
-  categories,
   selectedTag,
   selectedCategory,
   onTagClick,
@@ -40,12 +37,7 @@ export function PostsPage({
     }
     return [...groups.entries()];
   }, [posts]);
-  const availableCategories = (categories ?? []).filter(
-    (category) => category.postCount > 0,
-  );
   const hasFilters = Boolean(selectedCategory || selectedTag);
-  const hasCategoryChoices =
-    availableCategories.length > 0 && !!onCategoryClick;
 
   return (
     <div className="flare-enter flare-archive flex w-full flex-col gap-4">
@@ -60,56 +52,11 @@ export function PostsPage({
           }
         />
       </div>
-      {hasCategoryChoices || tags.length > 0 || hasFilters ? (
+      {hasFilters ? (
         <section
           className="flare-surface space-y-4 p-4 sm:p-6"
           aria-label={m.flare_posts_filters()}
         >
-          {hasCategoryChoices ? (
-            <div role="group" aria-label={m.categories_title()}>
-              <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold">
-                <FolderOpen size={16} aria-hidden="true" />
-                {m.categories_title()}
-              </h2>
-              <CollapsibleChips>
-                {availableCategories.map((category) => (
-                  <button
-                    key={category.id}
-                    type="button"
-                    className="flare-chip min-h-11 aria-pressed:border-primary/40 aria-pressed:bg-primary/10 aria-pressed:text-primary"
-                    aria-pressed={selectedCategory === category.name}
-                    onClick={() => onCategoryClick?.(category.name)}
-                  >
-                    {category.name}
-                    <span className="text-xs tabular-nums opacity-70">
-                      {category.postCount}
-                    </span>
-                  </button>
-                ))}
-              </CollapsibleChips>
-            </div>
-          ) : null}
-          {tags.length > 0 ? (
-            <div role="group" aria-label={m.tags_title()}>
-              <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold">
-                <Hash size={16} aria-hidden="true" />
-                {m.tags_title()}
-              </h2>
-              <CollapsibleChips>
-                {tags.map((tag) => (
-                  <button
-                    key={tag.id}
-                    type="button"
-                    className="flare-chip min-h-11 aria-pressed:border-primary/40 aria-pressed:bg-primary/10 aria-pressed:text-primary"
-                    aria-pressed={selectedTag === tag.name}
-                    onClick={() => onTagClick(tag.name)}
-                  >
-                    #{tag.name}
-                  </button>
-                ))}
-              </CollapsibleChips>
-            </div>
-          ) : null}
           {hasFilters ? (
             <div role="group" aria-label={m.search_filter_current()}>
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-sm">
@@ -124,7 +71,7 @@ export function PostsPage({
                   </button>
                 ) : null}
               </div>
-              <CollapsibleChips>
+              <div className="flex flex-wrap gap-2">
                 {selectedCategory ? (
                   <button
                     type="button"
@@ -151,7 +98,7 @@ export function PostsPage({
                     <X size={14} aria-hidden="true" />
                   </button>
                 ) : null}
-              </CollapsibleChips>
+              </div>
             </div>
           ) : null}
         </section>

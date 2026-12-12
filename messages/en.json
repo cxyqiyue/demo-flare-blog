@@ -755,6 +755,7 @@
   "admin_sidebar_close_navigation": "Close navigation",
   "admin_sidebar_dashboard": "Overview",
   "admin_sidebar_posts": "Posts",
+  "admin_sidebar_categories": "Categories",
   "admin_sidebar_tags": "Tags",
   "admin_sidebar_skills": "Skills",
   "admin_sidebar_media": "Media",
@@ -2767,11 +2768,21 @@
   "admin_categories_save": "Save Category",
   "admin_categories_create": "Add Category",
   "admin_categories_load_failed": "Failed to load. Retry",
-  "admin_categories_public_post_count": "Public posts: {count}",
+  "admin_categories_no_match": "No categories match your search.",
+  "admin_categories_assigned_post_count": [
+    {
+      "declarations": [
+        "input count"
+      ],
+      "match": {
+        "count=*": "Current assignments: {count}"
+      }
+    }
+  ],
   "admin_categories_rename": "Rename",
   "admin_categories_delete": "Delete",
   "admin_categories_delete_title": "Delete Category",
-  "admin_categories_delete_message": "Delete “{name}”? Public posts affected: {count}. The posts will be kept without this category.",
+  "admin_categories_delete_message": "Delete “{name}”? This removes {count} current editable post assignment(s). Existing public snapshots stay unchanged until those posts are published again.",
   "admin_categories_delete_confirm": "Delete Category",
   "admin_categories_duplicate_name": "A category with this name already exists.",
   "settings_tab_storage": "Storage",

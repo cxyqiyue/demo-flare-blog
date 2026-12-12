@@ -14,12 +14,14 @@ import type {
   NavigationPublicData,
 } from "@/features/navigation/navigation.schema";
 import { isFlare, isFuwari } from "@/lib/theme-mode";
+import { FlareAdminState } from "@/features/theme/themes/flare/components/admin/page";
 import { m } from "@/paraglide/messages";
 
 type Engine = NavigationPublicData["engines"][number];
 
 export function EngineManager({ ownerId }: { ownerId?: string }) {
-  const { data, isPending } = useAdminNavigationData(ownerId);
+  const { data, isPending, isError, isFetching, refetch } =
+    useAdminNavigationData(ownerId);
   const { createEngine, updateEngine, deleteEngine, setDefaultEngine } =
     useAdminNavigation(ownerId);
 
@@ -29,6 +31,24 @@ export function EngineManager({ ownerId }: { ownerId?: string }) {
   const [busyId, setBusyId] = useState<number | null>(null);
 
   const engines = data?.engines ?? [];
+  const queryError =
+    isFlare && isError ? (
+      <FlareAdminState
+        error
+        busy={isFetching}
+        title={m.request_error_unknown_title()}
+        action={
+          <Button
+            type="button"
+            variant="outline"
+            disabled={isFetching}
+            onClick={() => void refetch()}
+          >
+            {m.error_retry()}
+          </Button>
+        }
+      />
+    ) : null;
 
   const handleSetDefault = async (id: number) => {
     setBusyId(id);
@@ -66,6 +86,8 @@ export function EngineManager({ ownerId }: { ownerId?: string }) {
     setBusyId(null);
     setDeleting(null);
   };
+
+  if (isFlare && isError && !data) return queryError;
 
   if (isFuwari) {
     return (
@@ -127,6 +149,7 @@ export function EngineManager({ ownerId }: { ownerId?: string }) {
 
   return (
     <div className="space-y-6">
+      {queryError}
       <div className="flex justify-end">
         <Button
           onClick={() => setShowAdd(true)}

@@ -1,5 +1,5 @@
-import { AvatarImage } from "@/components/ui/avatar-image";
 import { queryOptions, useQuery } from "@tanstack/react-query";
+import { AvatarImage } from "@/components/ui/avatar-image";
 import {
   HoverCard,
   HoverCardContent,
@@ -49,7 +49,7 @@ export function UserHoverCard({ user, children }: UserHoverCardProps) {
                 <h4 className="text-lg font-bold fuwari-text-90 truncate">
                   {user.name}
                 </h4>
-                <p className="text-xs fuwari-text-30">
+                <p className="text-xs fuwari-text-75">
                   ID / {user.id.slice(0, 12)}...
                 </p>
               </div>
@@ -59,7 +59,7 @@ export function UserHoverCard({ user, children }: UserHoverCardProps) {
                     src={user.image}
                     className="w-full h-full object-cover"
                     alt={user.name}
-                   />
+                  />
                 ) : (
                   <div className="w-full h-full flex items-center justify-center text-lg font-bold fuwari-text-50">
                     {user.name.slice(0, 1)}
@@ -71,7 +71,7 @@ export function UserHoverCard({ user, children }: UserHoverCardProps) {
             {/* Stats Grid */}
             <div className="grid grid-cols-2 gap-x-6 gap-y-4 pt-3 border-t border-(--fuwari-input-border)">
               <div className="space-y-1">
-                <div className="text-xs font-bold fuwari-text-30">
+                <div className="text-xs font-bold fuwari-text-75">
                   {m.comments_admin_user_joined_at()}
                 </div>
                 <p className="text-sm fuwari-text-75">
@@ -82,7 +82,7 @@ export function UserHoverCard({ user, children }: UserHoverCardProps) {
               </div>
 
               <div className="space-y-1">
-                <div className="text-xs font-bold fuwari-text-30">
+                <div className="text-xs font-bold fuwari-text-75">
                   {m.comments_admin_user_activity()}
                 </div>
                 <p className="text-sm fuwari-text-75">
@@ -93,10 +93,10 @@ export function UserHoverCard({ user, children }: UserHoverCardProps) {
               </div>
 
               <div className="col-span-2 space-y-1 pt-2">
-                <div className="text-xs font-bold text-orange-600/80">
+                <div className="text-xs font-bold text-orange-700 dark:text-orange-400">
                   {m.comments_admin_user_risk()}
                 </div>
-                <p className="text-sm text-orange-600">
+                <p className="text-sm text-orange-700 dark:text-orange-400">
                   {isLoading || !stats
                     ? "..."
                     : stats.rejectedComments === 0
@@ -137,7 +137,7 @@ export function UserHoverCard({ user, children }: UserHoverCardProps) {
                   src={user.image}
                   className="w-full h-full object-cover"
                   alt={user.name}
-                 />
+                />
               ) : (
                 <div className="w-full h-full flex items-center justify-center font-mono text-xs">
                   {user.name.slice(0, 1)}

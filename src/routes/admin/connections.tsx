@@ -30,6 +30,10 @@ import {
   MAX_KEY_LIFETIME_DAYS,
 } from "@/features/agent-api/contracts";
 
+import {
+  AGENT_GUIDE_HREF,
+  AGENT_OPENAPI_HREF,
+} from "@/features/agent-api/links";
 import { m } from "@/paraglide/messages";
 
 export const Route = createFileRoute("/admin/connections")({
@@ -118,10 +122,20 @@ export function ConnectionsPage() {
   const [pairCode, setPairCode] = useState<string | null>(null);
   const [receiptId, setReceiptId] = useState<string | null>(null);
   const [receiptFound, setReceiptFound] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<string | null>(null);
   const [origin, setOrigin] = useState("");
   const [policy, setPolicy] = useState<AutomationPolicy | null>(null);
   const generationRef = useRef<number | null>(null);
+  const pairingRevisionRef = useRef(0);
+  const copyRevisionRef = useRef(0);
+  useEffect(() => {
+    // Clipboard feedback belongs to the currently displayed credential only.
+    copyRevisionRef.current += 1;
+    setCopied(null);
+    return () => {
+      copyRevisionRef.current += 1;
+    };
+  }, [secret, pairCode, pairing?.id, pairing?.state, policy?.generation]);
   const loadKeys = useCallback(async () => {
     setKeys(await request<ConnectionKey[]>("/connections/keys"));
   }, []);
@@ -141,6 +155,7 @@ export function ConnectionsPage() {
         generationRef.current !== null &&
         generationRef.current !== current.generation
       ) {
+        pairingRevisionRef.current += 1;
         setSecret(null);
         setPairCode(null);
         setPairing(null);
@@ -172,7 +187,7 @@ export function ConnectionsPage() {
     trackReceipt(requestId);
     setBusy(true);
     setError("");
-    setCopied(false);
+    setCopied(null);
     try {
       const data = { name, scopes, expiresIn, requestId };
       if (kind === "keys") {
@@ -187,6 +202,7 @@ export function ConnectionsPage() {
           pairing: ConnectionPairing;
           code: string;
         }>("/connections/pairings", "POST", data);
+        pairingRevisionRef.current += 1;
         setPairing(result.pairing);
         setPairCode(result.code);
         trackReceipt(null);
@@ -224,11 +240,13 @@ export function ConnectionsPage() {
         pairing?: ConnectionPairing;
       }>(`/connections/receipts/${receiptId}`);
       if (result.pairing) {
+        pairingRevisionRef.current += 1;
         setPairing(result.pairing);
         setPairCode(null);
       }
       if (result.state === "not_found") setError(m.connections_not_found());
       else if (result.state === "cancelled") {
+        pairingRevisionRef.current += 1;
         setSecret(null);
         setPairCode(null);
         setPairing(null);
@@ -255,6 +273,7 @@ export function ConnectionsPage() {
     setError("");
     try {
       await request(`/connections/receipts/${receiptId}/cancel`, "POST");
+      pairingRevisionRef.current += 1;
       setSecret(null);
       setPairCode(null);
       setPairing(null);
@@ -266,11 +285,36 @@ export function ConnectionsPage() {
       setBusy(false);
     }
   };
+  const cancelPairing = async () => {
+    if (!pairing || pairing.state !== "pending" || busy) return;
+    const revision = ++pairingRevisionRef.current;
+    setBusy(true);
+    setError("");
+    try {
+      const result = await request<ConnectionPairing>(
+        `/connections/pairings/${pairing.id}`,
+        "DELETE",
+      );
+      if (pairingRevisionRef.current !== revision) return;
+      setPairing(result);
+      setPairCode(null);
+    } catch {
+      if (pairingRevisionRef.current === revision)
+        setError(m.connections_error());
+    } finally {
+      // Invalidate refreshes started before or during this cancellation.
+      if (pairingRevisionRef.current === revision)
+        pairingRevisionRef.current += 1;
+      setBusy(false);
+    }
+  };
   const refreshPairing = useCallback(async () => {
     if (!pairing?.id) return;
+    const revision = pairingRevisionRef.current;
     const result = await request<ConnectionPairing>(
       `/connections/pairings/${pairing.id}`,
     );
+    if (pairingRevisionRef.current !== revision) return;
     setPairing(result);
     if (result.state !== "pending" && result.state !== "claiming") {
       setPairCode(null);
@@ -285,11 +329,14 @@ export function ConnectionsPage() {
     return () => window.clearInterval(timer);
   }, [pairing, refreshPairing]);
   const copy = async (value: string) => {
+    const revision = ++copyRevisionRef.current;
+    setCopied(null);
+    setError("");
     try {
       await navigator.clipboard.writeText(value);
-      setCopied(true);
+      if (copyRevisionRef.current === revision) setCopied(value);
     } catch {
-      setError(m.connections_error());
+      if (copyRevisionRef.current === revision) setError(m.connections_error());
     }
   };
   const revoke = async (id: string) => {
@@ -312,7 +359,7 @@ export function ConnectionsPage() {
         : [...current, scope],
     );
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-5 pb-8">
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-5 pb-8">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <div className="mb-2 flex items-center gap-2 text-primary">
@@ -331,7 +378,7 @@ export function ConnectionsPage() {
         {canCreate || session.user.role === "admin" ? (
           <a
             className={button}
-            href="/admin/agent-guide"
+            href={AGENT_GUIDE_HREF}
             target="_blank"
             rel="noreferrer"
           >
@@ -352,6 +399,9 @@ export function ConnectionsPage() {
       ) : null}
       {canCreate ? (
         <section className={panel}>
+          <h2 className="mb-3 text-base font-semibold">
+            {m.connections_api_url()}
+          </h2>
           <label
             className="mb-2 block text-sm font-medium text-muted-foreground"
             htmlFor="agent-api-base"
@@ -365,82 +415,39 @@ export function ConnectionsPage() {
             readOnly
             onFocus={(event) => event.target.select()}
           />
-        </section>
-      ) : null}
-      {receiptId && !secret ? (
-        <section className={`${panel} border-amber-500/40`}>
-          <p className="text-sm" role="status">
-            {receiptFound
-              ? m.connections_receipt_found()
-              : m.connections_request_unknown()}
-          </p>
-          <p className="mt-2 break-all text-sm text-muted-foreground">
-            {m.connections_receipt_id()}: <code>{receiptId}</code>
-          </p>
-          <button
-            type="button"
-            className={`${button} mt-3`}
-            disabled={busy}
-            onClick={() => void checkReceipt()}
+          <a
+            className="mt-3 inline-flex text-sm text-primary underline underline-offset-4 hover:text-primary/80"
+            href={AGENT_OPENAPI_HREF}
+            target="_blank"
+            rel="noreferrer"
           >
-            <RefreshCw size={15} />
-            {m.connections_check_receipt()}
-          </button>
-          <button
-            type="button"
-            className={`${button} mt-3 ml-2`}
-            disabled={busy}
-            onClick={() => void cancelReceipt()}
-          >
-            {m.connections_cancel_receipt()}
-          </button>
-        </section>
-      ) : null}
-      {secret ? (
-        <section className={`${panel} border-primary/40`}>
-          <p className="mb-3 text-sm font-medium">
-            {m.connections_secret_once()}
-          </p>
-          <div className="flex flex-col gap-3 sm:flex-row">
-            <input
-              aria-label={m.connections_create_key()}
-              className={`${inputClass} min-w-0 flex-1 font-mono`}
-              value={secret}
-              readOnly
-              onFocus={(event) => event.target.select()}
-            />
-            <button
-              type="button"
-              className={button}
-              onClick={() => void copy(secret)}
-            >
-              {copied ? <Check size={16} /> : <Copy size={16} />}
-              {copied ? m.connections_copied() : m.connections_copy()}
-            </button>
-          </div>
-          <button
-            type="button"
-            className={`${button} mt-3`}
-            onClick={() => {
-              setSecret(null);
-              trackReceipt(null);
-            }}
-          >
-            {m.connections_hide_secret()}
-          </button>
+            OpenAPI JSON
+          </a>
         </section>
       ) : null}
       <section className={panel}>
+        <h2 className="mb-3 text-base font-semibold">
+          {m.connections_create_key()}
+        </h2>
         {!canCreate ? (
           <p className="text-sm text-muted-foreground">
             {m.connections_browser_only()}
           </p>
         ) : (
-          <>
+          <fieldset
+            className="min-w-0"
+            disabled={
+              busy ||
+              !!receiptId ||
+              !!secret ||
+              !policy ||
+              policy.mode === "off"
+            }
+          >
             <p className="mb-4 text-sm text-muted-foreground">
               {m.automation_connection_binding_help()}
             </p>
-            <div className="grid gap-4 sm:grid-cols-[1fr_160px]">
+            <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(12rem,1fr)]">
               <label className="space-y-2 text-sm font-medium">
                 {m.connections_name()}
                 <input
@@ -513,21 +520,21 @@ export function ConnectionsPage() {
                 </p>
               </div>
             </div>
-            <fieldset className="mt-5">
+            <fieldset className="mt-5 rounded-xl border border-border/60 p-4">
               <legend className="mb-3 text-sm font-medium">
                 {m.connections_scopes()}
               </legend>
-              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              <div className="grid gap-3 sm:grid-cols-2">
                 {AGENT_SCOPES.map((scope) => (
                   <label
                     key={scope}
-                    className="flex min-h-10 items-center gap-3 rounded-xl border border-border/60 px-3 py-2 text-sm"
+                    className={`flex min-h-10 items-start gap-3 rounded-xl border px-3 py-3 text-sm ${scopes.includes(scope) ? "border-primary/50 bg-primary/5" : "border-border/60"}`}
                   >
                     <input
                       type="checkbox"
                       checked={scopes.includes(scope)}
                       onChange={() => toggle(scope)}
-                      className="h-4 w-4 accent-primary"
+                      className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
                     />
                     <span>
                       <strong className="block">
@@ -543,7 +550,7 @@ export function ConnectionsPage() {
                   </label>
                 ))}
               </div>
-              <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+              <p className="mt-3 rounded-lg bg-muted/50 p-3 text-sm leading-relaxed text-muted-foreground">
                 {m.connections_readonly()}
               </p>
             </fieldset>
@@ -585,9 +592,80 @@ export function ConnectionsPage() {
                 {m.connections_create_pairing()}
               </button>
             </div>
-          </>
+          </fieldset>
         )}
       </section>
+      {receiptId && !secret ? (
+        <section className={`${panel} border-amber-500/40`}>
+          <h2 className="mb-2 text-base font-semibold">
+            {m.connections_check_receipt()}
+          </h2>
+          <p className="text-sm" role="status">
+            {receiptFound
+              ? m.connections_receipt_found()
+              : m.connections_request_unknown()}
+          </p>
+          <p className="mt-2 break-all text-sm text-muted-foreground">
+            {m.connections_receipt_id()}: <code>{receiptId}</code>
+          </p>
+          <button
+            type="button"
+            className={`${button} mt-3`}
+            disabled={busy}
+            onClick={() => void checkReceipt()}
+          >
+            <RefreshCw size={15} />
+            {m.connections_check_receipt()}
+          </button>
+          <button
+            type="button"
+            className={`${button} mt-3 sm:ml-2`}
+            disabled={busy}
+            onClick={() => void cancelReceipt()}
+          >
+            {m.connections_cancel_receipt()}
+          </button>
+        </section>
+      ) : null}
+      {secret ? (
+        <section className={`${panel} border-primary/40`}>
+          <h2 className="mb-2 text-base font-semibold">
+            {m.connections_create_key()}
+          </h2>
+          <p className="mb-3 text-sm font-medium" role="status">
+            {m.connections_secret_once()}
+          </p>
+          <div className="flex flex-col gap-3 sm:flex-row">
+            <input
+              aria-label={m.connections_create_key()}
+              className={`${inputClass} min-w-0 flex-1 font-mono`}
+              value={secret}
+              readOnly
+              onFocus={(event) => event.target.select()}
+            />
+            <button
+              type="button"
+              className={button}
+              onClick={() => void copy(secret)}
+            >
+              {copied === secret ? <Check size={16} /> : <Copy size={16} />}
+              {copied === secret
+                ? m.connections_copied()
+                : m.connections_copy()}
+            </button>
+          </div>
+          <button
+            type="button"
+            className={`${button} mt-3`}
+            onClick={() => {
+              setSecret(null);
+              trackReceipt(null);
+            }}
+          >
+            {m.connections_hide_secret()}
+          </button>
+        </section>
+      ) : null}
       {pairing ? (
         <section className={panel}>
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -613,7 +691,9 @@ export function ConnectionsPage() {
                 onClick={() => void copy(pairCode)}
               >
                 <Copy size={16} />
-                {copied ? m.connections_copied() : m.connections_copy()}
+                {copied === pairCode
+                  ? m.connections_copied()
+                  : m.connections_copy()}
               </button>
             </div>
           ) : null}
@@ -637,17 +717,8 @@ export function ConnectionsPage() {
               <button
                 type="button"
                 className={button}
-                onClick={() => {
-                  void request<ConnectionPairing>(
-                    `/connections/pairings/${pairing.id}`,
-                    "DELETE",
-                  )
-                    .then((result) => {
-                      setPairing(result);
-                      setPairCode(null);
-                    })
-                    .catch(() => setError(m.connections_error()));
-                }}
+                disabled={busy}
+                onClick={() => void cancelPairing()}
               >
                 {m.connections_cancel_pairing()}
               </button>

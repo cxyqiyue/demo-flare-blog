@@ -1,6 +1,6 @@
 import { ClientOnly } from "@tanstack/react-router";
 import { Loader2, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { FlareDialog } from "@/components/ui/flare-dialog";
@@ -25,6 +25,7 @@ function AnnouncementFormModalInternal({
   onClose,
   announcement,
 }: AnnouncementFormModalProps) {
+  const fieldId = useId();
   const [title, setTitle] = useState(announcement?.title ?? "");
   const [subject, setSubject] = useState(announcement?.subject ?? "");
   const [body, setBody] = useState(announcement?.bodyHtml ?? "");
@@ -40,7 +41,9 @@ function AnnouncementFormModalInternal({
   const activeRef = useRef(true);
   useEffect(() => {
     activeRef.current = true;
-    return () => { activeRef.current = false; };
+    return () => {
+      activeRef.current = false;
+    };
   }, []);
   const submittingRef = useRef(false);
   const draftRef = useRef({ title, subject, body });
@@ -123,35 +126,62 @@ function AnnouncementFormModalInternal({
             void handleSubmit();
           }}
         >
-          <label className="block space-y-2 text-sm font-medium">
+          <label
+            htmlFor={`${fieldId}-title`}
+            className="block min-w-0 space-y-2 text-sm font-medium"
+          >
             <span>{m.announcements_create_label_title()}</span>
             <Input
+              id={`${fieldId}-title`}
+              aria-describedby={
+                titleError ? `${fieldId}-title-error` : undefined
+              }
               value={title}
               onChange={(event) => setTitle(event.target.value)}
               aria-invalid={!!titleError}
             />
             {titleError ? (
-              <span className="block text-sm text-destructive">
+              <span
+                id={`${fieldId}-title-error`}
+                role="alert"
+                className="block break-words text-sm text-destructive"
+              >
                 {titleError}
               </span>
             ) : null}
           </label>
-          <label className="block space-y-2 text-sm font-medium">
+          <label
+            htmlFor={`${fieldId}-subject`}
+            className="block min-w-0 space-y-2 text-sm font-medium"
+          >
             <span>{m.announcements_create_label_subject()}</span>
             <Input
+              id={`${fieldId}-subject`}
+              aria-describedby={
+                subjectError ? `${fieldId}-subject-error` : undefined
+              }
               value={subject}
               onChange={(event) => setSubject(event.target.value)}
               aria-invalid={!!subjectError}
             />
             {subjectError ? (
-              <span className="block text-sm text-destructive">
+              <span
+                id={`${fieldId}-subject-error`}
+                role="alert"
+                className="block break-words text-sm text-destructive"
+              >
                 {subjectError}
               </span>
             ) : null}
           </label>
-          <label className="block space-y-2 text-sm font-medium">
+          <label
+            htmlFor={`${fieldId}-body`}
+            className="block min-w-0 space-y-2 text-sm font-medium"
+          >
             <span>{m.announcements_create_label_body()}</span>
             <Textarea
+              id={`${fieldId}-body`}
+              aria-describedby={bodyError ? `${fieldId}-body-error` : undefined}
               value={body}
               onChange={(event) => setBody(event.target.value)}
               rows={10}
@@ -160,7 +190,11 @@ function AnnouncementFormModalInternal({
               className="font-mono"
             />
             {bodyError ? (
-              <span className="block text-sm text-destructive">
+              <span
+                id={`${fieldId}-body-error`}
+                role="alert"
+                className="block break-words text-sm text-destructive"
+              >
                 {bodyError}
               </span>
             ) : null}

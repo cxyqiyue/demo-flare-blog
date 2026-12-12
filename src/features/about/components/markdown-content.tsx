@@ -45,6 +45,9 @@ export function MarkdownContent({
     const root = rootRef.current;
     if (!root) return;
 
+    root.querySelectorAll("pre").forEach((pre) => {
+      pre.tabIndex = 0;
+    });
     root.querySelectorAll("img").forEach((image) => {
       image.style.cursor = "zoom-in";
       image.draggable = false;
@@ -79,6 +82,7 @@ export function MarkdownContent({
         temp.innerHTML = html;
         const highlighted = temp.firstElementChild;
         if (highlighted) {
+          highlighted.setAttribute("tabindex", "0");
           pre.replaceWith(highlighted);
         }
       });

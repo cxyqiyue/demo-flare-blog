@@ -229,7 +229,7 @@ const ConfirmationModalInternal: React.FC<ConfirmationModalProps> = ({
             {isFuwari ? (
               <p
                 className={`text-[10px] font-bold uppercase tracking-[0.2em] ${
-                  isDanger ? "text-destructive" : "fuwari-text-30"
+                  isDanger ? "text-red-700 dark:text-red-400" : "fuwari-text-50"
                 }`}
               >
                 {isDanger
@@ -239,7 +239,9 @@ const ConfirmationModalInternal: React.FC<ConfirmationModalProps> = ({
             ) : (
               <p
                 className={`text-xs font-mono uppercase tracking-widest ${
-                  isDanger ? "text-destructive" : "text-muted-foreground/60"
+                  isDanger
+                    ? "text-red-700 dark:text-red-400"
+                    : "text-muted-foreground"
                 }`}
               >
                 [
@@ -281,7 +283,7 @@ const ConfirmationModalInternal: React.FC<ConfirmationModalProps> = ({
             className={
               isFuwari
                 ? "text-sm fuwari-text-50 leading-relaxed"
-                : "text-base text-muted-foreground/80 leading-relaxed font-light"
+                : "text-base text-muted-foreground leading-relaxed font-light"
             }
           >
             {message}
@@ -292,8 +294,8 @@ const ConfirmationModalInternal: React.FC<ConfirmationModalProps> = ({
             <div
               className={
                 isFuwari
-                  ? "mt-4 rounded-xl border border-destructive/25 bg-destructive/10 px-4 py-3 text-xs font-semibold text-destructive"
-                  : "mt-6 p-3 border-l-2 border-destructive/50 text-[11px] font-mono uppercase tracking-widest text-destructive/70"
+                  ? "mt-4 rounded-xl border border-destructive/25 bg-destructive/10 px-4 py-3 text-xs font-semibold text-red-700 dark:text-red-400"
+                  : "mt-6 p-3 border-l-2 border-destructive/50 text-[11px] font-mono uppercase tracking-widest text-red-700 dark:text-red-400"
               }
             >
               {m.common_irreversible()}
@@ -316,7 +318,7 @@ const ConfirmationModalInternal: React.FC<ConfirmationModalProps> = ({
             className={
               isFuwari
                 ? "fuwari-btn-regular rounded-xl h-10 px-4 text-sm font-medium active:scale-[0.98] transition-all disabled:opacity-50"
-                : "px-4 py-2.5 text-xs font-mono uppercase tracking-widest text-muted-foreground/60 hover:text-foreground transition-colors disabled:opacity-50"
+                : "px-4 py-2.5 text-xs font-mono uppercase tracking-widest text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
             }
           >
             {m.common_cancel()}
@@ -329,7 +331,7 @@ const ConfirmationModalInternal: React.FC<ConfirmationModalProps> = ({
               className={
                 isFuwari
                   ? "fuwari-btn-regular rounded-xl h-10 px-4 text-sm font-medium active:scale-[0.98] transition-all disabled:opacity-50"
-                  : "px-4 py-2.5 text-xs font-mono uppercase tracking-widest text-muted-foreground/60 hover:text-foreground transition-colors disabled:opacity-50"
+                  : "px-4 py-2.5 text-xs font-mono uppercase tracking-widest text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
               }
             >
               {secondaryConfirmLabel}
@@ -343,10 +345,10 @@ const ConfirmationModalInternal: React.FC<ConfirmationModalProps> = ({
               ${
                 isFuwari
                   ? isDanger
-                    ? "bg-destructive text-white rounded-xl shadow-sm"
+                    ? "bg-red-700 text-white hover:bg-red-800 dark:bg-red-400 dark:text-gray-950 dark:hover:bg-red-300 rounded-xl shadow-sm"
                     : "fuwari-btn-primary rounded-xl shadow-sm"
                   : isDanger
-                    ? "bg-destructive text-destructive-foreground"
+                    ? "bg-red-700 text-white hover:bg-red-800 dark:bg-red-400 dark:text-gray-950 dark:hover:bg-red-300"
                     : "bg-foreground text-background"
               }
               ${
@@ -354,7 +356,7 @@ const ConfirmationModalInternal: React.FC<ConfirmationModalProps> = ({
                   ? "flex items-center justify-center gap-2 h-10 px-5 text-sm font-bold active:scale-[0.98] transition-all"
                   : "flex items-center justify-center gap-2 px-6 py-2.5 text-xs font-mono uppercase tracking-widest transition-all"
               }
-              hover:opacity-80 disabled:opacity-40 disabled:cursor-not-allowed
+              disabled:opacity-40 disabled:cursor-not-allowed
             `}
           >
             {isLoading && <Loader2 size={12} className="animate-spin" />}

@@ -162,7 +162,7 @@ function FriendLinksAdminPage() {
 
   if (isFlare) {
     return (
-      <div className="space-y-5 pb-12">
+      <div className="flare-admin-page">
         <FlareAdminHeader
           title={m.friend_links_admin_title()}
           description={m.friend_links_admin_tag()}
@@ -176,7 +176,7 @@ function FriendLinksAdminPage() {
         <FlareAdminPanel>
           <nav
             aria-label={m.friend_links_th_status()}
-            className="flex flex-wrap gap-2"
+            className="flex min-w-0 flex-wrap gap-2"
           >
             {tabs.map((tab) => (
               <button
@@ -184,7 +184,8 @@ function FriendLinksAdminPage() {
                 type="button"
                 aria-pressed={status === tab.key}
                 onClick={() => handleStatusChange(tab.key)}
-                className={`rounded-xl px-3 py-2 text-sm ${status === tab.key ? "bg-primary/10 text-primary font-semibold" : "text-muted-foreground hover:bg-muted"}`}
+                className="flare-chip min-h-11"
+                data-active={status === tab.key}
               >
                 {tab.label}
               </button>

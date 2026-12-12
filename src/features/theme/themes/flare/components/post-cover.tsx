@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useImageReferrerPolicy } from "@/lib/image-request-policy";
 
 export function PostCover({
   src,
@@ -9,12 +10,14 @@ export function PostCover({
   title: string;
   className: string;
 }) {
+  const referrerPolicy = useImageReferrerPolicy(src ?? "");
   const [failedSrc, setFailedSrc] = useState<string>();
   const showImage = src && src !== failedSrc;
   return (
     <span className={className} aria-hidden="true">
       {showImage ? (
         <img
+          referrerPolicy={referrerPolicy}
           src={src}
           alt=""
           loading="lazy"

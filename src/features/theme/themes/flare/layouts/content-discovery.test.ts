@@ -34,6 +34,7 @@ const queries = vi.hoisted(() => ({
     isFetching: false,
     refetch: vi.fn(),
   },
+  router: { postSearch: {} as Record<string, string | number> },
 }));
 vi.mock("@tanstack/react-query", () => ({
   useQuery: (options: { queryKey: string[] }) =>
@@ -72,10 +73,19 @@ vi.mock("@tanstack/react-router", () => ({
   }: ComponentProps<"a"> & {
     to: string;
     params?: { slug: string };
-    search?: Record<string, string | number>;
+    search?:
+      | Record<string, string | number>
+      | ((
+          previous: Record<string, string | number>,
+        ) => Record<string, string | number>);
   }) => {
+    const nextSearch =
+      typeof search === "function" ? search(queries.router.postSearch) : search;
     const query = new URLSearchParams(
-      Object.entries(search ?? {}).map(([key, value]) => [key, String(value)]),
+      Object.entries(nextSearch ?? {}).map(([key, value]) => [
+        key,
+        String(value),
+      ]),
     ).toString();
     const href =
       to.replace("$slug", params?.slug ?? "") + (query ? `?${query}` : "");
@@ -123,7 +133,7 @@ function search(overrides: Partial<SearchPageProps> = {}) {
   });
 }
 beforeEach(() => {
-  for (const query of Object.values(queries)) {
+  for (const query of [queries.categories, queries.tags]) {
     query.data = undefined;
     query.isPending = false;
     query.isSuccess = false;
@@ -131,6 +141,7 @@ beforeEach(() => {
     query.isFetching = false;
     query.refetch.mockReset();
   }
+  queries.router.postSearch = {};
   vi.stubGlobal(
     "matchMedia",
     vi.fn(() => ({ matches: false })),
@@ -171,38 +182,20 @@ afterEach(() => {
 });
 
 describe("Flare archive discovery", () => {
-  it("puts available filters before posts and labels the count as loaded posts", () => {
-    const onCategoryClick = vi.fn();
-    const onTagClick = vi.fn();
+  it("leaves full taxonomy choices in the shared widgets and labels loaded posts", () => {
     render(
       archive({
-        categories: [
-          { id: 1, name: "Available category", postCount: 2 },
-          { id: 2, name: "Unused category", postCount: 0 },
-        ],
+        categories: [{ id: 1, name: "Available category", postCount: 2 }],
         tags: [{ id: 3, name: "Available tag", postCount: 7 }],
-        onCategoryClick,
-        onTagClick,
       }),
     );
-    const filters = screen.getByRole("region", { name: "flare_posts_filters" });
-    const postLink = screen.getByRole("link", { name: /A loaded post/ });
     expect(
-      filters.compareDocumentPosition(postLink) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+      screen.queryByRole("region", { name: "flare_posts_filters" }),
+    ).toBeNull();
+    expect(screen.queryByText("Available category")).toBeNull();
+    expect(screen.queryByText("#Available tag")).toBeNull();
+    expect(screen.getByRole("link", { name: /A loaded post/ })).toBeTruthy();
     expect(screen.getByText("flare_posts_loaded_count 1")).toBeTruthy();
-    expect(screen.queryByText("Unused category")).toBeNull();
-    fireEvent.click(
-      within(filters).getByRole("button", { name: /Available category/ }),
-    );
-    fireEvent.click(
-      within(filters).getByRole("button", { name: "#Available tag" }),
-    );
-    expect(onCategoryClick).toHaveBeenCalledExactlyOnceWith(
-      "Available category",
-    );
-    expect(onTagClick).toHaveBeenCalledExactlyOnceWith("Available tag");
   });
 
   it("keeps missing active filters removable even when no posts match", () => {
@@ -243,56 +236,35 @@ describe("Flare archive discovery", () => {
     expect(onClearFilters).toHaveBeenCalledOnce();
   });
 
-  it("marks selected choices and leaves the route responsible for toggling them", () => {
+  it("shows only both active conditions and clears them independently", () => {
     const onCategoryClick = vi.fn();
     const onTagClick = vi.fn();
     render(
       archive({
-        categories: [{ id: 1, name: "Selected category", postCount: 1 }],
-        tags: [{ id: 2, name: "Selected tag", postCount: 1 }],
         selectedCategory: "Selected category",
         selectedTag: "Selected tag",
         onCategoryClick,
         onTagClick,
       }),
     );
-    const category = within(
-      screen.getByRole("group", { name: "categories_title" }),
-    ).getByRole("button", { name: /Selected category/ });
-    const tag = within(
-      screen.getByRole("group", { name: "tags_title" }),
-    ).getByRole("button", { name: "#Selected tag" });
-    expect(category.getAttribute("aria-pressed")).toBe("true");
-    expect(tag.getAttribute("aria-pressed")).toBe("true");
-    fireEvent.click(category);
-    fireEvent.click(tag);
-    expect(onCategoryClick).toHaveBeenCalledExactlyOnceWith(
-      "Selected category",
-    );
-    expect(onTagClick).toHaveBeenCalledExactlyOnceWith("Selected tag");
-  });
-
-  it("keeps clipped choices inert until the real chip expander opens", () => {
-    render(
-      archive({
-        tags: Array.from({ length: 5 }, (_, id) => ({
-          id,
-          name: `Tag ${id}`,
-          postCount: 1,
-        })),
+    const active = screen.getByRole("group", { name: "search_filter_current" });
+    fireEvent.click(
+      within(active).getByRole("button", {
+        name: "search_filter_clear_category Selected category",
       }),
     );
-    const tags = screen.getByRole("group", { name: "tags_title" });
-    const lastChip = within(tags).getByText("#Tag 4").closest("li");
-    expect(lastChip?.hasAttribute("inert")).toBe(true);
-    const toggle = within(tags).getByRole("button", {
-      name: "flare_chips_more",
-    });
-    fireEvent.click(toggle);
-    expect(lastChip?.hasAttribute("inert")).toBe(false);
-    expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    fireEvent.click(toggle);
-    expect(lastChip?.hasAttribute("inert")).toBe(true);
+    expect(onCategoryClick).toHaveBeenCalledExactlyOnceWith(undefined);
+    expect(onTagClick).not.toHaveBeenCalled();
+    fireEvent.click(
+      within(active).getByRole("button", {
+        name: "search_filter_clear_tag Selected tag",
+      }),
+    );
+    expect(onTagClick).toHaveBeenCalledExactlyOnceWith(undefined);
+    expect(
+      screen.queryByRole("group", { name: "categories_title" }),
+    ).toBeNull();
+    expect(screen.queryByRole("group", { name: "tags_title" })).toBeNull();
   });
 
   it("omits an empty filter panel when there are no choices or active filters", () => {
@@ -334,17 +306,24 @@ describe("Flare search discovery", () => {
 });
 
 describe("Flare taxonomy recovery", () => {
-  it.each(["categories", "tags"] as const)("keeps %s loading distinct from successful empty", (kind) => {
+  it.each([
+    "categories",
+    "tags",
+  ] as const)("keeps %s loading distinct from successful empty", (kind) => {
     queries[kind].isPending = true;
     const view = render(createElement(IndexWidgets));
     const region = screen.getByRole("region", { name: `${kind}_title` });
-    expect(within(region).getByRole("status").textContent).toBe("posts_loading");
+    expect(within(region).getByRole("status").textContent).toBe(
+      "posts_loading",
+    );
     expect(within(region).queryByText(`${kind}_empty`)).toBeNull();
     queries[kind].isPending = false;
     queries[kind].isSuccess = true;
     queries[kind].data = [];
     view.rerender(createElement(IndexWidgets));
-    expect(within(region).getByRole("status").textContent).toBe(`${kind}_empty`);
+    expect(within(region).getByRole("status").textContent).toBe(
+      `${kind}_empty`,
+    );
     expect(within(region).queryByRole("alert")).toBeNull();
   });
 
@@ -355,7 +334,9 @@ describe("Flare taxonomy recovery", () => {
     ];
     const view = render(createElement(IndexWidgets));
     const region = screen.getByRole("region", { name: "categories_title" });
-    expect(within(region).getByRole("status").textContent).toBe("categories_empty");
+    expect(within(region).getByRole("status").textContent).toBe(
+      "categories_empty",
+    );
     expect(within(region).queryByRole("link")).toBeNull();
     queries.categories.data.push({
       id: 2,
@@ -369,6 +350,27 @@ describe("Flare taxonomy recovery", () => {
         .getByRole("link", { name: /Public category/ })
         .getAttribute("href"),
     ).toBe("/posts?categoryName=Public+category");
+  });
+
+  it("preserves the other active archive filter when choosing a category or tag", () => {
+    queries.router.postSearch = { tagName: "Existing tag" };
+    queries.categories.data = [
+      { id: 1, name: "Chosen category", postCount: 3 },
+    ];
+    queries.tags.data = [{ id: 2, name: "Chosen tag", postCount: 4 }];
+
+    const view = render(createElement(IndexWidgets));
+    expect(
+      screen
+        .getByRole("link", { name: /Chosen category/ })
+        .getAttribute("href"),
+    ).toBe("/posts?tagName=Existing+tag&categoryName=Chosen+category");
+
+    queries.router.postSearch = { categoryName: "Existing category" };
+    view.rerender(createElement(IndexWidgets));
+    expect(
+      screen.getByRole("link", { name: "Chosen tag" }).getAttribute("href"),
+    ).toBe("/posts?categoryName=Existing+category&tagName=Chosen+tag");
   });
 
   it.each([

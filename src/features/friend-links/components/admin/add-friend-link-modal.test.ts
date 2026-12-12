@@ -126,6 +126,8 @@ describe.each([
     fireEvent.click(
       screen.getByText("friend_links_batch_cancel").closest("button")!,
     );
+    expect(state.close).toHaveBeenCalledOnce();
+    expect(document.querySelector('input[name="siteName"]')).toBeNull();
     fireEvent.click(screen.getByText("reopen"));
     fill("New session");
     await act(async () => {

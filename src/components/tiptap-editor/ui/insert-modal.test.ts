@@ -27,6 +27,7 @@ const picker = vi.hoisted(() => ({
     height: number;
   }>,
 }));
+vi.mock("@/lib/theme-mode", () => ({ isFlare: false, isFuwari: false }));
 vi.mock("@tanstack/react-router", () => ({
   ClientOnly: ({ children }: { children: ReactNode }) => children,
 }));

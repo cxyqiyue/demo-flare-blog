@@ -58,7 +58,10 @@ function normalizeDomainEntry(raw: string): string {
     const url = new URL(value.includes("://") ? value : `https://${value}`);
     if (!/^https?:$/.test(url.protocol) || url.username || url.password)
       return "";
-    return url.hostname.toLowerCase().replace(/^www\./, "").replace(/\.$/, "");
+    return url.hostname
+      .toLowerCase()
+      .replace(/^www\./, "")
+      .replace(/\.$/, "");
   } catch {
     return "";
   }
@@ -144,7 +147,7 @@ export function buildMediaAccessUrl(
   switch (providerLabel) {
     case "r2-native":
     case "r2":
-      return `/images/${key}`;
+      return `/images/${key.split("/").map(encodeURIComponent).join("/")}`;
     case "telegram": {
       // 键形如 telegram/{messageId}:{fileId}；fileId 用于代理回源现取直链
       const rest = key.replace(/^telegram\//, "");
@@ -177,19 +180,27 @@ function proxyError(reason: string, message: string): ProxyResolveError {
 /** Only these caller-owned fields may cross the media proxy boundary. */
 export type MediaProxyReadOptions = S3ReadOptions;
 
-function safeProxyReadOptions(options: MediaProxyReadOptions): MediaProxyReadOptions {
+function safeProxyReadOptions(
+  options: MediaProxyReadOptions,
+): MediaProxyReadOptions {
   const method = options.method === "HEAD" ? "HEAD" : "GET";
   if (method === "HEAD") return { method };
-  const range = typeof options.range === "string" && options.range.length <= 256
-    ? parseByteRange(options.range)?.header
-    : undefined;
+  const range =
+    typeof options.range === "string" && options.range.length <= 256
+      ? parseByteRange(options.range)?.header
+      : undefined;
   if (!range) return { method };
   const ifRange = options.ifRange;
-  if (ifRange != null && (
-    typeof ifRange !== "string" || ifRange.length > 256 ||
-    !(/^(?:"[\x21\x23-\x7e]*"|W\/"[\x21\x23-\x7e]*")$/.test(ifRange) ||
-      Number.isFinite(Date.parse(ifRange)))
-  )) return { method };
+  if (
+    ifRange != null &&
+    (typeof ifRange !== "string" ||
+      ifRange.length > 256 ||
+      !(
+        /^(?:"[\x21\x23-\x7e]*"|W\/"[\x21\x23-\x7e]*")$/.test(ifRange) ||
+        Number.isFinite(Date.parse(ifRange))
+      ))
+  )
+    return { method };
   return { method, range, ...(ifRange != null ? { ifRange } : {}) };
 }
 
@@ -201,7 +212,8 @@ async function fetchUpstream(
   try {
     const headers = new Headers(init?.headers);
     if (options.range) headers.set("range", options.range);
-    if (options.range && options.ifRange) headers.set("if-range", options.ifRange);
+    if (options.range && options.ifRange)
+      headers.set("if-range", options.ifRange);
     const upstream = await fetch(url, {
       ...init,
       method: options.method,

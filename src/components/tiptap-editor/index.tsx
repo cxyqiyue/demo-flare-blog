@@ -94,6 +94,9 @@ export const Editor = memo(function Editor({
       editorRef.current = null;
     },
     onUpdate: ({ editor: currentEditor }) => {
+      // Extensions may normalize headings during create (for example TOC IDs).
+      // That initialization must not be persisted as a user's content edit.
+      if (!currentEditor.isInitialized) return;
       onChange?.(currentEditor.getJSON());
     },
     editorProps: {

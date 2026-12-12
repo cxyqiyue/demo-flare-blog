@@ -231,28 +231,8 @@
   line-height: 1.6;
 }
 
-/* Legacy admin captions must remain readable in Chinese at every viewport. */
-.flare-admin
-:is(
-  .text-\[8px\],
-  .text-\[9px\],
-  .text-\[10px\],
-  .text-\[11px\],
-  .text-\[12px\],
-  .text-\[13px\],
-  .text-xs
-) {
-  font-size: 0.875rem !important;
-  line-height: 1.5 !important;
-}
-
-.flare-admin
-  :is(button, input, select, textarea, label, th, h1, h2, h3):not(.font-mono) {
-  font-family: var(--font-sans);
-  letter-spacing: normal;
-  text-transform: none;
-}
-
+/* Typography belongs to the Flare components, not blanket overrides of
+   utility classes. Technical values may intentionally keep monospace. */
 .flare-admin :is(input, textarea, select) {
   min-width: 0;
   max-width: 100%;
@@ -397,7 +377,7 @@
   text-align: center;
 }
 .flare-admin-state[aria-busy="true"] {
-  opacity: 0.65;
+  opacity: 1;
 }
 .flare-admin-list {
   display: flex;

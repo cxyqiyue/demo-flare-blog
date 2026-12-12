@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import type { SystemConfig } from "@/features/config/config.schema";
 import { SUBSCRIPTION_TEMPLATE_PLACEHOLDERS } from "@/features/config/config.schema";
-import { isFuwari } from "@/lib/theme-mode";
+import { isFlare, isFuwari } from "@/lib/theme-mode";
 import { m } from "@/paraglide/messages";
 
 export function SubscriptionSettingsSection() {
@@ -102,9 +102,21 @@ export function SubscriptionSettingsSection() {
   }
 
   return (
-    <div className="space-y-12 animate-in fade-in slide-in-from-bottom-2 duration-700">
-      <div className="border border-border/30 bg-background/50 overflow-hidden divide-y divide-border/20">
-        <div className="p-8 space-y-8">
+    <div
+      className={
+        isFlare
+          ? "space-y-6"
+          : "space-y-12 animate-in fade-in slide-in-from-bottom-2 duration-700"
+      }
+    >
+      <div
+        className={
+          isFlare
+            ? "overflow-hidden rounded-lg border border-border/60 bg-card divide-y divide-border/50"
+            : "border border-border/30 bg-background/50 overflow-hidden divide-y divide-border/20"
+        }
+      >
+        <div className={isFlare ? "space-y-5 p-4 sm:p-5" : "p-8 space-y-8"}>
           <div className="flex items-center gap-4">
             <div className="p-2 bg-muted/40 rounded-sm">
               <BellRing size={16} className="text-muted-foreground" />
@@ -141,11 +153,15 @@ export function SubscriptionSettingsSection() {
           </label>
         </div>
 
-        <div className="p-8 space-y-8">
+        <div className={isFlare ? "space-y-5 p-4 sm:p-5" : "p-8 space-y-8"}>
           <div className="space-y-3">
             <label
               htmlFor="subscription-template-subject"
-              className="text-[10px] font-mono text-muted-foreground uppercase tracking-wider block"
+              className={
+                isFlare
+                  ? "block text-sm font-medium text-foreground"
+                  : "text-[10px] font-mono text-muted-foreground uppercase tracking-wider block"
+              }
             >
               {m.settings_subscription_template_subject_label()}
             </label>
@@ -154,14 +170,22 @@ export function SubscriptionSettingsSection() {
               {...register("subscription.templateSubject")}
               value={templateSubject}
               placeholder={m.settings_subscription_template_subject_ph()}
-              className="w-full rounded-none border border-border/30 bg-muted/10 px-4 py-5 text-sm text-foreground"
+              className={
+                isFlare
+                  ? "h-10 w-full rounded-md border-border/60 bg-background px-3 py-2 text-sm text-foreground focus-visible:ring-2"
+                  : "w-full rounded-none border border-border/30 bg-muted/10 px-4 py-5 text-sm text-foreground"
+              }
             />
           </div>
 
           <div className="space-y-3">
             <label
               htmlFor="subscription-template-body"
-              className="text-[10px] font-mono text-muted-foreground uppercase tracking-wider block"
+              className={
+                isFlare
+                  ? "block text-sm font-medium text-foreground"
+                  : "text-[10px] font-mono text-muted-foreground uppercase tracking-wider block"
+              }
             >
               {m.settings_subscription_template_body_label()}
             </label>
@@ -171,7 +195,11 @@ export function SubscriptionSettingsSection() {
               value={templateBody}
               placeholder={m.settings_subscription_template_body_ph()}
               rows={10}
-              className="w-full min-h-48 rounded-none border border-border/30 bg-muted/10 px-4 py-3 text-sm text-foreground font-mono resize-y"
+              className={
+                isFlare
+                  ? "min-h-48 w-full resize-y rounded-md border-border/60 bg-background px-3 py-3 text-sm text-foreground focus-visible:ring-2"
+                  : "w-full min-h-48 rounded-none border border-border/30 bg-muted/10 px-4 py-3 text-sm text-foreground font-mono resize-y"
+              }
             />
             <p className="text-xs text-muted-foreground">
               {m.settings_subscription_template_placeholders_hint()}{" "}
@@ -184,7 +212,13 @@ export function SubscriptionSettingsSection() {
                 </span>
               ))}
             </p>
-            <p className="text-xs text-amber-600 dark:text-amber-500">
+            <p
+              className={
+                isFlare
+                  ? "text-xs text-amber-700 dark:text-amber-400"
+                  : "text-xs text-amber-600 dark:text-amber-500"
+              }
+            >
               {m.settings_subscription_mandatory_note()}
             </p>
           </div>

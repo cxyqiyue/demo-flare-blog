@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { useFormContext } from "react-hook-form";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -71,6 +72,25 @@ export function SiteSettingsSection() {
     register,
     formState: { errors },
   } = useFormContext<SystemConfig>();
+  const basicFieldsId = useId();
+  const basicControlId = (name: "title" | "author" | "description") =>
+    isFlare ? `${basicFieldsId}-${name}` : undefined;
+  const basicControlProps = (
+    name: "title" | "author" | "description",
+    error?: string,
+    hint?: string,
+  ) => {
+    const id = basicControlId(name);
+    if (!id) return {};
+    return {
+      id,
+      "aria-invalid": error ? true : undefined,
+      "aria-describedby":
+        [hint ? `${id}-hint` : undefined, error ? `${id}-error` : undefined]
+          .filter(Boolean)
+          .join(" ") || undefined,
+    };
+  };
 
   const getInputClassName = (error?: string) =>
     error ? "border-destructive focus-visible:border-destructive" : undefined;
@@ -89,9 +109,15 @@ export function SiteSettingsSection() {
           label={m.settings_site_field_title()}
           hint={m.settings_site_field_title_hint()}
           error={errors.site?.title?.message}
+          controlId={basicControlId("title")}
         >
           <Input
             {...register("site.title")}
+            {...basicControlProps(
+              "title",
+              errors.site?.title?.message,
+              m.settings_site_field_title_hint(),
+            )}
             className={getInputClassName(errors.site?.title?.message)}
             placeholder={m.settings_site_field_title_ph()}
           />
@@ -99,9 +125,11 @@ export function SiteSettingsSection() {
         <Field
           label={m.settings_site_field_author()}
           error={errors.site?.author?.message}
+          controlId={basicControlId("author")}
         >
           <Input
             {...register("site.author")}
+            {...basicControlProps("author", errors.site?.author?.message)}
             className={getInputClassName(errors.site?.author?.message)}
             placeholder={m.settings_site_field_author_ph()}
           />
@@ -110,9 +138,15 @@ export function SiteSettingsSection() {
           label={m.settings_site_field_description()}
           hint={m.settings_site_field_description_hint()}
           error={errors.site?.description?.message}
+          controlId={basicControlId("description")}
         >
           <Textarea
             {...register("site.description")}
+            {...basicControlProps(
+              "description",
+              errors.site?.description?.message,
+              m.settings_site_field_description_hint(),
+            )}
             className={getInputClassName(errors.site?.description?.message)}
             placeholder={m.settings_site_field_description_ph()}
           />
@@ -123,7 +157,7 @@ export function SiteSettingsSection() {
         title={m.settings_site_section_social_title()}
         description={m.settings_site_section_social_desc()}
       >
-        <div className="md:col-span-2">
+        <div className={isFlare ? "min-[1200px]:col-span-2" : "md:col-span-2"}>
           <SocialLinksEditor />
         </div>
       </SectionShell>
@@ -188,7 +222,13 @@ export function SiteSettingsSection() {
           theme: __THEME_NAME__,
         })}
       >
-        <ThemeSettingsContent />
+        {isFlare ? (
+          <div className="min-w-0 min-[1200px]:col-span-2">
+            <ThemeSettingsContent />
+          </div>
+        ) : (
+          <ThemeSettingsContent />
+        )}
       </SectionShell>
     </div>
   );

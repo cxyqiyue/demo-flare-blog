@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { createElement } from "react";
+import { act, createElement } from "react";
+import { hydrateRoot } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ThemeProvider, useTheme } from "./theme-provider";
 
@@ -18,10 +20,14 @@ vi.mock("@tanstack/react-router", () => ({ ScriptOnce: () => null }));
 
 function ThemeProbe() {
   const { userTheme, appTheme, setTheme } = useTheme();
-  return createElement("button", {
-    type: "button",
-    onClick: () => setTheme("dark"),
-  }, userTheme + ":" + appTheme);
+  return createElement(
+    "button",
+    {
+      type: "button",
+      onClick: () => setTheme("dark"),
+    },
+    userTheme + ":" + appTheme,
+  );
 }
 
 function renderTheme() {
@@ -29,11 +35,14 @@ function renderTheme() {
 }
 
 beforeEach(() => {
-  vi.stubGlobal("matchMedia", vi.fn(() => ({
-    matches: false,
-    addEventListener: vi.fn(),
-    removeEventListener: vi.fn(),
-  })));
+  vi.stubGlobal(
+    "matchMedia",
+    vi.fn(() => ({
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })),
+  );
 });
 
 afterEach(() => {
@@ -44,10 +53,53 @@ afterEach(() => {
 });
 
 describe("ThemeProvider storage failures", () => {
+  it.each([
+    "light",
+    "dark",
+    "system",
+  ])("hydrates stored %s on a dark system without replacing markup", async (stored) => {
+    vi.stubGlobal("localStorage", { getItem: () => stored, setItem: vi.fn() });
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn(() => ({
+        matches: true,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    );
+    const tree = createElement(ThemeProvider, null, createElement(ThemeProbe));
+    const container = document.createElement("div");
+    container.innerHTML = renderToString(tree);
+    document.body.appendChild(container);
+    const button = container.querySelector("button");
+    expect(button?.textContent).toBe("system:light");
+    const recoverable = vi.fn();
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    let root: ReturnType<typeof hydrateRoot> | undefined;
+    try {
+      await act(async () => {
+        root = hydrateRoot(container, tree, {
+          onRecoverableError: recoverable,
+        });
+      });
+      expect(container.querySelector("button")).toBe(button);
+      expect(recoverable).not.toHaveBeenCalled();
+      expect(button?.textContent).toBe(
+        `${stored}:${stored === "system" ? "dark" : stored}`,
+      );
+    } finally {
+      if (root) await act(async () => root?.unmount());
+      container.remove();
+    }
+  });
   it("falls back to system and still applies theme changes when reads and writes fail", () => {
     vi.stubGlobal("localStorage", {
-      getItem: vi.fn(() => { throw new DOMException("Blocked", "SecurityError"); }),
-      setItem: vi.fn(() => { throw new DOMException("Full", "QuotaExceededError"); }),
+      getItem: vi.fn(() => {
+        throw new DOMException("Blocked", "SecurityError");
+      }),
+      setItem: vi.fn(() => {
+        throw new DOMException("Full", "QuotaExceededError");
+      }),
     });
     renderTheme();
     expect(screen.getByRole("button").textContent).toBe("system:light");

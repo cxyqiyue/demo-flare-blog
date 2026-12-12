@@ -35,7 +35,7 @@ const languageLoaders: Record<
 };
 
 export const themes = {
-  light: "vitesse-light",
+  light: "github-light-high-contrast",
   dark: "vitesse-dark",
 } as const;
 
@@ -49,7 +49,7 @@ export async function getHighlighter() {
       import("shiki/core"),
       import("shiki/engine/javascript"),
       import("shiki/themes/vitesse-dark.mjs"),
-      import("shiki/themes/vitesse-light.mjs"),
+      import("shiki/themes/github-light-high-contrast.mjs"),
     ]).then(
       ([
         { createHighlighterCore },
