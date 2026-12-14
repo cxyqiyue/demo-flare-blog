@@ -131,7 +131,6 @@ describe("comment moderation theme presentation", () => {
     expect(state.userHoverCard).toHaveBeenCalled();
     const trigger = screen.getByRole("button", {
       name: "Comment author",
-      exact: true,
     });
     expect(trigger.tagName).toBe("BUTTON");
     expect(trigger.getAttribute("type")).toBe("button");

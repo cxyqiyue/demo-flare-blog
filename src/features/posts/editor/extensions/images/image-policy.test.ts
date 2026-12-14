@@ -22,7 +22,7 @@ describe("editor image before React node views mount", () => {
       .mockImplementation(function (this: Element, name, value) {
         if (this instanceof HTMLImageElement && name === "src" && value === src)
           observed.push(this.getAttribute("referrerpolicy"));
-        original.call(this, name, value);
+        return original.call(this, name, value);
       });
     let editor: Editor | undefined;
     try {
