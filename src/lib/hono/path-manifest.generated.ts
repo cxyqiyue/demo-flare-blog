@@ -25,6 +25,7 @@ export const ROUTE_REGEXPS: Array<RegExp> = [
   /^\/oauth\/consent\/?$/,
   /^\/post\/[^/]+\/?$/,
   /^\/admin\/announcements\/?$/,
+  /^\/admin\/categories\/?$/,
   /^\/admin\/comments\/?$/,
   /^\/admin\/friend-links\/?$/,
   /^\/admin\/media\/?$/,

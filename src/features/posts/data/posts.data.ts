@@ -1418,6 +1418,7 @@ export async function getPublicPostsByIds(db: DB, ids: Array<number>) {
       status: PostsTable.status,
       visibility: PostsTable.visibility,
       passwordChannel: PostsTable.passwordChannel,
+      passwordHint: PostsTable.passwordHint,
       publishedAt: publicPostPublishedAt,
       pinnedAt: PostsTable.pinnedAt,
       skillId: PostsTable.skillId,

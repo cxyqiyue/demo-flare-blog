@@ -17,6 +17,7 @@ export function ProfilePage({
   subscription,
   logout,
 }: ProfilePageProps) {
+  const imagePreview = profileForm.imagePreview ?? user.image;
   const inputClassName =
     "h-11 rounded-lg border border-border/60 bg-background/60 px-3 text-base md:text-sm shadow-none focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:border-border";
   const sectionClassName = "flare-surface p-5 md:p-7 space-y-5";
@@ -34,9 +35,9 @@ export function ProfilePage({
             className="w-20 h-20 rounded-full overflow-hidden border border-border/60 bg-muted/30 relative shrink-0"
             style={{ viewTransitionName: "user-avatar" }}
           >
-            {user.image ? (
+            {imagePreview ? (
               <AvatarImage
-                src={user.image}
+                src={imagePreview}
                 alt={user.name}
                 className="w-full h-full object-cover"
               />
@@ -77,10 +78,18 @@ export function ProfilePage({
             <Input
               id="profile-name"
               {...profileForm.register("name")}
+              aria-invalid={Boolean(profileForm.errors.name)}
+              aria-describedby={
+                profileForm.errors.name ? "profile-name-error" : undefined
+              }
               className={inputClassName}
             />
             {profileForm.errors.name && (
-              <span className="text-sm text-destructive">
+              <span
+                id={"profile-name-error"}
+                role="alert"
+                className="text-sm text-destructive"
+              >
                 {profileForm.errors.name.message}
               </span>
             )}
@@ -96,11 +105,19 @@ export function ProfilePage({
             <Input
               id="profile-image"
               {...profileForm.register("image")}
+              aria-invalid={Boolean(profileForm.errors.image)}
+              aria-describedby={
+                profileForm.errors.image ? "profile-image-error" : undefined
+              }
               className={inputClassName}
               placeholder={m.profile_avatar_url_placeholder()}
             />
             {profileForm.errors.image && (
-              <span className="text-sm text-destructive">
+              <span
+                id={"profile-image-error"}
+                role="alert"
+                className="text-sm text-destructive"
+              >
                 {profileForm.errors.image.message}
               </span>
             )}
@@ -210,10 +227,20 @@ export function ProfilePage({
                 id="profile-current-password"
                 type="password"
                 {...passwordForm.register("currentPassword")}
+                aria-invalid={Boolean(passwordForm.errors.currentPassword)}
+                aria-describedby={
+                  passwordForm.errors.currentPassword
+                    ? "profile-current-password-error"
+                    : undefined
+                }
                 className={inputClassName}
               />
               {passwordForm.errors.currentPassword && (
-                <span className="text-sm text-destructive">
+                <span
+                  id={"profile-current-password-error"}
+                  role="alert"
+                  className="text-sm text-destructive"
+                >
                   {passwordForm.errors.currentPassword.message}
                 </span>
               )}
@@ -230,10 +257,20 @@ export function ProfilePage({
                 id="profile-new-password"
                 type="password"
                 {...passwordForm.register("newPassword")}
+                aria-invalid={Boolean(passwordForm.errors.newPassword)}
+                aria-describedby={
+                  passwordForm.errors.newPassword
+                    ? "profile-new-password-error"
+                    : undefined
+                }
                 className={inputClassName}
               />
               {passwordForm.errors.newPassword && (
-                <span className="text-sm text-destructive">
+                <span
+                  id={"profile-new-password-error"}
+                  role="alert"
+                  className="text-sm text-destructive"
+                >
                   {passwordForm.errors.newPassword.message}
                 </span>
               )}
@@ -250,10 +287,20 @@ export function ProfilePage({
                 id="profile-confirm-password"
                 type="password"
                 {...passwordForm.register("confirmPassword")}
+                aria-invalid={Boolean(passwordForm.errors.confirmPassword)}
+                aria-describedby={
+                  passwordForm.errors.confirmPassword
+                    ? "profile-confirm-password-error"
+                    : undefined
+                }
                 className={inputClassName}
               />
               {passwordForm.errors.confirmPassword && (
-                <span className="text-sm text-destructive">
+                <span
+                  id={"profile-confirm-password-error"}
+                  role="alert"
+                  className="text-sm text-destructive"
+                >
                   {passwordForm.errors.confirmPassword.message}
                 </span>
               )}

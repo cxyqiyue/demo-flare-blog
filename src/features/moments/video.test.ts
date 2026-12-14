@@ -54,6 +54,36 @@ describe("moment video addresses", () => {
         "https://video.dukda.com/_content/derived/23906f7594f93a67460c24c466e1605d/poster.jpg",
     });
   });
+  it("accepts explicit same-site managed relative video paths", () => {
+    expect(resolveMomentVideo("/images/moments/clip.mp4?token=abc")).toEqual({
+      kind: "direct",
+      src: "/images/moments/clip.mp4?token=abc",
+      pageUrl: "/images/moments/clip.mp4?token=abc",
+    });
+    expect(resolveMomentVideo("/media/file/s3/folder/clip.mp4")).toMatchObject({
+      kind: "direct",
+      src: "/media/file/s3/folder/clip.mp4",
+    });
+  });
+
+  it.each([
+    "//evil.test/images/video.mp4",
+    "javascript:alert(1)",
+    "/images/../private/video.mp4",
+    "/images/%2e%2e/private/video.mp4",
+    "/media/file/s3/%2F..%2Fprivate/video.mp4",
+    "images/video.mp4",
+    "/other/video.mp4",
+    "/images/",
+    "/media/file/s3/",
+    "/media/file/invalid%2Fprovider/video.mp4",
+    "/images/%00video.mp4",
+    "/images/%5cvideo.mp4",
+    "/images/%broken.mp4",
+  ])("rejects unsafe or non-explicit relative video path %s", (url) => {
+    expect(resolveMomentVideo(url)).toBeNull();
+  });
+
   it("does not accept unrelated video.dukda.com paths", () => {
     expect(
       resolveMomentVideo("https://video.dukda.com/watch/not-a-video-id"),

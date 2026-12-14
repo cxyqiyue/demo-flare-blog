@@ -1,4 +1,5 @@
-import { ArrowDown } from "lucide-react";
+import { ArrowDown, UserRound } from "lucide-react";
+import { AvatarImage } from "@/components/ui/avatar-image";
 import type { SiteConfig } from "@/features/config/site-config.schema";
 import { m } from "@/paraglide/messages";
 import { SocialLinks } from "../components/social-links";
@@ -17,12 +18,12 @@ export function FirstScreen({ siteConfig }: { siteConfig: SiteConfig }) {
         {siteConfig.author || avatar ? (
           <div className="flare-first-screen-author">
             {avatar ? (
-              <img
+              <AvatarImage
                 src={avatar}
                 alt=""
                 width={48}
                 height={48}
-                decoding="async"
+                fallback={<UserRound size={20} aria-hidden="true" />}
                 className="size-12 shrink-0 rounded-full object-cover ring-1 ring-white/30"
               />
             ) : null}

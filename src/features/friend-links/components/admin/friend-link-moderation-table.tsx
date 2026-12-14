@@ -20,7 +20,10 @@ import { useAdminBatchSelection } from "@/components/admin/use-admin-batch-selec
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import ConfirmationModal from "@/components/ui/confirmation-modal";
+import { FlareDialog } from "@/components/ui/flare-dialog";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { FlareAdminState } from "@/features/theme/themes/flare/components/admin/page";
 import type { FriendLinkStatus } from "@/lib/db/schema";
 import { isFlare, isFuwari } from "@/lib/theme-mode";
 import { formatDate } from "@/lib/utils";
@@ -29,6 +32,7 @@ import type { CreateFriendLinkInput } from "../../friend-links.schema";
 import { createCreateFriendLinkSchema } from "../../friend-links.schema";
 import { useAdminFriendLinks } from "../../hooks/use-friend-links";
 import { allFriendLinksQuery, FRIEND_LINKS_KEYS } from "../../queries";
+import { FlareFriendLinkFormField } from "./flare-friend-link-form-field";
 import {
   type FriendLinkSaveReceipt,
   useFriendLinkSaveSession,
@@ -51,6 +55,8 @@ export const FriendLinkModerationTable = ({
     data: response,
     isLoading,
     isError,
+    isFetching,
+    refetch,
   } = useQuery(
     allFriendLinksQuery({
       status,
@@ -104,6 +110,28 @@ export const FriendLinkModerationTable = ({
     queryClient.invalidateQueries({ queryKey: FRIEND_LINKS_KEYS.all });
   };
 
+  const queryError = (
+    <FlareAdminState
+      error
+      busy={isFetching}
+      title={m.friend_links_admin_load_fail()}
+      action={
+        <Button
+          type="button"
+          variant="outline"
+          disabled={isFetching}
+          onClick={() => void refetch()}
+        >
+          {m.error_retry()}
+        </Button>
+      }
+    />
+  );
+
+  if (isFlare && isLoading)
+    return <FlareAdminState busy title={m.media_grid_loading()} />;
+  if (isFlare && !response) return queryError;
+
   if (isFuwari) {
     return (
       <FuwariFriendLinkModerationTable
@@ -130,7 +158,7 @@ export const FriendLinkModerationTable = ({
     );
   }
 
-  if (isError) {
+  if (!isFlare && isError) {
     return (
       <div className="py-24 flex flex-col items-center justify-center text-muted-foreground font-serif italic gap-4 border-t border-border">
         <ShieldAlert size={40} strokeWidth={1} className="opacity-30" />
@@ -142,10 +170,18 @@ export const FriendLinkModerationTable = ({
   if (!response || response.items.length === 0) {
     return (
       <>
-        <div className="py-24 flex flex-col items-center justify-center text-muted-foreground font-serif italic gap-4 border-t border-border">
-          <Link2Off size={40} strokeWidth={1} className="opacity-20" />
-          <p>{m.friend_links_empty()}</p>
-        </div>
+        {isFlare ? (
+          isError ? (
+            queryError
+          ) : (
+            <FlareAdminState title={m.friend_links_empty()} />
+          )
+        ) : (
+          <div className="py-24 flex flex-col items-center justify-center text-muted-foreground font-serif italic gap-4 border-t border-border">
+            <Link2Off size={40} strokeWidth={1} className="opacity-20" />
+            <p>{m.friend_links_empty()}</p>
+          </div>
+        )}
         <AdminPagination
           disabled={isBatchPending}
           currentPage={page}
@@ -170,9 +206,13 @@ export const FriendLinkModerationTable = ({
 
   if (isFlare) {
     return (
-      <div className="space-y-4">
-        <div className="flex flex-wrap items-center gap-2 rounded-xl bg-muted/40 p-3">
-          <label className="mr-auto flex items-center gap-2 text-sm">
+      <div
+        className="min-w-0 space-y-4"
+        aria-busy={isFetching || isBatchPending}
+      >
+        {isError ? queryError : null}
+        <div className="flare-admin-batch-bar flex min-w-0 flex-wrap items-center gap-2">
+          <label className="mr-auto flex min-w-0 basis-full items-center gap-2 text-sm sm:basis-auto">
             <Checkbox
               disabled={isBatchPending}
               checked={allSelected}
@@ -218,7 +258,8 @@ export const FriendLinkModerationTable = ({
         {response.items.map((item) => (
           <article
             key={item.id}
-            className="min-w-0 space-y-4 rounded-xl border border-border/60 p-4 sm:p-5"
+            data-selected={selectedIds.has(item.id)}
+            className="flare-admin-list-row min-w-0 space-y-4"
           >
             <div className="flex flex-wrap items-center gap-3">
               <Checkbox
@@ -228,13 +269,14 @@ export const FriendLinkModerationTable = ({
                 aria-label={item.siteName}
               />
               {item.logoUrl ? (
-                <img
+                <AvatarImage
                   src={item.logoUrl}
+                  name={item.siteName}
                   alt=""
-                  className="size-9 rounded-xl object-cover"
+                  className="size-9 shrink-0 rounded-xl object-cover"
                 />
               ) : null}
-              <h2 className="min-w-0 flex-1 break-words font-semibold">
+              <h2 className="min-w-0 flex-1 break-words font-semibold [overflow-wrap:anywhere]">
                 {item.siteName}
               </h2>
               <StatusBadge status={item.status} />
@@ -248,11 +290,11 @@ export const FriendLinkModerationTable = ({
               {item.siteUrl}
             </a>
             {item.description ? (
-              <p className="break-words text-sm leading-7">
+              <p className="break-words text-sm leading-7 [overflow-wrap:anywhere]">
                 {item.description}
               </p>
             ) : null}
-            <div className="flex flex-wrap gap-x-4 gap-y-2 text-xs text-muted-foreground">
+            <div className="flex min-w-0 flex-wrap gap-x-4 gap-y-2 text-sm text-muted-foreground [overflow-wrap:anywhere]">
               <span>{item.user?.name || m.friend_links_admin_added()}</span>
               <span>{formatDate(item.createdAt)}</span>
               {item.contactEmail ? (
@@ -260,7 +302,7 @@ export const FriendLinkModerationTable = ({
               ) : null}
             </div>
             {item.rejectionReason ? (
-              <p className="break-words rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
+              <p className="break-words rounded-lg bg-destructive/10 p-3 text-sm text-destructive [overflow-wrap:anywhere]">
                 {m.friend_link_rejection_reason({
                   reason: item.rejectionReason,
                 })}
@@ -594,6 +636,21 @@ const StatusBadge = ({ status }: { status: string }) => {
     rejected: m.friend_links_tab_rejected(),
   };
 
+  if (isFlare) {
+    const flareStyles: Record<string, string> = {
+      approved: "bg-primary/10 text-primary",
+      pending: "bg-amber-500/10 text-amber-700 dark:text-amber-400",
+      rejected: "bg-destructive/10 text-destructive",
+    };
+    return (
+      <span
+        className={`rounded-lg px-2.5 py-1 text-sm font-medium ${flareStyles[status] || "bg-muted text-muted-foreground"}`}
+      >
+        {labels[status] || status}
+      </span>
+    );
+  }
+
   const styles: Record<string, string> = {
     approved: "text-foreground",
     pending: "text-amber-500",
@@ -684,7 +741,7 @@ const FriendLinkActions = ({
   if (isFlare) {
     return (
       <>
-        <div className="flex flex-wrap justify-end gap-2">
+        <div className="flex min-w-0 flex-wrap justify-start gap-2 border-t border-border/50 pt-3 sm:justify-end">
           {status !== "approved" ? (
             <Button
               type="button"
@@ -989,6 +1046,49 @@ const RejectModal = ({
 
   if (!isOpen) return null;
 
+  if (isFlare) {
+    return (
+      <FlareDialog
+        open={isOpen}
+        onClose={onClose}
+        title={m.friend_links_reject_modal_title()}
+        busy={isLoading}
+      >
+        <label className="block min-w-0 space-y-2 text-sm font-medium">
+          <span>{m.friend_links_reject_modal_label()}</span>
+          <Textarea
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+            rows={3}
+            maxLength={500}
+            placeholder={m.friend_links_reject_modal_placeholder()}
+            className="w-full min-w-0 resize-y text-base sm:text-sm"
+          />
+        </label>
+        <div className="mt-5 flex flex-wrap justify-end gap-2 border-t border-border/60 pt-4">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={onClose}
+            disabled={isLoading}
+          >
+            {m.friend_links_batch_cancel()}
+          </Button>
+          <Button
+            type="button"
+            onClick={() => onConfirm(reason || undefined)}
+            disabled={isLoading}
+          >
+            {isLoading ? (
+              <Loader2 size={16} className="animate-spin" aria-hidden="true" />
+            ) : null}
+            {m.friend_links_reject_modal_confirm()}
+          </Button>
+        </div>
+      </FlareDialog>
+    );
+  }
+
   if (isFuwari) {
     return (
       <div className="fixed inset-0 z-100 flex items-center justify-center p-4 md:p-6 transition-all duration-300">
@@ -1176,6 +1276,71 @@ const EditModalSession = ({
   const busy = isLoading || isSaving;
 
   if (!isOpen) return null;
+
+  if (isFlare) {
+    return (
+      <FlareDialog
+        open={isOpen}
+        onClose={handleClose}
+        title={m.friend_links_edit_modal_title()}
+        busy={busy}
+      >
+        <form
+          onSubmit={handleSubmit(handleConfirm)}
+          className="min-w-0 space-y-5"
+        >
+          <FlareFriendLinkFormField
+            label={m.friend_links_form_site_name()}
+            error={errors.siteName?.message}
+            inputProps={register("siteName")}
+          />
+          <FlareFriendLinkFormField
+            label={m.friend_links_form_site_url()}
+            error={errors.siteUrl?.message}
+            inputProps={register("siteUrl")}
+          />
+          <FlareFriendLinkFormField
+            label={m.friend_links_form_desc()}
+            error={errors.description?.message}
+            inputProps={register("description")}
+          />
+          <FlareFriendLinkFormField
+            label={m.friend_links_form_logo()}
+            error={errors.logoUrl?.message}
+            inputProps={register("logoUrl")}
+          />
+          <FlareFriendLinkFormField
+            label={m.friend_links_form_email()}
+            error={errors.contactEmail?.message}
+            inputProps={register("contactEmail")}
+          />
+          <div className="flex min-w-0 flex-wrap justify-end gap-2 border-t border-border/60 pt-4">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleClose}
+              disabled={busy}
+            >
+              {m.friend_links_batch_cancel()}
+            </Button>
+            <Button
+              type="submit"
+              disabled={busy || !siteName.trim() || !siteUrl.trim()}
+            >
+              {busy ? (
+                <Loader2
+                  size={16}
+                  className="animate-spin"
+                  aria-hidden="true"
+                />
+              ) : null}
+              {m.friend_links_edit_modal_save()}
+            </Button>
+          </div>
+        </form>
+      </FlareDialog>
+    );
+  }
 
   if (isFuwari) {
     return (

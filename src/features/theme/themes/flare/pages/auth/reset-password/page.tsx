@@ -11,7 +11,10 @@ export function ResetPasswordPage({
   if (!token && !error) {
     return (
       <div className="text-center space-y-4 animate-in fade-in duration-500">
-        <p className="text-sm text-destructive leading-6">
+        <h1 className="text-2xl font-semibold tracking-tight">
+          {m.reset_password_title()}
+        </h1>
+        <p role="alert" className="text-sm text-destructive leading-6">
           {m.reset_password_error_missing_token()}
         </p>
         <Link
@@ -27,7 +30,10 @@ export function ResetPasswordPage({
   if (error) {
     return (
       <div className="text-center space-y-4 animate-in fade-in duration-500">
-        <p className="text-sm text-destructive leading-6">
+        <h1 className="text-2xl font-semibold tracking-tight">
+          {m.reset_password_title()}
+        </h1>
+        <p role="alert" className="text-sm text-destructive leading-6">
           {m.reset_password_error_invalid_link({ error: error || "" })}
         </p>
         <Link

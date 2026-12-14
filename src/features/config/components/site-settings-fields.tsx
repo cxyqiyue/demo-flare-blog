@@ -8,14 +8,44 @@ export function Field({
   hint,
   error,
   readOnly,
+  controlId,
   children,
 }: {
   label: string;
   hint?: string;
   error?: string;
   readOnly?: boolean;
+  controlId?: string;
   children: React.ReactNode;
 }) {
+  if (isFlare && controlId)
+    return (
+      <div className="block min-w-0 space-y-2">
+        <label htmlFor={controlId} className="block text-sm font-medium">
+          {label}
+        </label>
+        {hint ? (
+          <p
+            id={`${controlId}-hint`}
+            className="text-sm leading-6 text-muted-foreground"
+          >
+            {hint}
+          </p>
+        ) : null}
+        <div className={cn("min-w-0", readOnly && "opacity-70")}>
+          {children}
+        </div>
+        {error ? (
+          <p
+            id={`${controlId}-error`}
+            role="alert"
+            className="text-sm text-destructive"
+          >
+            {error}
+          </p>
+        ) : null}
+      </div>
+    );
   if (isFlare)
     return (
       <label className="block min-w-0 space-y-2">

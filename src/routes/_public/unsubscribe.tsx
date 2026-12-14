@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import { unsubscribeByTokenFn } from "@/features/email/api/email.api";
 import { EMAIL_KEYS } from "@/features/email/queries";
 import { EMAIL_UNSUBSCRIBE_TYPES } from "@/lib/db/schema";
+import { isFlare } from "@/lib/theme-mode";
+import { cn } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
 
 const unsubscribeSearchSchema = z
@@ -50,40 +52,78 @@ function UnsubscribePage() {
   const hasFailed = !!error || hasBusinessError;
 
   return (
-    <div className="min-h-[60vh] flex items-center justify-center p-6">
-      <div className="max-w-md w-full text-center space-y-8">
+    <div
+      className={cn(
+        "min-h-[60vh] flex items-center justify-center p-6",
+        isFlare && "font-sans p-0 sm:p-4",
+      )}
+    >
+      <div
+        className={cn(
+          "max-w-md w-full text-center space-y-8",
+          isFlare && "flare-surface p-5 sm:p-8",
+        )}
+        aria-live="polite"
+        aria-busy={isLoading}
+      >
         {!hasValidParams ? (
           <div className="space-y-6">
             <AlertCircle className="w-16 h-16 mx-auto text-muted-foreground" />
             <div className="space-y-2">
-              <h1 className="text-2xl font-serif">
+              <h1
+                className={cn(
+                  "text-2xl font-serif",
+                  isFlare && "font-sans font-semibold tracking-tight",
+                )}
+              >
                 {m.unsubscribe_invalid_title()}
               </h1>
               <p className="text-muted-foreground">
                 {m.unsubscribe_invalid_desc()}
               </p>
             </div>
-            <Button asChild variant="outline" className="rounded-none">
+            <Button
+              asChild
+              variant="outline"
+              className={cn("rounded-none", isFlare && "min-h-11 rounded-full")}
+            >
               <a href="/">{m.unsubscribe_back_home()}</a>
             </Button>
           </div>
         ) : isLoading ? (
           <div className="space-y-4">
             <Loader2 className="w-12 h-12 mx-auto animate-spin text-primary" />
-            <h1 className="text-2xl font-serif">{m.unsubscribe_loading()}</h1>
+            <h1
+              className={cn(
+                "text-2xl font-serif",
+                isFlare && "font-sans font-semibold tracking-tight",
+              )}
+            >
+              {m.unsubscribe_loading()}
+            </h1>
           </div>
         ) : hasFailed ? (
           <div className="space-y-6">
             <AlertCircle className="w-16 h-16 mx-auto text-red-500" />
             <div className="space-y-2">
-              <h1 className="text-2xl font-serif text-red-500">
+              <h1
+                className={cn(
+                  "text-2xl font-serif text-red-500",
+                  isFlare &&
+                    "font-sans font-semibold tracking-tight text-destructive",
+                )}
+              >
                 {m.unsubscribe_failed_title()}
               </h1>
               <p className="text-muted-foreground">
                 {m.unsubscribe_failed_desc()}
               </p>
             </div>
-            <Button asChild variant="outline" className="rounded-none">
+            <Button
+              asChild
+              variant="outline"
+              className={cn("rounded-none", isFlare && "min-h-11 rounded-full")}
+            >
               <a href="/">{m.unsubscribe_back_home()}</a>
             </Button>
           </div>
@@ -91,14 +131,25 @@ function UnsubscribePage() {
           <div className="space-y-6">
             <CheckCircle2 className="w-16 h-16 mx-auto text-green-500" />
             <div className="space-y-2">
-              <h1 className="text-2xl font-serif">
+              <h1
+                className={cn(
+                  "text-2xl font-serif",
+                  isFlare && "font-sans font-semibold tracking-tight",
+                )}
+              >
                 {m.unsubscribe_success_title()}
               </h1>
               <p className="text-muted-foreground">
                 {m.unsubscribe_success_desc()}
               </p>
             </div>
-            <Button asChild className="rounded-none px-8">
+            <Button
+              asChild
+              className={cn(
+                "rounded-none px-8",
+                isFlare && "min-h-11 rounded-full",
+              )}
+            >
               <a href="/">{m.unsubscribe_back_home()}</a>
             </Button>
           </div>

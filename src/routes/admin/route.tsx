@@ -225,6 +225,7 @@ function AdminLayout() {
             </Link>
             <Link
               to="/"
+              aria-label={m.admin_layout_back_to_site()}
               className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border/60 bg-background px-3 text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors"
             >
               <span className="hidden sm:inline">

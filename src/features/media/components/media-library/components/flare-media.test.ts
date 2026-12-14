@@ -181,6 +181,46 @@ describe("Flare media presentation", () => {
     expect(onLoadMore).not.toHaveBeenCalled();
   });
 
+  it.each([
+    "grid",
+    "table",
+  ] as const)("recovers failed thumbnails without losing the preview action in %s", (mode) => {
+    const onPreview = vi.fn();
+    const props = {
+      view: mode,
+      media: [asset],
+      folders: [],
+      selectedIds: new Set<string>(),
+      onToggleSelect: vi.fn(),
+      onPreview,
+      onOpenFolder: vi.fn(),
+    };
+    const view = render(createElement(FlareMediaList, props));
+    const image = view.container.querySelector("img");
+    expect(image?.getAttribute("referrerpolicy")).toBe("no-referrer");
+    expect(image?.getAttribute("crossorigin")).toBeNull();
+    fireEvent.error(image as HTMLImageElement);
+    expect(view.container.querySelector("img")).toBeNull();
+    expect(
+      screen.getByRole("img", { name: "flare_image_load_failed" }),
+    ).toBeTruthy();
+    expect(view.container.querySelector("button button")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /photo.png/ }));
+    expect(onPreview).toHaveBeenCalledWith(asset);
+    view.rerender(
+      createElement(FlareMediaList, {
+        ...props,
+        media: [{ ...asset, url: "/images/replacement.png" }],
+      }),
+    );
+    expect(view.container.querySelector("img")?.getAttribute("src")).toBe(
+      "/images/replacement.png",
+    );
+    expect(
+      view.container.querySelector("img")?.getAttribute("referrerpolicy"),
+    ).toBe("strict-origin-when-cross-origin");
+  });
+
   it("offers an empty-state refresh action", () => {
     const onRefetch = vi.fn();
     render(

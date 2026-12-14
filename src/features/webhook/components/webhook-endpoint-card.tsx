@@ -15,7 +15,8 @@ import {
   NOTIFICATION_WEBHOOK_EVENTS,
   WEBHOOK_TYPES,
 } from "@/features/webhook/webhook.schema";
-import { isFuwari } from "@/lib/theme-mode";
+import { isFlare, isFuwari } from "@/lib/theme-mode";
+import { cn } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
 import { WEBHOOK_EVENT_LABELS } from "./webhook-settings.helpers";
 
@@ -109,7 +110,7 @@ interface ProviderFieldsProps<TFieldValues extends FieldValues> {
   isFindingChats: boolean;
   chats: Array<{ id: string; name: string; type: string }>;
   hasSearchedChats: boolean;
-  theme: "fuwari" | "default";
+  theme: "fuwari" | "flare" | "default";
 }
 
 function ProviderFields<TFieldValues extends FieldValues>({
@@ -128,13 +129,18 @@ function ProviderFields<TFieldValues extends FieldValues>({
   theme,
 }: ProviderFieldsProps<TFieldValues>) {
   const fuwari = theme === "fuwari";
+  const flare = theme === "flare";
   const secretAvailable = useSettingsSecrets();
   const inputClass = fuwari
     ? ""
-    : "w-full rounded-none border border-border/30 bg-muted/10 px-4 py-6 text-sm";
+    : flare
+      ? "w-full rounded-md border border-border/60 bg-background px-3 py-2.5 text-sm font-mono"
+      : "w-full rounded-none border border-border/30 bg-muted/10 px-4 py-6 text-sm";
   const labelClass = fuwari
     ? "block min-w-0 space-y-2 text-sm font-bold fuwari-text-75"
-    : "block min-w-0 space-y-3 text-sm text-muted-foreground";
+    : flare
+      ? "block min-w-0 space-y-2 text-sm font-medium text-foreground/80"
+      : "block min-w-0 space-y-3 text-sm text-muted-foreground";
   const chatIdPath =
     `notification.webhooks.${index}.chatId` as FieldPath<TFieldValues>;
   const tokenPath =
@@ -523,15 +529,30 @@ export function WebhookEndpointCard<TFieldValues extends FieldValues>({
   }
 
   return (
-    <div className="overflow-hidden border border-border/30 bg-muted/5">
-      <div className="flex flex-col gap-4 border-b border-border/20 px-6 py-4 md:flex-row md:items-center md:justify-between">
-        <div className="space-y-1">
+    <div
+      className={cn(
+        "overflow-hidden border border-border/30 bg-muted/5",
+        isFlare && "rounded-lg border-border/60 bg-card/40",
+      )}
+    >
+      <div
+        className={cn(
+          "flex flex-col gap-4 border-b border-border/20 px-6 py-4 md:flex-row md:items-center md:justify-between",
+          isFlare && "border-border/40 bg-card/60 px-4 py-4 sm:px-5",
+        )}
+      >
+        <div className={cn("space-y-1", isFlare && "min-w-0")}>
           <p className="text-xs text-muted-foreground">
             {m.settings_webhook_endpoint_label({
               index: String(index + 1).padStart(2, "0"),
             })}
           </p>
-          <p className="text-base font-serif text-foreground">
+          <p
+            className={cn(
+              "text-base font-serif text-foreground",
+              isFlare && "break-words font-sans text-sm font-semibold",
+            )}
+          >
             {endpoint.name.trim() || m.settings_webhook_endpoint_unnamed()}
           </p>
         </div>
@@ -542,7 +563,11 @@ export function WebhookEndpointCard<TFieldValues extends FieldValues>({
             variant="outline"
             onClick={onTest}
             disabled={isTesting && testingEndpointId === endpoint.id}
-            className="min-h-11 rounded-none px-4 text-[10px] font-mono uppercase tracking-[0.15em]"
+            className={cn(
+              "min-h-11 rounded-none px-4 text-[10px] font-mono uppercase tracking-[0.15em]",
+              isFlare &&
+                "rounded-md px-4 text-sm font-sans normal-case tracking-normal",
+            )}
           >
             {isTesting && testingEndpointId === endpoint.id ? (
               <Loader2 size={12} className="mr-2 animate-spin" />
@@ -551,7 +576,12 @@ export function WebhookEndpointCard<TFieldValues extends FieldValues>({
             )}
             {m.settings_webhook_endpoint_btn_test()}
           </Button>
-          <label className="flex min-h-11 items-center gap-3 text-xs text-muted-foreground">
+          <label
+            className={cn(
+              "flex min-h-11 items-center gap-3 text-xs text-muted-foreground",
+              isFlare && "rounded-md bg-muted/20 px-3 text-sm",
+            )}
+          >
             <Checkbox
               checked={endpoint.enabled}
               onCheckedChange={onToggleEnabled}
@@ -564,17 +594,31 @@ export function WebhookEndpointCard<TFieldValues extends FieldValues>({
             variant="ghost"
             size="icon"
             onClick={onRemove}
-            className="min-h-11 min-w-11 rounded-none text-muted-foreground hover:bg-destructive/5 hover:text-destructive"
+            aria-label={m.navigation_admin_delete()}
+            className={cn(
+              "min-h-11 min-w-11 rounded-none text-muted-foreground hover:bg-destructive/5 hover:text-destructive",
+              isFlare && "rounded-md",
+            )}
           >
             <Trash2 size={14} />
           </Button>
         </div>
       </div>
 
-      <div className="space-y-6 p-4 sm:space-y-8 sm:p-6">
+      <div
+        className={cn(
+          "space-y-6 p-4 sm:space-y-8 sm:p-6",
+          isFlare && "space-y-5 p-4 sm:p-5",
+        )}
+      >
         <div className="grid grid-cols-1 gap-x-8 gap-y-6 xl:grid-cols-2">
           <div className="space-y-3">
-            <label className="text-sm text-muted-foreground">
+            <label
+              className={cn(
+                "text-sm text-muted-foreground",
+                isFlare && "font-medium text-foreground/80",
+              )}
+            >
               {m.settings_webhook_endpoint_field_name()}
             </label>
             <Input
@@ -582,7 +626,11 @@ export function WebhookEndpointCard<TFieldValues extends FieldValues>({
                 `notification.webhooks.${index}.name` as FieldPath<TFieldValues>,
               )}
               placeholder={m.settings_webhook_endpoint_field_name_ph()}
-              className="w-full rounded-none border border-border/30 bg-muted/10 px-4 py-6 text-sm"
+              className={cn(
+                "w-full rounded-none border border-border/30 bg-muted/10 px-4 py-6 text-sm",
+                isFlare &&
+                  "rounded-md border-border/60 bg-background px-3 py-2.5 font-sans",
+              )}
             />
             {fieldError?.name?.message && (
               <p className="text-xs text-red-500">
@@ -593,7 +641,12 @@ export function WebhookEndpointCard<TFieldValues extends FieldValues>({
 
           {provider !== "telegram" && (
             <div className="min-w-0 space-y-3">
-              <label className="text-sm text-muted-foreground">
+              <label
+                className={cn(
+                  "text-sm text-muted-foreground",
+                  isFlare && "font-medium text-foreground/80",
+                )}
+              >
                 {m.settings_webhook_endpoint_field_url()}
               </label>
               <SecretInput
@@ -605,7 +658,11 @@ export function WebhookEndpointCard<TFieldValues extends FieldValues>({
                 placeholder={PROVIDER_URL_PLACEHOLDERS[
                   provider as Exclude<WebhookType, "telegram">
                 ]()}
-                className="w-full rounded-none border border-border/30 bg-muted/10 px-4 py-6 text-sm"
+                className={cn(
+                  "w-full rounded-none border border-border/30 bg-muted/10 px-4 py-6 text-sm",
+                  isFlare &&
+                    "rounded-md border-border/60 bg-background px-3 py-2.5 font-mono",
+                )}
               />
               {fieldError?.url?.message && (
                 <p className="text-xs text-red-500">
@@ -616,12 +673,21 @@ export function WebhookEndpointCard<TFieldValues extends FieldValues>({
           )}
 
           <div className="space-y-3">
-            <label className="text-sm text-muted-foreground">
+            <label
+              className={cn(
+                "text-sm text-muted-foreground",
+                isFlare && "font-medium text-foreground/80",
+              )}
+            >
               {m.settings_webhook_endpoint_field_type()}
             </label>
             <Select
               {...typeField}
-              className="w-full rounded-none border border-border/30 bg-muted/10 px-4 py-6 text-sm"
+              className={cn(
+                "w-full rounded-none border border-border/30 bg-muted/10 px-4 py-6 text-sm",
+                isFlare &&
+                  "rounded-md border-border/60 bg-background px-3 py-2.5 font-sans",
+              )}
             >
               {WEBHOOK_TYPES.map((value) => (
                 <option key={value} value={value}>
@@ -645,7 +711,7 @@ export function WebhookEndpointCard<TFieldValues extends FieldValues>({
           isFindingChats={isFindingChats}
           chats={chats}
           hasSearchedChats={hasSearchedChats}
-          theme="default"
+          theme={isFlare ? "flare" : "default"}
         />
 
         <div className="space-y-5">
@@ -665,7 +731,11 @@ export function WebhookEndpointCard<TFieldValues extends FieldValues>({
               return (
                 <label
                   key={eventType}
-                  className="flex cursor-pointer gap-4 border border-border/25 bg-background/40 px-4 py-4 transition-colors hover:bg-muted/5"
+                  className={cn(
+                    "flex cursor-pointer gap-4 border border-border/25 bg-background/40 px-4 py-4 transition-colors hover:bg-muted/5",
+                    isFlare &&
+                      "rounded-md border-border/50 bg-card/60 px-3 py-3",
+                  )}
                 >
                   <Checkbox
                     checked={checked}
@@ -677,7 +747,12 @@ export function WebhookEndpointCard<TFieldValues extends FieldValues>({
                     <p className="text-sm font-medium text-foreground">
                       {WEBHOOK_EVENT_LABELS[eventType]}
                     </p>
-                    <p className="break-all text-xs text-muted-foreground">
+                    <p
+                      className={cn(
+                        "break-all text-xs text-muted-foreground",
+                        isFlare && "font-mono",
+                      )}
+                    >
                       {eventType}
                     </p>
                   </div>

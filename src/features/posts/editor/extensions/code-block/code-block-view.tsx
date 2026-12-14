@@ -79,6 +79,8 @@ export function CodeBlockView({
           </div>
 
           <button
+            type="button"
+            aria-label={copied ? m.common_copied() : m.common_copy_code()}
             onClick={handleCopy}
             contentEditable={false}
             className="flex items-center gap-2 text-xs font-mono text-muted-foreground hover:text-foreground transition-all duration-300"

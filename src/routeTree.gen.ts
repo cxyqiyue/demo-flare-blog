@@ -35,6 +35,7 @@ import { Route as AdminPostsRouteRouteImport } from './routes/admin/posts/route'
 import { Route as OauthConsentRouteImport } from './routes/oauth/consent'
 import { Route as PublicPostSlugRouteImport } from './routes/_public/post/$slug'
 import { Route as AdminAnnouncementsIndexRouteImport } from './routes/admin/announcements/index'
+import { Route as AdminCategoriesIndexRouteImport } from './routes/admin/categories/index'
 import { Route as AdminCommentsIndexRouteImport } from './routes/admin/comments/index'
 import { Route as AdminFriendLinksIndexRouteImport } from './routes/admin/friend-links/index'
 import { Route as AdminMediaIndexRouteImport } from './routes/admin/media/index'
@@ -173,6 +174,11 @@ const AdminAnnouncementsIndexRoute = AdminAnnouncementsIndexRouteImport.update({
   path: '/announcements/',
   getParentRoute: () => AdminRouteRoute,
 } as any)
+const AdminCategoriesIndexRoute = AdminCategoriesIndexRouteImport.update({
+  id: '/categories/',
+  path: '/categories/',
+  getParentRoute: () => AdminRouteRoute,
+} as any)
 const AdminCommentsIndexRoute = AdminCommentsIndexRouteImport.update({
   id: '/comments/',
   path: '/comments/',
@@ -248,6 +254,7 @@ export interface FileRoutesByFullPath {
   '/admin/': typeof AdminIndexRoute
   '/post/$slug': typeof PublicPostSlugRoute
   '/admin/announcements/': typeof AdminAnnouncementsIndexRoute
+  '/admin/categories/': typeof AdminCategoriesIndexRoute
   '/admin/comments/': typeof AdminCommentsIndexRoute
   '/admin/friend-links/': typeof AdminFriendLinksIndexRoute
   '/admin/media/': typeof AdminMediaIndexRoute
@@ -281,6 +288,7 @@ export interface FileRoutesByTo {
   '/admin': typeof AdminIndexRoute
   '/post/$slug': typeof PublicPostSlugRoute
   '/admin/announcements': typeof AdminAnnouncementsIndexRoute
+  '/admin/categories': typeof AdminCategoriesIndexRoute
   '/admin/comments': typeof AdminCommentsIndexRoute
   '/admin/friend-links': typeof AdminFriendLinksIndexRoute
   '/admin/media': typeof AdminMediaIndexRoute
@@ -320,6 +328,7 @@ export interface FileRoutesById {
   '/admin/': typeof AdminIndexRoute
   '/_public/post/$slug': typeof PublicPostSlugRoute
   '/admin/announcements/': typeof AdminAnnouncementsIndexRoute
+  '/admin/categories/': typeof AdminCategoriesIndexRoute
   '/admin/comments/': typeof AdminCommentsIndexRoute
   '/admin/friend-links/': typeof AdminFriendLinksIndexRoute
   '/admin/media/': typeof AdminMediaIndexRoute
@@ -357,6 +366,7 @@ export interface FileRouteTypes {
     | '/admin/'
     | '/post/$slug'
     | '/admin/announcements/'
+    | '/admin/categories/'
     | '/admin/comments/'
     | '/admin/friend-links/'
     | '/admin/media/'
@@ -390,6 +400,7 @@ export interface FileRouteTypes {
     | '/admin'
     | '/post/$slug'
     | '/admin/announcements'
+    | '/admin/categories'
     | '/admin/comments'
     | '/admin/friend-links'
     | '/admin/media'
@@ -428,6 +439,7 @@ export interface FileRouteTypes {
     | '/admin/'
     | '/_public/post/$slug'
     | '/admin/announcements/'
+    | '/admin/categories/'
     | '/admin/comments/'
     | '/admin/friend-links/'
     | '/admin/media/'
@@ -632,6 +644,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminAnnouncementsIndexRouteImport
       parentRoute: typeof AdminRouteRoute
     }
+    '/admin/categories/': {
+      id: '/admin/categories/'
+      path: '/categories'
+      fullPath: '/admin/categories/'
+      preLoaderRoute: typeof AdminCategoriesIndexRouteImport
+      parentRoute: typeof AdminRouteRoute
+    }
     '/admin/comments/': {
       id: '/admin/comments/'
       path: '/comments'
@@ -787,6 +806,7 @@ interface AdminRouteRouteChildren {
   AdminConnectionsRoute: typeof AdminConnectionsRoute
   AdminIndexRoute: typeof AdminIndexRoute
   AdminAnnouncementsIndexRoute: typeof AdminAnnouncementsIndexRoute
+  AdminCategoriesIndexRoute: typeof AdminCategoriesIndexRoute
   AdminCommentsIndexRoute: typeof AdminCommentsIndexRoute
   AdminFriendLinksIndexRoute: typeof AdminFriendLinksIndexRoute
   AdminMediaIndexRoute: typeof AdminMediaIndexRoute
@@ -803,6 +823,7 @@ const AdminRouteRouteChildren: AdminRouteRouteChildren = {
   AdminConnectionsRoute: AdminConnectionsRoute,
   AdminIndexRoute: AdminIndexRoute,
   AdminAnnouncementsIndexRoute: AdminAnnouncementsIndexRoute,
+  AdminCategoriesIndexRoute: AdminCategoriesIndexRoute,
   AdminCommentsIndexRoute: AdminCommentsIndexRoute,
   AdminFriendLinksIndexRoute: AdminFriendLinksIndexRoute,
   AdminMediaIndexRoute: AdminMediaIndexRoute,

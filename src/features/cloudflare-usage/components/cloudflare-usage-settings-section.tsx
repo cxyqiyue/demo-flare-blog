@@ -27,7 +27,7 @@ import { SecretInput } from "@/features/config/components/secret-input";
 import type { SystemConfig } from "@/features/config/config.schema";
 import { prepareSettingsTestInput } from "@/features/config/config-draft-state";
 import { useSettingsSecrets } from "@/features/config/hooks/use-settings-secrets";
-import { isFuwari } from "@/lib/theme-mode";
+import { isFlare, isFuwari } from "@/lib/theme-mode";
 import { cn } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
 
@@ -198,8 +198,9 @@ export function CloudflareAnalyticsSettingsSection() {
     testMutation.mutate();
   };
 
-  const inputClassName =
-    "w-full rounded-none border border-border/30 bg-muted/10 px-4 py-6 text-sm text-foreground transition-all focus-visible:border-border/60 focus-visible:ring-1 focus-visible:ring-foreground/10";
+  const inputClassName = isFlare
+    ? "h-10 w-full rounded-md border-border/60 bg-background px-3 py-2 text-sm focus-visible:ring-2"
+    : "w-full rounded-none border border-border/30 bg-muted/10 px-4 py-6 text-sm text-foreground transition-all focus-visible:border-border/60 focus-visible:ring-1 focus-visible:ring-foreground/10";
 
   if (isFuwari) {
     return (
@@ -222,9 +223,21 @@ export function CloudflareAnalyticsSettingsSection() {
   }
 
   return (
-    <div className="space-y-12 animate-in fade-in slide-in-from-bottom-2 duration-700">
+    <div
+      className={
+        isFlare
+          ? "space-y-6"
+          : "space-y-12 animate-in fade-in slide-in-from-bottom-2 duration-700"
+      }
+    >
       {/* General Settings */}
-      <div className="space-y-6 p-8">
+      <div
+        className={
+          isFlare
+            ? "space-y-5 rounded-lg border border-border/60 bg-card p-4 sm:p-5"
+            : "space-y-6 p-8"
+        }
+      >
         <div className="flex items-center gap-4">
           <div className="rounded-sm bg-muted/40 p-2">
             <ExternalLink size={16} className="text-muted-foreground" />
@@ -239,7 +252,13 @@ export function CloudflareAnalyticsSettingsSection() {
           </div>
         </div>
 
-        <div className="space-y-2 rounded-none border border-border/20 bg-muted/20 p-4">
+        <div
+          className={
+            isFlare
+              ? "space-y-2 rounded-md border border-border/60 bg-background/50 p-4"
+              : "space-y-2 rounded-none border border-border/20 bg-muted/20 p-4"
+          }
+        >
           <p className="text-xs text-muted-foreground">
             {m.settings_cloudflare_account_id_note({
               variable: "CLOUDFLARE_ACCOUNT_ID",
@@ -273,14 +292,18 @@ export function CloudflareAnalyticsSettingsSection() {
         </div>
 
         {/* Test Connection */}
-        <div className="flex items-center gap-4 pt-4">
+        <div className="flex flex-wrap items-center gap-3 pt-4">
           <Button
             type="button"
             variant="outline"
             size="sm"
             disabled={!isConfigured || connectionStatus === "testing"}
             onClick={handleTest}
-            className="rounded-none border-border/30 text-xs font-mono uppercase tracking-wider"
+            className={
+              isFlare
+                ? "h-9 rounded-md border-border/60 px-3 text-sm"
+                : "rounded-none border-border/30 text-xs font-mono uppercase tracking-wider"
+            }
           >
             {connectionStatus === "testing" ? (
               <>
@@ -293,13 +316,20 @@ export function CloudflareAnalyticsSettingsSection() {
           </Button>
 
           {connectionStatus === "success" && (
-            <div className="flex items-center gap-2 text-xs text-green-600">
+            <div
+              role="status"
+              aria-live="polite"
+              className="flex min-w-0 items-center gap-2 text-xs text-green-600"
+            >
               <CheckCircle2 size={12} />
               {m.settings_cloudflare_test_success()}
             </div>
           )}
           {connectionStatus === "error" && (
-            <div className="flex items-center gap-2 text-xs text-red-500">
+            <div
+              role="alert"
+              className="flex min-w-0 items-center gap-2 text-xs text-red-500"
+            >
               <XCircle size={12} />
               {connectionError ?? m.settings_cloudflare_test_error()}
             </div>
@@ -308,7 +338,13 @@ export function CloudflareAnalyticsSettingsSection() {
       </div>
 
       {/* Alert Settings */}
-      <div className="space-y-6 p-8 border-t border-border/20">
+      <div
+        className={
+          isFlare
+            ? "space-y-5 rounded-lg border border-border/60 bg-card p-4 sm:p-5"
+            : "space-y-6 p-8 border-t border-border/20"
+        }
+      >
         <div className="flex items-center gap-4">
           <div className="rounded-sm bg-muted/40 p-2">
             <CheckCircle2 size={16} className="text-muted-foreground" />
@@ -336,7 +372,13 @@ export function CloudflareAnalyticsSettingsSection() {
           </label>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div
+          className={
+            isFlare
+              ? "grid grid-cols-1 gap-4 lg:grid-cols-2"
+              : "grid grid-cols-1 gap-4 sm:grid-cols-2"
+          }
+        >
           {/* Email Notification */}
           <div className="space-y-3">
             <label
@@ -353,7 +395,13 @@ export function CloudflareAnalyticsSettingsSection() {
               </span>
             </label>
             {!isEmailConfigured && (
-              <p className="text-[10px] text-muted-foreground pl-6">
+              <p
+                className={
+                  isFlare
+                    ? "pl-6 text-sm leading-6 text-muted-foreground"
+                    : "text-[10px] text-muted-foreground pl-6"
+                }
+              >
                 {m.settings_cloudflare_alert_email_required()}
               </p>
             )}
@@ -364,7 +412,11 @@ export function CloudflareAnalyticsSettingsSection() {
                 size="sm"
                 disabled={!isEmailConfigured || testEmailMutation.isPending}
                 onClick={() => testEmailMutation.mutate()}
-                className="rounded-none border-border/30 text-[10px] font-mono uppercase tracking-wider"
+                className={
+                  isFlare
+                    ? "h-9 rounded-md border-border/60 px-3 text-sm"
+                    : "rounded-none border-border/30 text-[10px] font-mono uppercase tracking-wider"
+                }
               >
                 {testEmailMutation.isPending ? (
                   <Loader2 size={10} className="animate-spin mr-1" />
@@ -392,7 +444,13 @@ export function CloudflareAnalyticsSettingsSection() {
               </span>
             </label>
             {!hasEnabledWebhook && (
-              <p className="text-[10px] text-muted-foreground pl-6">
+              <p
+                className={
+                  isFlare
+                    ? "pl-6 text-sm leading-6 text-muted-foreground"
+                    : "text-[10px] text-muted-foreground pl-6"
+                }
+              >
                 {m.settings_cloudflare_alert_webhook_required()}
               </p>
             )}
@@ -403,7 +461,11 @@ export function CloudflareAnalyticsSettingsSection() {
                 size="sm"
                 disabled={!hasEnabledWebhook || testWebhookMutation.isPending}
                 onClick={() => testWebhookMutation.mutate()}
-                className="rounded-none border-border/30 text-[10px] font-mono uppercase tracking-wider"
+                className={
+                  isFlare
+                    ? "h-9 rounded-md border-border/60 px-3 text-sm"
+                    : "rounded-none border-border/30 text-[10px] font-mono uppercase tracking-wider"
+                }
               >
                 {testWebhookMutation.isPending ? (
                   <Loader2 size={10} className="animate-spin mr-1" />
@@ -417,11 +479,17 @@ export function CloudflareAnalyticsSettingsSection() {
         </div>
 
         {/* Threshold Settings */}
-        <div className="space-y-4 pt-4 border-t border-border/20">
+        <div className="space-y-4 border-t border-border/20 pt-4">
           <p className="text-xs text-muted-foreground">
             {m.settings_cloudflare_thresholds_desc()}
           </p>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3">
+          <div
+            className={
+              isFlare
+                ? "grid grid-cols-1 gap-x-6 gap-y-3 lg:grid-cols-2"
+                : "grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2"
+            }
+          >
             {THRESHOLD_FIELDS.map(({ name, serviceId }) => {
               const fieldPath: `cloudflareAnalytics.alert.thresholds.${ThresholdFieldName}` = `cloudflareAnalytics.alert.thresholds.${name}`;
               return (
@@ -430,19 +498,25 @@ export function CloudflareAnalyticsSettingsSection() {
                   className="flex items-center justify-between gap-2"
                 >
                   <label
-                    className="text-xs text-muted-foreground cursor-help"
+                    htmlFor={`cloudflare-threshold-${name}`}
+                    className="min-w-0 break-words text-xs text-muted-foreground cursor-help"
                     title={getCloudflareServiceDescription(serviceId)}
                   >
                     {getCloudflareServiceLabel(serviceId)}
                   </label>
                   <div className="flex items-center gap-1">
                     <input
+                      id={`cloudflare-threshold-${name}`}
                       type="number"
                       min={0}
                       max={100}
                       step={5}
                       {...register(fieldPath, { valueAsNumber: true })}
-                      className="w-14 h-7 text-center text-xs font-mono bg-transparent border border-border/30 rounded-sm focus:outline-none focus:border-foreground/50"
+                      className={
+                        isFlare
+                          ? "h-9 w-16 rounded-md border border-border/60 bg-background px-2 text-center text-sm tabular-nums focus-visible:outline-none focus-visible:ring-2"
+                          : "w-14 h-7 text-center text-xs font-mono bg-transparent border border-border/30 rounded-sm focus:outline-none focus:border-foreground/50"
+                      }
                     />
                     <span className="text-xs text-muted-foreground">%</span>
                   </div>
@@ -454,9 +528,19 @@ export function CloudflareAnalyticsSettingsSection() {
             {THRESHOLD_FIELDS.map(({ serviceId }) => (
               <p
                 key={serviceId}
-                className="text-[10px] leading-relaxed text-muted-foreground"
+                className={
+                  isFlare
+                    ? "text-sm leading-6 text-muted-foreground"
+                    : "text-[10px] leading-relaxed text-muted-foreground"
+                }
               >
-                <span className="font-mono uppercase tracking-wider">
+                <span
+                  className={
+                    isFlare
+                      ? "font-medium text-foreground"
+                      : "font-mono uppercase tracking-wider"
+                  }
+                >
                   {getCloudflareServiceLabel(serviceId)}
                 </span>
                 {" · "}
@@ -466,7 +550,13 @@ export function CloudflareAnalyticsSettingsSection() {
           </div>
         </div>
       </div>
-      <div className="space-y-3 p-8">
+      <div
+        className={
+          isFlare
+            ? "space-y-3 rounded-lg border border-border/60 bg-card p-4 sm:p-5"
+            : "space-y-3 p-8"
+        }
+      >
         <div className="flex items-center gap-3">
           <h5 className="text-sm font-medium text-foreground">
             {m.settings_cloudflare_doc_title()}

@@ -28,11 +28,17 @@ export function ForgotPasswordForm({ form }: ForgotPasswordFormProps) {
           id="email"
           type="email"
           {...register("email")}
+          aria-invalid={Boolean(errors.email)}
+          aria-describedby={errors.email ? "email-error" : undefined}
           className="h-11 rounded-lg border border-border/60 bg-background/60 px-3 text-base md:text-sm shadow-none focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:border-border"
           placeholder={m.login_email_placeholder()}
         />
         {errors.email && (
-          <span className="text-xs text-destructive block">
+          <span
+            id={"email-error"}
+            role="alert"
+            className="text-xs text-destructive block"
+          >
             {errors.email.message}
           </span>
         )}

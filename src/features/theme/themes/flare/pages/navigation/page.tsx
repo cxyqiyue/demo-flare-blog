@@ -10,6 +10,7 @@ import { NavigationQueryStatus } from "@/features/navigation/components/query-st
 import { useGridPagination } from "@/features/navigation/hooks/use-grid-pagination";
 import { useNavigationPageState } from "@/features/navigation/hooks/use-navigation-page-state";
 import type { NavigationPageProps } from "@/features/theme/contract/pages";
+import { useImageReferrerPolicy } from "@/lib/image-request-policy";
 import { m } from "@/paraglide/messages";
 import { PageHeading } from "../../components/page-heading";
 import { Pagination } from "../../components/pagination";
@@ -126,14 +127,14 @@ export function NavigationPage({
               {isAdmin && (
                 <Link
                   to="/admin/navigation"
-                  className="text-xs font-mono text-muted-foreground transition-colors hover:text-foreground"
+                  className="text-xs font-sans text-muted-foreground transition-colors hover:text-foreground"
                 >
                   [ {m.navigation_admin_title()} ]
                 </Link>
               )}
             </div>
             {!state.currentFolder && (
-              <p className="-mt-3 text-xs font-mono text-muted-foreground/60">
+              <p className="-mt-3 text-xs font-sans text-muted-foreground/60">
                 {m.navigation_level_summary({
                   folders: state.folders.length,
                   bookmarks: state.bookmarks.filter((b) => b.folderId === null)
@@ -165,10 +166,10 @@ export function NavigationPage({
               </div>
             ) : (
               <div className="py-16 text-center">
-                <p className="font-serif text-lg text-muted-foreground/50">
+                <p className="font-sans text-lg text-muted-foreground/50">
                   {m.navigation_no_bookmarks()}
                 </p>
-                <p className="mt-2 text-sm text-muted-foreground/30 font-mono">
+                <p className="mt-2 text-sm text-muted-foreground/30 font-sans">
                   {m.navigation_no_bookmarks_desc()}
                 </p>
               </div>
@@ -206,19 +207,21 @@ interface EngineButtonProps {
 
 function EngineButton({ engine, selected, onSelect }: EngineButtonProps) {
   const favicon = useFaviconSource(engine.domain, engine.iconUrl);
+  const referrerPolicy = useImageReferrerPolicy(favicon.src);
 
   return (
     <button
       type="button"
       onClick={onSelect}
       aria-pressed={selected}
-      className="flare-chip h-9 shrink-0 font-mono"
+      className="flare-chip h-9 shrink-0 font-sans"
       data-active={selected}
     >
       <span className="w-4 h-4 flex items-center justify-center overflow-hidden rounded-sm shrink-0">
         {favicon.hasIcon ? (
           <img
             src={favicon.src}
+            referrerPolicy={referrerPolicy}
             alt=""
             className="w-full h-full object-cover"
             onError={favicon.onError}
@@ -273,6 +276,7 @@ interface BookmarkCardProps {
 function BookmarkCard({ bookmark }: BookmarkCardProps) {
   const domain = getHostname(bookmark.url);
   const favicon = useFaviconSource(domain);
+  const referrerPolicy = useImageReferrerPolicy(favicon.src);
 
   return (
     <a
@@ -286,13 +290,14 @@ function BookmarkCard({ bookmark }: BookmarkCardProps) {
         {favicon.hasIcon ? (
           <img
             src={favicon.src}
+            referrerPolicy={referrerPolicy}
             alt=""
             className="w-full h-full object-cover"
             loading="lazy"
             onError={favicon.onError}
           />
         ) : (
-          <span className="text-[10px] font-serif font-medium text-muted-foreground/60">
+          <span className="text-[10px] font-sans font-medium text-muted-foreground/60">
             {bookmark.name.slice(0, 1)}
           </span>
         )}

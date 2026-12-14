@@ -1,5 +1,5 @@
 import { Checkbox } from "@/components/ui/checkbox";
-import { isFuwari } from "@/lib/theme-mode";
+import { isFlare, isFuwari } from "@/lib/theme-mode";
 import { cn } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
 
@@ -35,6 +35,30 @@ function ScopeCard({
         <div className="min-w-0 space-y-1">
           <p className="text-sm font-bold fuwari-text-90">{title}</p>
           <p className="break-all text-xs sm:text-sm fuwari-text-50">{desc}</p>
+        </div>
+      </label>
+    );
+  }
+  if (isFlare) {
+    return (
+      <label
+        className={cn(
+          "flex min-w-0 cursor-pointer items-start gap-3 rounded-lg border p-4 transition-colors",
+          checked
+            ? "border-primary/40 bg-primary/5"
+            : "border-border/60 bg-background/50 hover:bg-muted/40",
+        )}
+      >
+        <Checkbox
+          checked={checked}
+          onCheckedChange={onToggle}
+          className="mt-0.5"
+        />
+        <div className="min-w-0 space-y-1">
+          <p className="text-sm font-medium text-foreground">{title}</p>
+          <p className="break-words text-sm leading-6 text-muted-foreground">
+            {desc}
+          </p>
         </div>
       </label>
     );
@@ -81,7 +105,7 @@ export function EmailNotificationScope({
   }
 
   return (
-    <div className="space-y-6 p-8">
+    <div className={isFlare ? "space-y-5 p-4 sm:p-5" : "space-y-6 p-8"}>
       <h5 className="text-sm font-medium text-foreground">
         {m.settings_email_scope_title()}
       </h5>

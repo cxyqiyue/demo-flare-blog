@@ -45,12 +45,20 @@ export function RegisterForm({ form }: RegisterFormProps) {
                 type="text"
                 id={`${formId}-name`}
                 {...register("name")}
+                aria-invalid={Boolean(errors.name)}
+                aria-describedby={
+                  errors.name ? `${formId}-name-error` : undefined
+                }
                 className={inputClassName}
                 placeholder={m.register_nickname_placeholder()}
                 disabled={isSubmitting || isSendingOtp}
               />
               {errors.name && (
-                <span className="text-xs text-destructive block">
+                <span
+                  id={`${formId}-name-error`}
+                  role="alert"
+                  className="text-xs text-destructive block"
+                >
                   {errors.name.message}
                 </span>
               )}
@@ -67,12 +75,20 @@ export function RegisterForm({ form }: RegisterFormProps) {
                 type="email"
                 id={`${formId}-email`}
                 {...register("email")}
+                aria-invalid={Boolean(errors.email)}
+                aria-describedby={
+                  errors.email ? `${formId}-email-error` : undefined
+                }
                 className={inputClassName}
                 placeholder={m.login_email_placeholder()}
                 disabled={isSubmitting || isSendingOtp}
               />
               {errors.email && (
-                <span className="text-xs text-destructive block">
+                <span
+                  id={`${formId}-email-error`}
+                  role="alert"
+                  className="text-xs text-destructive block"
+                >
                   {errors.email.message}
                 </span>
               )}
@@ -90,12 +106,20 @@ export function RegisterForm({ form }: RegisterFormProps) {
                   type="password"
                   id={`${formId}-password`}
                   {...register("password")}
+                  aria-invalid={Boolean(errors.password)}
+                  aria-describedby={
+                    errors.password ? `${formId}-password-error` : undefined
+                  }
                   className={inputClassName}
                   placeholder={m.login_password_placeholder()}
                   disabled={isSubmitting || isSendingOtp}
                 />
                 {errors.password && (
-                  <span className="text-xs text-destructive block">
+                  <span
+                    id={`${formId}-password-error`}
+                    role="alert"
+                    className="text-xs text-destructive block"
+                  >
                     {errors.password.message}
                   </span>
                 )}
@@ -111,12 +135,22 @@ export function RegisterForm({ form }: RegisterFormProps) {
                   type="password"
                   id={`${formId}-confirmPassword`}
                   {...register("confirmPassword")}
+                  aria-invalid={Boolean(errors.confirmPassword)}
+                  aria-describedby={
+                    errors.confirmPassword
+                      ? `${formId}-confirmPassword-error`
+                      : undefined
+                  }
                   className={inputClassName}
                   placeholder={m.login_password_placeholder()}
                   disabled={isSubmitting || isSendingOtp}
                 />
                 {errors.confirmPassword && (
-                  <span className="text-xs text-destructive block">
+                  <span
+                    id={`${formId}-confirmPassword-error`}
+                    role="alert"
+                    className="text-xs text-destructive block"
+                  >
                     {errors.confirmPassword.message}
                   </span>
                 )}
@@ -173,6 +207,8 @@ export function RegisterForm({ form }: RegisterFormProps) {
               autoComplete="one-time-code"
               maxLength={6}
               {...register("otp")}
+              aria-invalid={Boolean(errors.otp)}
+              aria-describedby={errors.otp ? `${formId}-otp-error` : undefined}
               className="h-12 rounded-lg border border-border/60 bg-background/60 px-3 text-center text-lg font-mono tracking-[0.4em] shadow-none focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:border-border"
               placeholder="000000"
               disabled={
@@ -180,7 +216,11 @@ export function RegisterForm({ form }: RegisterFormProps) {
               }
             />
             {errors.otp && (
-              <span className="text-xs text-destructive block">
+              <span
+                id={`${formId}-otp-error`}
+                role="alert"
+                className="text-xs text-destructive block"
+              >
                 {errors.otp.message}
               </span>
             )}

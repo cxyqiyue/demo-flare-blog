@@ -37,8 +37,7 @@ export function Navbar({
 
   useEffect(() => {
     const onScroll = () => {
-      // Condense before the content reaches the bar, so the links never sit
-      // white-on-white over the first panel.
+      // Condense before the content reaches the bar.
       const content = document.getElementById("flare-content");
       const contentTop = content
         ? content.getBoundingClientRect().top + window.scrollY
@@ -110,12 +109,8 @@ export function Navbar({
 
   const onBanner = !scrolled;
 
-  const iconButton = cn(
-    "inline-flex h-11 w-11 items-center justify-center rounded-full transition-colors",
-    onBanner
-      ? "text-white/85 hover:bg-white/15 hover:text-white"
-      : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
-  );
+  const iconButton =
+    "inline-flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground";
 
   return (
     <header
@@ -127,15 +122,7 @@ export function Navbar({
       }}
       data-on-banner={onBanner ? "true" : "false"}
     >
-      <div
-        className={cn(
-          "flex w-full items-center justify-between gap-2 px-2 py-1.5 transition-all duration-300 md:px-3",
-          onBanner
-            ? "border border-transparent bg-transparent"
-            : "flare-nav-plate border-border/70",
-          "rounded-full",
-        )}
-      >
+      <div className="flare-nav-plate flex w-full items-center justify-between gap-2 rounded-full border border-border/70 px-2 py-1.5 md:px-3">
         <Link
           to="/"
           className="flare-nav-brand flex min-h-11 min-w-0 items-center gap-2.5 rounded-full px-2 py-1"
@@ -146,18 +133,10 @@ export function Navbar({
               alt=""
               width={28}
               height={28}
-              className={cn(
-                "h-7 w-7 shrink-0 rounded-full object-cover ring-1",
-                onBanner ? "ring-white/35" : "ring-border/70",
-              )}
-             />
+              className="h-7 w-7 shrink-0 rounded-full object-cover ring-1 ring-border/70"
+            />
           ) : null}
-          <span
-            className={cn(
-              "block truncate text-[15px] font-bold tracking-tight transition-colors md:text-base",
-              onBanner ? "text-white drop-shadow-sm" : "text-foreground",
-            )}
-          >
+          <span className="block truncate text-[15px] font-bold tracking-tight text-foreground md:text-base">
             {brand}
           </span>
         </Link>
@@ -197,12 +176,7 @@ export function Navbar({
             ) : user ? (
               <Link
                 to="/profile"
-                className={cn(
-                  "h-11 w-11 overflow-hidden rounded-full ring-1 transition",
-                  onBanner
-                    ? "ring-white/40 hover:ring-white/70"
-                    : "ring-border/60 hover:ring-border",
-                )}
+                className="h-11 w-11 overflow-hidden rounded-full ring-1 ring-border/60 transition hover:ring-border"
                 title={user.name}
                 aria-label={m.profile_title()}
               >
@@ -211,16 +185,9 @@ export function Navbar({
                     src={user.image}
                     alt={user.name}
                     className="h-full w-full object-cover"
-                   />
+                  />
                 ) : (
-                  <div
-                    className={cn(
-                      "flex h-full w-full items-center justify-center",
-                      onBanner
-                        ? "bg-white/15 text-white"
-                        : "bg-muted text-muted-foreground",
-                    )}
-                  >
+                  <div className="flex h-full w-full items-center justify-center bg-muted text-muted-foreground">
                     <UserIcon size={14} />
                   </div>
                 )}
@@ -228,12 +195,7 @@ export function Navbar({
             ) : (
               <Link
                 to="/login"
-                className={cn(
-                  "inline-flex min-h-11 items-center rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors",
-                  onBanner
-                    ? "bg-white text-black hover:bg-white/90"
-                    : "bg-foreground text-background hover:opacity-90",
-                )}
+                className="inline-flex min-h-11 items-center rounded-full bg-foreground px-3.5 py-1.5 text-xs font-semibold text-background transition-colors hover:opacity-90"
               >
                 {m.nav_login()}
               </Link>

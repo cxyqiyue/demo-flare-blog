@@ -6,11 +6,12 @@ import {
   Timer,
   UserRound,
 } from "lucide-react";
+import { useId } from "react";
 import { useFormContext } from "react-hook-form";
 import { Input } from "@/components/ui/input";
 import { SecretInput } from "@/features/config/components/secret-input";
 import type { SystemConfig } from "@/features/config/config.schema";
-import { isFuwari } from "@/lib/theme-mode";
+import { isFlare, isFuwari } from "@/lib/theme-mode";
 import { cn } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
 
@@ -35,16 +36,74 @@ const SCOPE_OPTIONS = [
   },
 ] as const;
 
+function optionalNumber(value: string | number | undefined) {
+  return value === "" || value === undefined ? undefined : Number(value);
+}
+
+type NumberError = { id: string; label: string; message?: string };
+type NumberErrors = Record<
+  "difficulty" | "maxFailures" | "timeoutMs",
+  NumberError
+>;
+
+function ChallengeNumberErrors({ errors }: { errors: NumberErrors }) {
+  const invalid = Object.values(errors).filter((error) => error.message);
+  if (!invalid.length) return null;
+  return (
+    <div
+      role="alert"
+      className="space-y-2 rounded-md border border-destructive/40 p-4 text-sm text-destructive"
+    >
+      {invalid.map(({ id, label, message }) => (
+        <p key={id} id={id}>
+          {label}: {message}
+        </p>
+      ))}
+    </div>
+  );
+}
+
+function numberErrorAttributes(error: NumberError) {
+  return {
+    "aria-invalid": !!error.message,
+    "aria-describedby": error.message ? error.id : undefined,
+  };
+}
+
 export function ChallengeSettingsSection() {
-  const { register, setValue, watch } = useFormContext<SystemConfig>();
+  const {
+    register,
+    setValue,
+    watch,
+    formState: { errors },
+  } = useFormContext<SystemConfig>();
+  const errorId = useId();
+  const numberErrors: NumberErrors = {
+    difficulty: {
+      id: `${errorId}-difficulty`,
+      label: m.settings_challenge_altcha_difficulty_label(),
+      message: errors.challenge?.altcha?.difficulty?.message,
+    },
+    maxFailures: {
+      id: `${errorId}-max-failures`,
+      label: m.settings_challenge_fallback_max_label(),
+      message: errors.challenge?.turnstile?.fallback?.maxFailures?.message,
+    },
+    timeoutMs: {
+      id: `${errorId}-timeout`,
+      label: m.settings_challenge_fallback_timeout_label(),
+      message: errors.challenge?.turnstile?.fallback?.timeoutMs?.message,
+    },
+  };
 
   const provider = watch("challenge.provider") ?? "none";
   const scope = watch("challenge.scope") ?? "auth-only";
   const altchaEnabled = provider === "altcha";
   const turnstileEnabled = provider === "turnstile";
 
-  const inputClassName =
-    "w-full rounded-none border border-border/30 bg-muted/10 px-4 py-6 text-sm text-foreground transition-all focus-visible:border-border/60 focus-visible:ring-1 focus-visible:ring-foreground/10";
+  const inputClassName = isFlare
+    ? "h-10 w-full rounded-md border-border/60 bg-background px-3 py-2 text-sm focus-visible:ring-2"
+    : "w-full rounded-none border border-border/30 bg-muted/10 px-4 py-6 text-sm text-foreground transition-all focus-visible:border-border/60 focus-visible:ring-1 focus-visible:ring-foreground/10";
 
   const setProvider = (value: (typeof PROVIDER_OPTIONS)[number]["value"]) => {
     setValue("challenge.provider", value, {
@@ -72,6 +131,7 @@ export function ChallengeSettingsSection() {
     return (
       <FuwariChallengeSettingsSection
         register={register}
+        numberErrors={numberErrors}
         provider={provider}
         scope={scope}
         altchaEnabled={altchaEnabled}
@@ -83,9 +143,22 @@ export function ChallengeSettingsSection() {
   }
 
   return (
-    <div className="space-y-12 animate-in fade-in slide-in-from-bottom-2 duration-700">
+    <div
+      className={
+        isFlare
+          ? "space-y-6"
+          : "space-y-12 animate-in fade-in slide-in-from-bottom-2 duration-700"
+      }
+    >
+      <ChallengeNumberErrors errors={numberErrors} />
       {/* Provider selection */}
-      <div className="space-y-6 p-8">
+      <div
+        className={
+          isFlare
+            ? "space-y-5 rounded-lg border border-border/60 bg-card p-4 sm:p-5"
+            : "space-y-6 p-8"
+        }
+      >
         <div className="flex items-center gap-4">
           <div className="rounded-sm bg-muted/40 p-2">
             <ShieldCheck size={16} className="text-muted-foreground" />
@@ -100,7 +173,13 @@ export function ChallengeSettingsSection() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div
+          className={
+            isFlare
+              ? "grid grid-cols-1 gap-3 lg:grid-cols-3"
+              : "grid grid-cols-1 gap-4 sm:grid-cols-3"
+          }
+        >
           {PROVIDER_OPTIONS.map(({ value, label }) => {
             const selected = provider === value;
             return (
@@ -108,11 +187,18 @@ export function ChallengeSettingsSection() {
                 key={value}
                 type="button"
                 onClick={() => setProvider(value)}
-                className={`flex items-center justify-center gap-3 border px-4 py-5 text-left transition-all ${
+                aria-pressed={selected}
+                className={cn(
+                  "flex min-w-0 items-center justify-center gap-3 border px-4 py-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  isFlare && "rounded-lg",
                   selected
-                    ? "border-foreground/60 bg-foreground/5"
-                    : "border-border/20 bg-muted/10 hover:border-border/40"
-                }`}
+                    ? "border-primary/40 bg-primary/5"
+                    : "border-border/60 bg-background/50 hover:bg-muted/40",
+                  !isFlare &&
+                    (selected
+                      ? "border-foreground/60 bg-foreground/5"
+                      : "border-border/20 bg-muted/10 hover:border-border/40"),
+                )}
               >
                 <span
                   className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
@@ -134,7 +220,13 @@ export function ChallengeSettingsSection() {
 
       {/* Protection scope (仅当启用了任意验证方案时展示) */}
       {provider !== "none" && (
-        <div className="space-y-6 p-8 border-t border-border/20">
+        <div
+          className={
+            isFlare
+              ? "space-y-5 rounded-lg border border-border/60 bg-card p-4 sm:p-5"
+              : "space-y-6 p-8 border-t border-border/20"
+          }
+        >
           <div className="flex items-center gap-4">
             <div className="rounded-sm bg-muted/40 p-2">
               <ShieldCheck size={16} className="text-muted-foreground" />
@@ -149,7 +241,13 @@ export function ChallengeSettingsSection() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div
+            className={
+              isFlare
+                ? "grid grid-cols-1 gap-3 lg:grid-cols-2"
+                : "grid grid-cols-1 gap-4 sm:grid-cols-2"
+            }
+          >
             {SCOPE_OPTIONS.map(({ value, label, desc, icon: Icon }) => {
               const selected = scope === value;
               return (
@@ -157,11 +255,18 @@ export function ChallengeSettingsSection() {
                   key={value}
                   type="button"
                   onClick={() => setScope(value)}
-                  className={`flex flex-col gap-3 border px-5 py-5 text-left transition-all ${
-                    selected
-                      ? "border-foreground/60 bg-foreground/5"
-                      : "border-border/20 bg-muted/10 hover:border-border/40"
-                  }`}
+                  aria-pressed={selected}
+                  className={cn(
+                    "flex min-w-0 flex-col gap-3 border px-4 py-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    isFlare && "rounded-lg",
+                    isFlare
+                      ? selected
+                        ? "border-primary/40 bg-primary/5"
+                        : "border-border/60 bg-background/50 hover:bg-muted/40"
+                      : selected
+                        ? "border-foreground/60 bg-foreground/5"
+                        : "border-border/20 bg-muted/10 hover:border-border/40",
+                  )}
                 >
                   <span className="flex items-center gap-3">
                     <span
@@ -190,7 +295,13 @@ export function ChallengeSettingsSection() {
 
       {/* ALTCHA PoW settings */}
       {altchaEnabled && (
-        <div className="space-y-8 p-8 border-t border-border/20">
+        <div
+          className={
+            isFlare
+              ? "space-y-5 rounded-lg border border-border/60 bg-card p-4 sm:p-5"
+              : "space-y-8 p-8 border-t border-border/20"
+          }
+        >
           <div className="space-y-2">
             <p className="text-sm font-medium text-foreground">
               {m.settings_challenge_altcha_title()}
@@ -212,8 +323,9 @@ export function ChallengeSettingsSection() {
               type="number"
               min={10000}
               max={1000000}
+              {...numberErrorAttributes(numberErrors.difficulty)}
               {...register("challenge.altcha.difficulty", {
-                valueAsNumber: true,
+                setValueAs: optionalNumber,
               })}
               className={inputClassName}
             />
@@ -226,7 +338,13 @@ export function ChallengeSettingsSection() {
 
       {/* Turnstile settings */}
       {turnstileEnabled && (
-        <div className="space-y-8 p-8 border-t border-border/20">
+        <div
+          className={
+            isFlare
+              ? "space-y-5 rounded-lg border border-border/60 bg-card p-4 sm:p-5"
+              : "space-y-8 p-8 border-t border-border/20"
+          }
+        >
           <div className="space-y-2">
             <p className="text-sm font-medium text-foreground">
               {m.settings_challenge_turnstile_title()}
@@ -287,8 +405,9 @@ export function ChallengeSettingsSection() {
                 type="number"
                 min={1}
                 max={20}
+                {...numberErrorAttributes(numberErrors.maxFailures)}
                 {...register("challenge.turnstile.fallback.maxFailures", {
-                  valueAsNumber: true,
+                  setValueAs: optionalNumber,
                 })}
                 className={inputClassName}
               />
@@ -306,8 +425,9 @@ export function ChallengeSettingsSection() {
                 min={5000}
                 max={120000}
                 step={1000}
+                {...numberErrorAttributes(numberErrors.timeoutMs)}
                 {...register("challenge.turnstile.fallback.timeoutMs", {
-                  valueAsNumber: true,
+                  setValueAs: optionalNumber,
                 })}
                 className={inputClassName}
               />
@@ -340,7 +460,13 @@ export function ChallengeSettingsSection() {
       )}
 
       {/* Doc panel */}
-      <div className="space-y-3 p-8">
+      <div
+        className={
+          isFlare
+            ? "space-y-3 rounded-lg border border-border/60 bg-card p-4 sm:p-5"
+            : "space-y-3 p-8"
+        }
+      >
         <div className="flex items-center gap-3">
           <h5 className="text-sm font-medium text-foreground">
             {m.settings_challenge_doc_title()}
@@ -357,6 +483,7 @@ export function ChallengeSettingsSection() {
 
 function FuwariChallengeSettingsSection({
   register,
+  numberErrors,
   provider,
   scope,
   altchaEnabled,
@@ -365,6 +492,7 @@ function FuwariChallengeSettingsSection({
   setScope,
 }: {
   register: ReturnType<typeof useFormContext<SystemConfig>>["register"];
+  numberErrors: NumberErrors;
   provider: string;
   scope: string;
   altchaEnabled: boolean;
@@ -374,6 +502,7 @@ function FuwariChallengeSettingsSection({
 }) {
   return (
     <div className="flex flex-col gap-4">
+      <ChallengeNumberErrors errors={numberErrors} />
       {/* Provider selection */}
       <div className="fuwari-card-base p-4 sm:p-5 md:p-6 fuwari-onload-animation">
         <div className="flex items-center gap-4 mb-5">
@@ -507,8 +636,9 @@ function FuwariChallengeSettingsSection({
               type="number"
               min={10000}
               max={1000000}
+              {...numberErrorAttributes(numberErrors.difficulty)}
               {...register("challenge.altcha.difficulty", {
-                valueAsNumber: true,
+                setValueAs: optionalNumber,
               })}
             />
             <span className="block text-xs sm:text-sm fuwari-text-50">
@@ -571,8 +701,9 @@ function FuwariChallengeSettingsSection({
                 type="number"
                 min={1}
                 max={20}
+                {...numberErrorAttributes(numberErrors.maxFailures)}
                 {...register("challenge.turnstile.fallback.maxFailures", {
-                  valueAsNumber: true,
+                  setValueAs: optionalNumber,
                 })}
               />
             </label>
@@ -587,8 +718,9 @@ function FuwariChallengeSettingsSection({
                 min={5000}
                 max={120000}
                 step={1000}
+                {...numberErrorAttributes(numberErrors.timeoutMs)}
                 {...register("challenge.turnstile.fallback.timeoutMs", {
-                  valueAsNumber: true,
+                  setValueAs: optionalNumber,
                 })}
               />
             </label>

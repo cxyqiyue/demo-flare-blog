@@ -9,6 +9,7 @@ import {
   useSendAnnouncement,
 } from "@/features/announcements/hooks/use-announcement-actions";
 import { announcementsListQuery } from "@/features/announcements/queries";
+import { FlareAdminState } from "@/features/theme/themes/flare/components/admin/page";
 import type { Announcement } from "@/lib/db/schema";
 import { isFlare, isFuwari } from "@/lib/theme-mode";
 import { m } from "@/paraglide/messages";
@@ -48,38 +49,48 @@ export function AnnouncementsTable({
 
   if (isFlare) {
     return (
-      <div className="space-y-3">
+      <div className="min-w-0 space-y-4">
+        {listQuery.isError ? (
+          <FlareAdminState
+            error
+            busy={listQuery.isFetching}
+            title={m.error_title()}
+            description={m.error_desc()}
+            action={
+              <Button
+                type="button"
+                variant="outline"
+                disabled={listQuery.isFetching}
+                onClick={() => void listQuery.refetch()}
+              >
+                {m.error_retry()}
+              </Button>
+            }
+          />
+        ) : null}
         {listQuery.isLoading ? (
-          <div className="flex justify-center py-12" aria-busy="true">
-            <Loader2 className="animate-spin text-muted-foreground" />
-          </div>
-        ) : listQuery.isError ? (
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => listQuery.refetch()}
-          >
-            {m.media_grid_refresh()}
-          </Button>
+          <FlareAdminState busy title={m.media_grid_loading()} />
         ) : listQuery.data?.items.length ? (
-          listQuery.data.items.map((item) => (
-            <AnnouncementRow
-              key={item.id}
-              announcement={item}
-              onView={setViewId}
-              onEdit={onEdit}
-            />
-          ))
-        ) : (
-          <div className="space-y-4 py-12 text-center">
-            <p className="text-sm text-muted-foreground">
-              {m.announcements_list_empty()}
-            </p>
-            <Button type="button" onClick={onNew}>
-              {m.announcements_add_btn()}
-            </Button>
+          <div className="flare-admin-list" aria-busy={listQuery.isFetching}>
+            {listQuery.data.items.map((item) => (
+              <AnnouncementRow
+                key={item.id}
+                announcement={item}
+                onView={setViewId}
+                onEdit={onEdit}
+              />
+            ))}
           </div>
-        )}
+        ) : !listQuery.isError ? (
+          <FlareAdminState
+            title={m.announcements_list_empty()}
+            action={
+              <Button type="button" onClick={onNew}>
+                {m.announcements_add_btn()}
+              </Button>
+            }
+          />
+        ) : null}
         {pagination}
         <AnnouncementDeliveriesModal
           isOpen={viewId !== null}
@@ -89,7 +100,6 @@ export function AnnouncementsTable({
       </div>
     );
   }
-
   if (isFuwari) {
     return (
       <FuwariAnnouncementsTable
@@ -171,33 +181,63 @@ function AnnouncementRow({
     <div
       className={
         isFlare
-          ? "flex flex-wrap items-center gap-4 rounded-xl border border-border/60 p-4"
+          ? "flare-admin-list-row flex min-w-0 flex-wrap items-center gap-3"
           : "grid grid-cols-[1fr_auto_auto_auto_auto] gap-4 px-4 py-4 items-center"
       }
     >
       <div className={isFlare ? "min-w-0 flex-1 basis-48" : "min-w-0"}>
-        <p className="text-sm font-medium text-foreground truncate">
+        <p
+          className={
+            isFlare
+              ? "break-words text-base font-semibold text-foreground [overflow-wrap:anywhere]"
+              : "text-sm font-medium text-foreground truncate"
+          }
+        >
           {announcement.title}
         </p>
-        <p className="text-[11px] text-muted-foreground font-mono mt-0.5 truncate">
+        <p
+          className={
+            isFlare
+              ? "mt-1 break-words text-sm leading-6 text-muted-foreground [overflow-wrap:anywhere]"
+              : "text-[11px] text-muted-foreground font-mono mt-0.5 truncate"
+          }
+        >
           {announcement.subject}
         </p>
       </div>
 
       <div>
         {announcement.status === "sent" ? (
-          <span className="text-[10px] font-mono uppercase tracking-widest text-green-600 dark:text-green-400">
+          <span
+            className={
+              isFlare
+                ? "rounded-lg bg-emerald-500/10 px-2.5 py-1 text-sm font-medium text-emerald-700 dark:text-emerald-400"
+                : "text-[10px] font-mono uppercase tracking-widest text-green-600 dark:text-green-400"
+            }
+          >
             {m.announcements_status_sent()}
           </span>
         ) : (
-          <span className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">
+          <span
+            className={
+              isFlare
+                ? "rounded-lg bg-muted px-2.5 py-1 text-sm text-muted-foreground"
+                : "text-[10px] font-mono uppercase tracking-widest text-muted-foreground"
+            }
+          >
             {m.announcements_status_draft()}
           </span>
         )}
       </div>
 
       <div>
-        <span className="text-xs text-muted-foreground font-mono">
+        <span
+          className={
+            isFlare
+              ? "text-sm tabular-nums text-muted-foreground"
+              : "text-xs text-muted-foreground font-mono"
+          }
+        >
           {announcement.status === "sent"
             ? m.announcements_count_recipients({
                 count: announcement.recipientCount,
@@ -206,13 +246,23 @@ function AnnouncementRow({
         </span>
       </div>
 
-      <div className="flex items-center gap-1">
+      <div
+        className={
+          isFlare
+            ? "flex min-w-0 flex-wrap items-center gap-1"
+            : "flex items-center gap-1"
+        }
+      >
         {announcement.status === "sent" ? (
           <Button
             onClick={() => onView(announcement.id)}
             aria-label={m.announcements_actions_view_deliveries()}
             variant="ghost"
-            className="h-8 w-8 p-0 rounded-none text-muted-foreground hover:text-foreground"
+            className={
+              isFlare
+                ? "size-11 shrink-0 rounded-xl p-0 text-muted-foreground hover:text-foreground"
+                : "h-8 w-8 p-0 rounded-none text-muted-foreground hover:text-foreground"
+            }
             title={m.announcements_actions_view_deliveries()}
           >
             <Eye size={14} strokeWidth={1.5} />
@@ -223,7 +273,11 @@ function AnnouncementRow({
               onClick={() => onEdit(announcement)}
               aria-label={m.announcements_actions_edit()}
               variant="ghost"
-              className="h-8 w-8 p-0 rounded-none text-muted-foreground hover:text-foreground"
+              className={
+                isFlare
+                  ? "size-11 shrink-0 rounded-xl p-0 text-muted-foreground hover:text-foreground"
+                  : "h-8 w-8 p-0 rounded-none text-muted-foreground hover:text-foreground"
+              }
               title={m.announcements_actions_edit()}
             >
               <Edit3 size={14} strokeWidth={1.5} />
@@ -232,7 +286,11 @@ function AnnouncementRow({
               onClick={() => setConfirmSend(true)}
               aria-label={m.announcements_actions_send()}
               variant="ghost"
-              className="h-8 w-8 p-0 rounded-none text-green-600 dark:text-green-400 hover:text-green-700"
+              className={
+                isFlare
+                  ? "size-11 shrink-0 rounded-xl p-0 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/10"
+                  : "h-8 w-8 p-0 rounded-none text-green-600 dark:text-green-400 hover:text-green-700"
+              }
               title={m.announcements_actions_send()}
             >
               <Send size={14} strokeWidth={1.5} />
@@ -243,14 +301,18 @@ function AnnouncementRow({
           onClick={() => setConfirmDelete(true)}
           aria-label={m.announcements_actions_delete()}
           variant="ghost"
-          className="h-8 w-8 p-0 rounded-none text-destructive hover:text-destructive/80"
+          className={
+            isFlare
+              ? "size-11 shrink-0 rounded-xl p-0 text-destructive hover:text-destructive/80"
+              : "h-8 w-8 p-0 rounded-none text-destructive hover:text-destructive/80"
+          }
           title={m.announcements_actions_delete()}
         >
           <Trash2 size={14} strokeWidth={1.5} />
         </Button>
       </div>
 
-      <div className="w-4" />
+      {!isFlare ? <div className="w-4" /> : null}
 
       <ConfirmationModal
         isOpen={confirmSend}

@@ -1,9 +1,10 @@
 import { Eye, EyeOff, Globe, Lock } from "lucide-react";
+import { useId } from "react";
 import type { FieldPath, FieldValues, UseFormRegister } from "react-hook-form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SecretInput } from "@/features/config/components/secret-input";
-import { isFuwari } from "@/lib/theme-mode";
+import { isFlare, isFuwari } from "@/lib/theme-mode";
 import { m } from "@/paraglide/messages";
 
 interface EmailCredentialsPanelProps<TFieldValues extends FieldValues> {
@@ -31,6 +32,23 @@ export function EmailCredentialsPanel<TFieldValues extends FieldValues>({
   onTogglePasswordVisibility,
   onFieldChange,
 }: EmailCredentialsPanelProps<TFieldValues>) {
+  const id = useId();
+  const flareFieldId = (field: string) => `${id}-email-${field}`;
+  const flareInputProps = (field: string, error?: string) =>
+    isFlare
+      ? {
+          id: flareFieldId(field),
+          "aria-invalid": Boolean(error),
+          "aria-describedby": error
+            ? `${flareFieldId(field)}-error`
+            : undefined,
+        }
+      : {};
+  const flareErrorProps = (field: string) =>
+    isFlare
+      ? { id: `${flareFieldId(field)}-error`, role: "alert" as const }
+      : {};
+
   if (isFuwari) {
     return (
       <div className="fuwari-card-base p-4 sm:p-5 md:p-6 fuwari-onload-animation">
@@ -128,7 +146,7 @@ export function EmailCredentialsPanel<TFieldValues extends FieldValues>({
           </label>
         </div>
 
-        <div className="mt-6 pt-6 border-t border-(--fuwari-input-border) flex items-center gap-3">
+        <div className="mt-6 flex items-center gap-3 border-t border-(--fuwari-input-border) pt-6">
           <div className="rounded-xl bg-(--fuwari-btn-regular-bg) p-2 shrink-0">
             <Globe size={16} className="fuwari-text-50" />
           </div>
@@ -179,7 +197,7 @@ export function EmailCredentialsPanel<TFieldValues extends FieldValues>({
 
   return (
     <>
-      <div className="space-y-8 p-8">
+      <div className={isFlare ? "space-y-5 p-4 sm:p-5" : "space-y-8 p-8"}>
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-4">
             <div className="rounded-sm bg-muted/40 p-2">
@@ -191,68 +209,102 @@ export function EmailCredentialsPanel<TFieldValues extends FieldValues>({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-x-16 gap-y-10 px-2 xl:grid-cols-2">
+        <div
+          className={
+            isFlare
+              ? "grid min-w-0 grid-cols-1 gap-x-6 gap-y-5 px-0 lg:grid-cols-2"
+              : "grid grid-cols-1 gap-x-16 gap-y-10 px-2 xl:grid-cols-2"
+          }
+        >
           <div className="space-y-4">
             <label
-              htmlFor="email-host"
+              htmlFor={isFlare ? flareFieldId("host") : "email-host"}
               className="text-sm text-muted-foreground"
             >
               {m.settings_email_creds_host_label()}
             </label>
             <Input
               id="email-host"
+              {...flareInputProps("host", hostError)}
               {...register("email.host" as FieldPath<TFieldValues>, {
                 onChange: onFieldChange,
               })}
               placeholder={m.settings_email_creds_host_ph()}
-              className="w-full rounded-none border border-border/30 bg-muted/10 px-4 py-6 text-sm text-foreground transition-all focus-visible:border-border/60 focus-visible:ring-1 focus-visible:ring-foreground/10"
+              className={
+                isFlare
+                  ? "h-10 w-full rounded-md border-border/60 bg-background px-3 py-2 text-sm text-foreground focus-visible:ring-2"
+                  : "w-full rounded-none border border-border/30 bg-muted/10 px-4 py-6 text-sm text-foreground transition-all focus-visible:border-border/60 focus-visible:ring-1 focus-visible:ring-foreground/10"
+              }
             />
-            {hostError && <p className="text-xs text-red-500">! {hostError}</p>}
+            {hostError && (
+              <p {...flareErrorProps("host")} className="text-xs text-red-500">
+                ! {hostError}
+              </p>
+            )}
           </div>
 
           <div className="space-y-4">
             <label
-              htmlFor="email-port"
+              htmlFor={isFlare ? flareFieldId("port") : "email-port"}
               className="text-sm text-muted-foreground"
             >
               {m.settings_email_creds_port_label()}
             </label>
             <Input
               id="email-port"
+              {...flareInputProps("port", portError)}
               type="number"
               {...register("email.port" as FieldPath<TFieldValues>, {
                 onChange: onFieldChange,
                 valueAsNumber: true,
               })}
               placeholder={m.settings_email_creds_port_ph()}
-              className="w-full rounded-none border border-border/30 bg-muted/10 px-4 py-6 text-sm text-foreground transition-all focus-visible:border-border/60 focus-visible:ring-1 focus-visible:ring-foreground/10"
+              className={
+                isFlare
+                  ? "h-10 w-full rounded-md border-border/60 bg-background px-3 py-2 text-sm text-foreground focus-visible:ring-2"
+                  : "w-full rounded-none border border-border/30 bg-muted/10 px-4 py-6 text-sm text-foreground transition-all focus-visible:border-border/60 focus-visible:ring-1 focus-visible:ring-foreground/10"
+              }
             />
-            {portError && <p className="text-xs text-red-500">! {portError}</p>}
+            {portError && (
+              <p {...flareErrorProps("port")} className="text-xs text-red-500">
+                ! {portError}
+              </p>
+            )}
           </div>
 
           <div className="space-y-4">
             <label
-              htmlFor="email-username"
+              htmlFor={isFlare ? flareFieldId("username") : "email-username"}
               className="text-sm text-muted-foreground"
             >
               {m.settings_email_creds_username_label()}
             </label>
             <Input
               id="email-username"
+              {...flareInputProps("username", usernameError)}
               {...register("email.username" as FieldPath<TFieldValues>, {
                 onChange: onFieldChange,
               })}
               placeholder={m.settings_email_creds_username_ph()}
-              className="w-full rounded-none border border-border/30 bg-muted/10 px-4 py-6 text-sm text-foreground transition-all focus-visible:border-border/60 focus-visible:ring-1 focus-visible:ring-foreground/10"
+              className={
+                isFlare
+                  ? "h-10 w-full rounded-md border-border/60 bg-background px-3 py-2 text-sm text-foreground focus-visible:ring-2"
+                  : "w-full rounded-none border border-border/30 bg-muted/10 px-4 py-6 text-sm text-foreground transition-all focus-visible:border-border/60 focus-visible:ring-1 focus-visible:ring-foreground/10"
+              }
             />
             {usernameError && (
-              <p className="text-xs text-red-500">! {usernameError}</p>
+              <p
+                {...flareErrorProps("username")}
+                className="text-xs text-red-500"
+              >
+                ! {usernameError}
+              </p>
             )}
           </div>
 
           <div className="space-y-4">
             <label
-              htmlFor="email-password"
+              htmlFor={isFlare ? flareFieldId("password") : "email-password"}
               className="text-sm text-muted-foreground"
             >
               {m.settings_email_creds_password_label()}
@@ -260,19 +312,35 @@ export function EmailCredentialsPanel<TFieldValues extends FieldValues>({
             <div className="relative group/input">
               <SecretInput
                 id="email-password"
+                {...flareInputProps("password", passwordError)}
                 type={showPassword ? "text" : "password"}
                 {...register("email.password" as FieldPath<TFieldValues>, {
                   onChange: onFieldChange,
                 })}
                 placeholder={m.settings_email_creds_password_ph()}
-                className="w-full rounded-none border border-border/30 bg-muted/10 px-4 py-6 pr-12 text-sm text-foreground transition-all focus-visible:border-border/60 focus-visible:ring-1 focus-visible:ring-foreground/10"
+                className={
+                  isFlare
+                    ? "h-10 w-full rounded-md border-border/60 bg-background px-3 py-2 pr-12 text-sm text-foreground focus-visible:ring-2"
+                    : "w-full rounded-none border border-border/30 bg-muted/10 px-4 py-6 pr-12 text-sm text-foreground transition-all focus-visible:border-border/60 focus-visible:ring-1 focus-visible:ring-foreground/10"
+                }
               />
               <Button
                 type="button"
                 variant="ghost"
                 size="icon"
                 onClick={onTogglePasswordVisibility}
-                className="absolute right-2 top-1/2 h-8 w-8 -translate-y-1/2 rounded-none text-muted-foreground/30 transition-colors hover:text-foreground"
+                aria-label={
+                  isFlare
+                    ? showPassword
+                      ? m.settings_webhook_hide_secret()
+                      : m.settings_webhook_show_secret()
+                    : undefined
+                }
+                className={
+                  isFlare
+                    ? "absolute right-0 top-0 h-11 w-11 rounded-md text-muted-foreground transition-colors hover:text-foreground"
+                    : "absolute right-2 top-1/2 h-8 w-8 -translate-y-1/2 rounded-none text-muted-foreground/30 transition-colors hover:text-foreground"
+                }
               >
                 {showPassword ? (
                   <EyeOff size={16} strokeWidth={1.5} />
@@ -282,13 +350,18 @@ export function EmailCredentialsPanel<TFieldValues extends FieldValues>({
               </Button>
             </div>
             {passwordError && (
-              <p className="text-xs text-red-500">! {passwordError}</p>
+              <p
+                {...flareErrorProps("password")}
+                className="text-xs text-red-500"
+              >
+                ! {passwordError}
+              </p>
             )}
           </div>
         </div>
       </div>
 
-      <div className="space-y-8 p-8">
+      <div className={isFlare ? "space-y-5 p-4 sm:p-5" : "space-y-8 p-8"}>
         <div className="flex items-center gap-4">
           <div className="rounded-sm bg-muted/40 p-2">
             <Globe size={16} className="text-muted-foreground" />
@@ -298,37 +371,69 @@ export function EmailCredentialsPanel<TFieldValues extends FieldValues>({
           </h5>
         </div>
 
-        <div className="grid grid-cols-1 gap-x-16 gap-y-10 px-2 xl:grid-cols-2">
+        <div
+          className={
+            isFlare
+              ? "grid min-w-0 grid-cols-1 gap-x-6 gap-y-5 px-0 lg:grid-cols-2"
+              : "grid grid-cols-1 gap-x-16 gap-y-10 px-2 xl:grid-cols-2"
+          }
+        >
           <div className="space-y-4">
-            <label className="text-sm text-muted-foreground">
+            <label
+              htmlFor={isFlare ? flareFieldId("senderName") : undefined}
+              className="text-sm text-muted-foreground"
+            >
               {m.settings_email_creds_sender_name_label()}
             </label>
             <Input
+              {...flareInputProps("senderName", senderNameError)}
               {...register("email.senderName" as FieldPath<TFieldValues>, {
                 onChange: onFieldChange,
               })}
               placeholder={m.settings_email_creds_sender_name_ph()}
-              className="w-full rounded-none border border-border/30 bg-muted/10 px-4 py-6 text-sm transition-all focus-visible:border-border/60 focus-visible:ring-1 focus-visible:ring-foreground/10"
+              className={
+                isFlare
+                  ? "h-10 w-full rounded-md border-border/60 bg-background px-3 py-2 text-sm text-foreground focus-visible:ring-2"
+                  : "w-full rounded-none border border-border/30 bg-muted/10 px-4 py-6 text-sm transition-all focus-visible:border-border/60 focus-visible:ring-1 focus-visible:ring-foreground/10"
+              }
             />
             {senderNameError && (
-              <p className="text-xs text-red-500">! {senderNameError}</p>
+              <p
+                {...flareErrorProps("senderName")}
+                className="text-xs text-red-500"
+              >
+                ! {senderNameError}
+              </p>
             )}
           </div>
 
           <div className="space-y-4">
-            <label className="text-sm text-muted-foreground">
+            <label
+              htmlFor={isFlare ? flareFieldId("senderAddress") : undefined}
+              className="text-sm text-muted-foreground"
+            >
               {m.settings_email_creds_sender_addr_label()}
             </label>
             <Input
               type="email"
+              {...flareInputProps("senderAddress", senderAddressError)}
               {...register("email.senderAddress" as FieldPath<TFieldValues>, {
                 onChange: onFieldChange,
               })}
               placeholder={m.settings_email_creds_sender_addr_ph()}
-              className="w-full rounded-none border border-border/30 bg-muted/10 px-4 py-6 text-sm transition-all focus-visible:border-border/60 focus-visible:ring-1 focus-visible:ring-foreground/10"
+              className={
+                isFlare
+                  ? "h-10 w-full rounded-md border-border/60 bg-background px-3 py-2 text-sm text-foreground focus-visible:ring-2"
+                  : "w-full rounded-none border border-border/30 bg-muted/10 px-4 py-6 text-sm transition-all focus-visible:border-border/60 focus-visible:ring-1 focus-visible:ring-foreground/10"
+              }
             />
             {senderAddressError && (
-              <p className="text-xs text-red-500">! {senderAddressError}</p>
+              <p
+                {...flareErrorProps("senderAddress")}
+                className="text-xs text-red-500"
+              >
+                ! {senderAddressError}
+              </p>
             )}
           </div>
         </div>

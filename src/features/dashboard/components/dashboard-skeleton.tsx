@@ -1,7 +1,59 @@
 import { Skeleton } from "@/components/ui/skeleton";
-import { isFuwari } from "@/lib/theme-mode";
+import { FlareAdminPanel } from "@/features/theme/themes/flare/components/admin/page";
+import { isFlare, isFuwari } from "@/lib/theme-mode";
+import { m } from "@/paraglide/messages";
 
 export function DashboardSkeleton() {
+  if (isFlare) {
+    return (
+      <div
+        className="flare-admin-page"
+        role="status"
+        aria-busy="true"
+        aria-label={m.media_grid_loading()}
+      >
+        <span className="sr-only">{m.media_grid_loading()}</span>
+        <div
+          className="flex min-w-0 flex-wrap justify-between gap-4"
+          aria-hidden="true"
+        >
+          <div className="min-w-0 space-y-3">
+            <Skeleton className="h-8 w-40 max-w-full rounded-lg" />
+            <Skeleton className="h-4 w-56 max-w-full rounded-lg" />
+          </div>
+          <Skeleton className="h-11 w-full rounded-xl sm:w-56" />
+        </div>
+        <FlareAdminPanel className="space-y-3">
+          <Skeleton className="h-5 w-32 max-w-full rounded-lg" />
+          <Skeleton className="h-11 w-full max-w-sm rounded-xl" />
+        </FlareAdminPanel>
+        <div
+          className="grid min-w-0 gap-4 sm:grid-cols-2 xl:grid-cols-4"
+          aria-hidden="true"
+        >
+          {Array.from({ length: 4 }, (_, index) => (
+            <FlareAdminPanel key={index} className="min-w-0 space-y-4">
+              <Skeleton className="h-4 w-28 max-w-full rounded-lg" />
+              <Skeleton className="h-8 w-20 max-w-full rounded-lg" />
+            </FlareAdminPanel>
+          ))}
+        </div>
+        <FlareAdminPanel className="min-w-0 space-y-5">
+          <Skeleton className="h-6 w-36 max-w-full rounded-lg" />
+          <Skeleton className="h-75 w-full rounded-xl" />
+        </FlareAdminPanel>
+        <div className="grid min-w-0 gap-5 lg:grid-cols-2" aria-hidden="true">
+          {Array.from({ length: 2 }, (_, index) => (
+            <FlareAdminPanel key={index} className="min-w-0 space-y-4">
+              <Skeleton className="h-6 w-32 max-w-full rounded-lg" />
+              <Skeleton className="h-24 w-full rounded-xl" />
+            </FlareAdminPanel>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
   if (isFuwari) {
     return <FuwariDashboardSkeleton />;
   }

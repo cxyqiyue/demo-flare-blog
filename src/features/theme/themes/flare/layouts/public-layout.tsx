@@ -1,5 +1,7 @@
 import { useLocation, useRouteContext } from "@tanstack/react-router";
+import { useEffect, useRef, useState } from "react";
 import type { PublicLayoutProps } from "@/features/theme/contract/layouts";
+import { useImageReferrerPolicy } from "@/lib/image-request-policy";
 import { cn } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
 import { BackToTop } from "../components/back-to-top";
@@ -44,8 +46,33 @@ export function PublicLayout({
     : focused
       ? BANNER_HEIGHT_FOCUSED
       : BANNER_HEIGHT_PAGE;
-  const bannerImage =
-    siteConfig.theme?.flare?.homeBg || siteConfig.theme?.fuwari?.homeBg || "";
+  const bannerImage = (
+    siteConfig.theme?.flare?.homeBg ||
+    siteConfig.theme?.fuwari?.homeBg ||
+    ""
+  ).trim();
+  const bannerReferrerPolicy = useImageReferrerPolicy(bannerImage);
+  const ambientImageRef = useRef<HTMLImageElement>(null);
+  const bannerImageRef = useRef<HTMLImageElement>(null);
+  const [imageState, setImageState] = useState({
+    source: bannerImage,
+    failed: false,
+  });
+  const bannerFailed = imageState.source === bannerImage && imageState.failed;
+  const markBannerFailed = () =>
+    setImageState({ source: bannerImage, failed: true });
+
+  useEffect(() => {
+    if (imageState.source !== bannerImage) {
+      setImageState({ source: bannerImage, failed: false });
+      return;
+    }
+    if (!bannerImage) return;
+    const images = [ambientImageRef.current, bannerImageRef.current];
+    if (images.some((image) => image?.complete && image.naturalWidth === 0)) {
+      setImageState({ source: bannerImage, failed: true });
+    }
+  }, [bannerImage, imageState.source]);
   const showWidgets = !focused && !pathname.startsWith("/navigation");
   const isReadingPage = pathname.startsWith("/post/") || pathname === "/about";
   const pageInsetClass =
@@ -57,9 +84,17 @@ export function PublicLayout({
       data-flare-home={isHome ? "true" : "false"}
       data-flare-focused={focused ? "true" : "false"}
     >
-      {bannerImage ? (
+      {bannerImage && !bannerFailed ? (
         <div className="flare-ambient" aria-hidden="true">
-          <img src={bannerImage} alt="" decoding="async" />
+          <img
+            key={`ambient-${bannerImage}`}
+            ref={ambientImageRef}
+            src={bannerImage}
+            alt=""
+            decoding="async"
+            referrerPolicy={bannerReferrerPolicy}
+            onError={markBannerFailed}
+          />
         </div>
       ) : null}
       <a
@@ -87,12 +122,16 @@ export function PublicLayout({
       </div>
       <div className="flare-intro">
         <div className="flare-banner" aria-hidden="true">
-          {bannerImage ? (
+          {bannerImage && !bannerFailed ? (
             <img
+              key={`banner-${bannerImage}`}
+              ref={bannerImageRef}
               src={bannerImage}
               alt=""
               className="flare-banner-image"
               fetchPriority={isHome ? "high" : "auto"}
+              referrerPolicy={bannerReferrerPolicy}
+              onError={markBannerFailed}
             />
           ) : (
             <div className="flare-banner-fallback" />
@@ -109,6 +148,7 @@ export function PublicLayout({
           className="flare-layout"
           data-sidebar={false}
           data-reading={isReadingPage}
+          data-moments={pathname === "/moments"}
         >
           <main
             id="flare-main"

@@ -105,7 +105,7 @@ export function Navbar({
                 className="ml-3 transition-colors text-black/30 dark:text-white/30 group-hover:text-black/50 dark:group-hover:text-white/50"
                 strokeWidth={1.25}
               />
-              <span className="ml-2 text-black/50 dark:text-white/50 text-sm bg-transparent outline-none truncate">
+              <span className="ml-2 fuwari-text-75 text-sm bg-transparent outline-none truncate">
                 {m.nav_search()}
               </span>
             </Link>

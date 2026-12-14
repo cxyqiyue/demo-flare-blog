@@ -271,8 +271,8 @@ export function MediaToolbar({
   if (isFlare) {
     return (
       <div className="space-y-3">
-        <div className="flex flex-col gap-3 xl:flex-row">
-          <label className="relative min-w-0 flex-1">
+        <div className="flex min-w-0 flex-col gap-3 xl:flex-row xl:items-start">
+          <label className="relative min-w-0 w-full xl:max-w-xl xl:flex-1">
             <Search
               size={16}
               className="absolute left-3 top-3 text-muted-foreground"
@@ -286,7 +286,7 @@ export function MediaToolbar({
               className="pl-9"
             />
           </label>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="grid min-w-0 grid-cols-1 gap-2 sm:flex sm:flex-wrap xl:shrink-0">
             <label className="flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm">
               <input
                 type="checkbox"
@@ -302,7 +302,7 @@ export function MediaToolbar({
                 const [field, dir] = event.target.value.split(":");
                 onSortChange(field as MediaSortBy, dir as MediaSortDir);
               }}
-              className="min-h-10 rounded-xl border border-border bg-background px-3 text-sm"
+              className="min-h-10 w-full min-w-0 rounded-xl border border-border bg-background px-3 text-sm sm:w-52"
             >
               {[
                 { value: "name:asc", label: m.media_sort_name_asc() },
@@ -335,7 +335,7 @@ export function MediaToolbar({
             ) : null}
           </div>
         </div>
-        <div className="flare-admin-batch-bar">
+        <div className="flare-admin-batch-bar flex min-w-0 flex-wrap items-center gap-2">
           <Button
             type="button"
             variant="ghost"
@@ -354,7 +354,7 @@ export function MediaToolbar({
                 onChange={(event) =>
                   onCopyFormatChange(event.target.value as CopyLinkFormat)
                 }
-                className="min-h-9 rounded-lg border border-border bg-background px-2 text-sm"
+                className="min-h-9 w-full min-w-0 rounded-lg border border-border bg-background px-2 text-sm sm:w-48"
               >
                 {COPY_FORMATS.map((format) => (
                   <option key={format.value} value={format.value}>
@@ -369,7 +369,7 @@ export function MediaToolbar({
                 onClick={handleCopyUrls}
               >
                 <Copy size={15} />
-                复制链接
+                {m.media_toolbar_copy_urls({ count: selectedCount })}
               </Button>
               {onMove ? (
                 <Button

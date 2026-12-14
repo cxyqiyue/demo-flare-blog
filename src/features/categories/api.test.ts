@@ -1,12 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CATEGORY_DUPLICATE_NAME } from "./category-errors";
 
+const registrations = vi.hoisted(() => new Map<unknown, unknown[]>());
 vi.mock("@tanstack/react-start", () => ({
   createServerFn: () => {
+    let middlewares: unknown[] = [];
     const builder = {
-      middleware: () => builder,
+      middleware: (values: unknown[]) => {
+        middlewares = values;
+        return builder;
+      },
       inputValidator: () => builder,
-      handler: (handler: unknown) => handler,
+      handler: (handler: unknown) => {
+        registrations.set(handler, middlewares);
+        return handler;
+      },
     };
     return builder;
   },
@@ -24,7 +32,19 @@ vi.mock("@/lib/middlewares", () => ({
 
 import { bumpVersion } from "@/features/cache/cache.service";
 import { purgeCDNCache } from "@/lib/invalidate";
-import { updateCategoryFn } from "./api";
+import {
+  adminMiddleware,
+  dbMiddleware,
+  superAdminMiddleware,
+} from "@/lib/middlewares";
+import {
+  createCategoryFn,
+  deleteCategoryFn,
+  getCategoriesAdminFn,
+  getCategoriesFn,
+  getCategoriesManageFn,
+  updateCategoryFn,
+} from "./api";
 
 function createDb(existing?: { id: number; name: string }) {
   const get = vi.fn().mockResolvedValue(existing);
@@ -47,6 +67,27 @@ const updateCategory = updateCategoryFn as unknown as (args: {
 }) => Promise<{ success: boolean }>;
 
 beforeEach(() => vi.clearAllMocks());
+
+describe("category API permissions", () => {
+  it("keeps public reads, administrator reads and super-administrator writes on separate middleware boundaries", () => {
+    for (const [read, middleware] of [
+      [getCategoriesFn, dbMiddleware],
+      [getCategoriesAdminFn, adminMiddleware],
+      [getCategoriesManageFn, adminMiddleware],
+    ] as const) {
+      expect(registrations.get(read)).toHaveLength(1);
+      expect(registrations.get(read)?.[0]).toBe(middleware);
+    }
+    for (const write of [
+      createCategoryFn,
+      updateCategoryFn,
+      deleteCategoryFn,
+    ]) {
+      expect(registrations.get(write)).toHaveLength(1);
+      expect(registrations.get(write)?.[0]).toBe(superAdminMiddleware);
+    }
+  });
+});
 
 describe("category rename errors", () => {
   it("returns a stable duplicate-name code before writing or invalidating caches", async () => {

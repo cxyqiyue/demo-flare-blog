@@ -3,7 +3,7 @@ import { AlignLeft } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { TableOfContentsItem } from "@/features/posts/utils/toc";
 import { useActiveTOC } from "@/hooks/use-active-toc";
-import { isFuwari } from "@/lib/theme-mode";
+import { isFlare, isFuwari } from "@/lib/theme-mode";
 import { cn } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
 
@@ -102,7 +102,8 @@ export function EditorTableOfContents({ editor }: { editor: Editor }) {
                   handleItemClick(node.id);
                 }}
                 className={cn(
-                  "block text-left w-full text-xs transition-all duration-300 leading-relaxed relative border-l pl-4 font-mono",
+                  "block text-left w-full text-xs transition-all duration-300 leading-relaxed relative border-l pl-4",
+                  isFlare ? "font-sans" : "font-mono",
                   activeId === node.id
                     ? "border-foreground text-foreground font-bold"
                     : "border-border/30 text-muted-foreground hover:text-foreground hover:border-border/60",

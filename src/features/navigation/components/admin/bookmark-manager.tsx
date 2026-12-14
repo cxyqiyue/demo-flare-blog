@@ -36,6 +36,7 @@ import type {
   CreateFolderFormValues,
   NavigationPublicData,
 } from "@/features/navigation/navigation.schema";
+import { FlareAdminState } from "@/features/theme/themes/flare/components/admin/page";
 import { isFlare, isFuwari } from "@/lib/theme-mode";
 import { cn } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
@@ -64,7 +65,8 @@ function resolvePaged<T>(items: T[], page: number, pageSize: number) {
 }
 
 export function BookmarkManager({ ownerId }: { ownerId?: string }) {
-  const { data, isPending } = useAdminNavigationData(ownerId);
+  const { data, isPending, isError, isFetching, refetch } =
+    useAdminNavigationData(ownerId);
   const {
     createFolder,
     updateFolder,
@@ -268,6 +270,27 @@ export function BookmarkManager({ ownerId }: { ownerId?: string }) {
     batchDeleteTarget === "folders"
       ? selectedFolderIds.length
       : selectedBookmarkIds.length;
+
+  const queryError =
+    isFlare && isError ? (
+      <FlareAdminState
+        error
+        busy={isFetching}
+        title={m.request_error_unknown_title()}
+        action={
+          <Button
+            type="button"
+            variant="outline"
+            disabled={isFetching}
+            onClick={() => void refetch()}
+          >
+            {m.error_retry()}
+          </Button>
+        }
+      />
+    ) : null;
+
+  if (queryError && !data) return queryError;
 
   if (isPending) {
     return (
@@ -526,7 +549,8 @@ export function BookmarkManager({ ownerId }: { ownerId?: string }) {
   }
 
   return (
-    <div className="space-y-6">
+    <div className={cn("space-y-6", isFlare && "min-w-0")}>
+      {queryError}
       {/* Toolbar */}
       <div className="flex flex-wrap justify-end gap-3">
         <Button
@@ -555,9 +579,15 @@ export function BookmarkManager({ ownerId }: { ownerId?: string }) {
       </div>
 
       {/* 文件夹卡片：左侧文件夹图标 + 右侧分类名，同级数量自动分页 */}
-      <div className="space-y-3">
-        <div className="flex items-center justify-between gap-4 flex-wrap">
-          <label className="flex items-center gap-4 text-xs font-mono text-muted-foreground">
+      <div className={cn("space-y-3", isFlare && "space-y-4")}>
+        <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4">
+          <label
+            className={cn(
+              "flex items-center gap-4 text-xs text-muted-foreground",
+              !isFlare && "font-mono",
+              isFlare && "flex-wrap gap-2 text-sm",
+            )}
+          >
             <span>
               {m.navigation_admin_section_folders()} ({folders.length})
             </span>
@@ -574,7 +604,10 @@ export function BookmarkManager({ ownerId }: { ownerId?: string }) {
               variant="ghost"
               size="sm"
               onClick={() => setFolderModal({ open: true, editing: null })}
-              className="rounded-full h-8 gap-1 font-mono text-xs text-muted-foreground hover:text-foreground"
+              className={cn(
+                "h-9 gap-2 text-muted-foreground hover:text-foreground",
+                !isFlare && "rounded-full h-8 gap-1 font-mono text-xs",
+              )}
             >
               <FolderPlus size={12} />
               {m.navigation_admin_add_folder()}
@@ -584,7 +617,11 @@ export function BookmarkManager({ ownerId }: { ownerId?: string }) {
                 variant="outline"
                 size="sm"
                 onClick={() => setBatchDeleteTarget("folders")}
-                className="rounded-full h-8 gap-1 font-mono text-xs text-red-600 border-red-400/50 hover:text-red-600 hover:border-red-400"
+                className={cn(
+                  "h-9 gap-2 text-destructive hover:text-destructive",
+                  !isFlare &&
+                    "rounded-full h-8 gap-1 font-mono text-xs text-red-600 border-red-400/50 hover:text-red-600 hover:border-red-400",
+                )}
               >
                 <Trash2 size={12} />
                 {m.navigation_admin_batch_delete()} ({selectedFolderIds.length})
@@ -594,7 +631,14 @@ export function BookmarkManager({ ownerId }: { ownerId?: string }) {
         </div>
 
         {folders.length === 0 ? (
-          <p className="text-xs font-mono text-muted-foreground/50 py-2">
+          <p
+            className={cn(
+              "py-2 text-muted-foreground/70",
+              isFlare
+                ? "text-sm"
+                : "text-xs font-mono text-muted-foreground/50",
+            )}
+          >
             {m.navigation_admin_empty_folders()}
           </p>
         ) : (
@@ -630,7 +674,12 @@ export function BookmarkManager({ ownerId }: { ownerId?: string }) {
       </div>
 
       {/* 书签区：筛选 + 网格分页 */}
-      <div className="flex items-center gap-2 flex-wrap pt-2 border-t border-border/20">
+      <div
+        className={cn(
+          "flex flex-wrap items-center gap-2 border-t border-border/20 pt-3",
+          isFlare && "pt-4",
+        )}
+      >
         <FilterChip
           active={filter === "all"}
           onClick={() => applyFilter("all")}
@@ -648,7 +697,12 @@ export function BookmarkManager({ ownerId }: { ownerId?: string }) {
       {/* Bookmark list header */}
       {visibleBookmarks.length > 0 && (
         <div className="flex items-center justify-between gap-4">
-          <label className="flex items-center gap-2 cursor-pointer text-xs font-mono text-muted-foreground">
+          <label
+            className={cn(
+              "flex cursor-pointer items-center gap-2 text-muted-foreground",
+              isFlare ? "text-sm" : "text-xs font-mono",
+            )}
+          >
             <Checkbox
               checked={allVisibleSelected}
               onCheckedChange={toggleSelectAllVisible}
@@ -661,7 +715,11 @@ export function BookmarkManager({ ownerId }: { ownerId?: string }) {
               variant="outline"
               size="sm"
               onClick={() => setBatchDeleteTarget("bookmarks")}
-              className="gap-1 font-mono text-xs text-red-600 border-red-400/50 hover:text-red-600 hover:border-red-400 rounded-none"
+              className={cn(
+                "gap-2 text-destructive hover:text-destructive",
+                !isFlare &&
+                  "gap-1 font-mono text-xs text-red-600 border-red-400/50 hover:text-red-600 hover:border-red-400 rounded-none",
+              )}
             >
               <Trash2 size={12} />
               {m.navigation_admin_batch_delete()} ({selectedBookmarkIds.length})
@@ -679,7 +737,10 @@ export function BookmarkManager({ ownerId }: { ownerId?: string }) {
         <>
           <div
             ref={bookmarkGrid.containerRef}
-            className="flex flex-wrap content-start gap-2"
+            className={cn(
+              "flex flex-wrap content-start gap-2",
+              isFlare && "gap-3",
+            )}
           >
             {bookmarkPaging.paged.map((bookmark) => (
               <AdminBookmarkCard
@@ -863,7 +924,7 @@ function AdminFolderCard({
     return (
       <div
         className={cn(
-          "flex w-44 min-w-0 flex-col gap-2 rounded-xl border bg-card p-3",
+          "flex w-full min-w-0 flex-col gap-2 rounded-xl border bg-card p-3 min-[400px]:w-44",
           selected || active
             ? "border-primary/60 bg-primary/5"
             : "border-border",
@@ -1083,7 +1144,7 @@ function AdminBookmarkCard({
     return (
       <div
         className={cn(
-          "flex w-44 min-w-0 flex-col gap-2 rounded-xl border bg-card p-3",
+          "flex w-full min-w-0 flex-col gap-2 rounded-xl border bg-card p-3 min-[400px]:w-44",
           selected ? "border-primary/60 bg-primary/5" : "border-border",
         )}
       >

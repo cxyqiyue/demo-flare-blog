@@ -19,10 +19,13 @@ const buildEnvSchema = z.object({
 });
 
 const config = defineConfig(({ mode }) => {
-  const env = loadEnv(mode, process.cwd(), "");
+  const localPreview = process.env.LOCAL_PREVIEW === "true";
+  // Local validation must not load a checkout's production environment files.
+  const env = localPreview ? process.env : loadEnv(mode, process.cwd(), "");
   const buildEnv = buildEnvSchema.parse(env);
   const provenance = getBuildProvenance(process.env);
   return {
+    ...(localPreview ? { envDir: false as const } : {}),
     define: {
       __APP_VERSION__: JSON.stringify(packageJson.version),
       __BUILD_REPOSITORY__: JSON.stringify(provenance.repository),
@@ -65,7 +68,10 @@ const config = defineConfig(({ mode }) => {
       },
       paraglideVitePlugin(paraglideOptions),
       cloudflare({
-        remoteBindings: env.LOCAL_PREVIEW !== "true",
+        ...(localPreview && process.env.LOCAL_WRANGLER_CONFIG
+          ? { configPath: process.env.LOCAL_WRANGLER_CONFIG }
+          : {}),
+        remoteBindings: !localPreview,
         viteEnvironment: {
           name: "ssr",
         },

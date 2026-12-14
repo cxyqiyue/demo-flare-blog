@@ -14,6 +14,8 @@ export interface ProfileSchema {
 }
 
 export interface ProfileFormData {
+  /** Current image draft; an empty string deliberately clears the preview. */
+  imagePreview?: string;
   register: UseFormRegister<ProfileSchema>;
   errors: FieldErrors<ProfileSchema>;
   handleSubmit: (e?: React.BaseSyntheticEvent) => Promise<void>;

@@ -5,6 +5,7 @@ import {
   HeadContent,
   Scripts,
   useRouteContext,
+  useRouter,
 } from "@tanstack/react-router";
 import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools";
 import theme from "@theme";
@@ -12,6 +13,7 @@ import { ThemeProvider } from "@/components/common/theme-provider";
 import { siteConfigQuery } from "@/features/config/queries";
 import TanStackQueryDevtools from "@/integrations/tanstack-query/devtools";
 import { clientEnv } from "@/lib/env/client.env";
+import { ImageRequestOriginContext } from "@/lib/image-request-policy";
 import { getLocale } from "@/paraglide/runtime";
 import appCss from "@/styles.css?url";
 
@@ -113,6 +115,7 @@ export const Route = createRootRouteWithContext<MyRouterContext>()({
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   const locale = getLocale();
+  const router = useRouter();
   const { siteConfig } = useRouteContext({ from: "__root__" });
 
   return (
@@ -125,7 +128,9 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         <HeadContent />
       </head>
       <body>
-        <ThemeProvider>{children}</ThemeProvider>
+        <ImageRequestOriginContext.Provider value={router.origin}>
+          <ThemeProvider>{children}</ThemeProvider>
+        </ImageRequestOriginContext.Provider>
         <TanStackDevtools
           config={{
             position: "bottom-right",

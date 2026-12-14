@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 import { ImageLinkAccessConfigSchema } from "@/features/config/config.schema";
 import type { SystemConfig } from "@/features/config/config.schema";
 import {
+  controlledMediaUrl,
+  parseManagedMediaUrl,
+} from "../utils/post-media-access";
+import {
   buildMediaAccessUrl,
   getLinkAccessSettings,
   isRefererAllowed,
@@ -26,16 +30,32 @@ describe("getLinkAccessSettings", () => {
   });
 
   it("preserves explicit direct and strict empty-source choices through schema parsing", () => {
-    const config = { imageHosting: { linkAccess: ImageLinkAccessConfigSchema.parse({
-      mode: "direct", allowEmptyReferer: false,
-    }) } } as SystemConfig;
-    expect(getLinkAccessSettings(config)).toMatchObject({ mode: "direct", allowEmptyReferer: false });
+    const config = {
+      imageHosting: {
+        linkAccess: ImageLinkAccessConfigSchema.parse({
+          mode: "direct",
+          allowEmptyReferer: false,
+        }),
+      },
+    } as SystemConfig;
+    expect(getLinkAccessSettings(config)).toMatchObject({
+      mode: "direct",
+      allowEmptyReferer: false,
+    });
     expect(ImageLinkAccessConfigSchema.parse({}).mode).toBeUndefined();
   });
 
   it("normalizes exact own domains, URLs, ports and invalid entries", () => {
-    expect(getLinkAccessSettings(undefined, [" https://www.Example.com:8443/blog/ ", "foo.test.", "[::1]:3000", "https://u:p@evil.test", "ftp://bad.test", "::bad"])
-      .ownDomains).toEqual(["example.com", "foo.test", "[::1]"]);
+    expect(
+      getLinkAccessSettings(undefined, [
+        " https://www.Example.com:8443/blog/ ",
+        "foo.test.",
+        "[::1]:3000",
+        "https://u:p@evil.test",
+        "ftp://bad.test",
+        "::bad",
+      ]).ownDomains,
+    ).toEqual(["example.com", "foo.test", "[::1]"]);
   });
 
   it("normalizes the allowlist entries", () => {
@@ -151,13 +171,23 @@ describe("isRefererAllowed", () => {
   ])("combines Fetch Metadata and Referer (%s, %s)", (site, referer, allowEmptyReferer, expected) => {
     const headers = new Headers({ "sec-fetch-site": site });
     if (referer) headers.set("referer", referer);
-    expect(isRefererAllowed(new Request("https://self.com/i.jpg", { headers }), {
-      ...base, allowEmptyReferer,
-    })).toBe(expected);
+    expect(
+      isRefererAllowed(new Request("https://self.com/i.jpg", { headers }), {
+        ...base,
+        allowEmptyReferer,
+      }),
+    ).toBe(expected);
   });
 
-  it.each(["ftp://self.com/file", "https://u:p@self.com/post", "https://self.com.evil.test/x", "https://example.com@evil.test/x"])("rejects invalid or deceptive Referer %s", (referer) => {
-    expect(isRefererAllowed(request("https://self.com/i.jpg", referer), base)).toBe(false);
+  it.each([
+    "ftp://self.com/file",
+    "https://u:p@self.com/post",
+    "https://self.com.evil.test/x",
+    "https://example.com@evil.test/x",
+  ])("rejects invalid or deceptive Referer %s", (referer) => {
+    expect(
+      isRefererAllowed(request("https://self.com/i.jpg", referer), base),
+    ).toBe(false);
   });
 
   it("matches allowlist entries including subdomains and wildcard entries", () => {
@@ -221,6 +251,19 @@ describe("buildMediaAccessUrl", () => {
     ownDomains: [],
   };
 
+  it.each([
+    "r2",
+    "r2-native",
+  ])("encodes %s key segments exactly like controlled URLs", (provider) => {
+    const key = "folder/a b?#雪%2F.mp4";
+    for (const settings of [protectedMode, directMode]) {
+      const url = buildMediaAccessUrl(settings, provider, key, DIRECT);
+      expect(url).toBe("/images/folder/a%20b%3F%23%E9%9B%AA%252F.mp4");
+      expect(url).toBe(controlledMediaUrl({ provider, key }));
+      expect(parseManagedMediaUrl(url)).toEqual({ provider: "r2", key });
+    }
+  });
+
   it("keeps r2 on its native path in every mode", () => {
     expect(
       buildMediaAccessUrl(protectedMode, "r2", "a/b.jpg", "/images/a/b.jpg"),
@@ -264,7 +307,10 @@ describe("buildMediaAccessUrl", () => {
     );
   });
 
-  it.each(["imgbb", "custom-id"])("proxies registered %s instances in protected mode and preserves explicit direct mode", (provider) => {
+  it.each([
+    "imgbb",
+    "custom-id",
+  ])("proxies registered %s instances in protected mode and preserves explicit direct mode", (provider) => {
     const key = "folder/a b?#雪.jpg";
     expect(buildMediaAccessUrl(protectedMode, provider, key, DIRECT)).toBe(
       `/media/file/${provider}/folder/a%20b%3F%23%E9%9B%AA.jpg`,

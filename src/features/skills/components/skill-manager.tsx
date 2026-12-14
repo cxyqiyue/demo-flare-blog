@@ -19,6 +19,7 @@ import {
 import {
   FlareAdminHeader,
   FlareAdminPanel,
+  FlareAdminState,
 } from "@/features/theme/themes/flare/components/admin/page";
 import { isFlare, isFuwari } from "@/lib/theme-mode";
 import { m } from "@/paraglide/messages";
@@ -41,7 +42,13 @@ export function SkillManager() {
 
   const queryClient = useQueryClient();
 
-  const { data: skills = [], isLoading } = useQuery(skillsAdminQueryOptions());
+  const {
+    data: skills = [],
+    isLoading,
+    isError,
+    isFetching,
+    refetch,
+  } = useQuery(skillsAdminQueryOptions());
 
   const filteredSkills = useMemo(() => {
     return skills.filter((skill) =>
@@ -147,6 +154,23 @@ export function SkillManager() {
             </Button>
           }
         />
+        {isError ? (
+          <FlareAdminState
+            error
+            busy={isFetching}
+            title={m.request_error_unknown_title()}
+            action={
+              <Button
+                type="button"
+                variant="outline"
+                disabled={isFetching}
+                onClick={() => void refetch()}
+              >
+                {m.error_retry()}
+              </Button>
+            }
+          />
+        ) : null}
         <FlareAdminPanel>
           <label className="block text-sm">
             {m.skills_manager_search_placeholder()}
@@ -156,9 +180,20 @@ export function SkillManager() {
               className="mt-2"
             />
           </label>
-          <p className="mt-3 text-sm text-muted-foreground">
-            {skills.length} / {activeCount} / {emptyCount}
-          </p>
+          <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-3">
+            {[
+              { label: m.skills_manager_stat_total(), value: skills.length },
+              { label: m.skills_manager_stat_active(), value: activeCount },
+              { label: m.skills_manager_stat_empty(), value: emptyCount },
+            ].map((stat) => (
+              <div key={stat.label} className="min-w-0">
+                <dt className="text-muted-foreground">{stat.label}</dt>
+                <dd className="mt-1 font-semibold tabular-nums">
+                  {stat.value}
+                </dd>
+              </div>
+            ))}
+          </dl>
         </FlareAdminPanel>
         {isCreating ? (
           <FlareAdminPanel>

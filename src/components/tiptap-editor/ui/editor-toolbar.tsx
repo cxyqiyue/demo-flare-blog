@@ -56,18 +56,22 @@ const ToolbarButton: React.FC<ToolbarButtonProps> = ({
     onClick={onClick}
     className={clsx(
       isFlare
-        ? "h-11 w-11 shrink-0 flex items-center justify-center rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-primary"
+        ? "h-11 w-11 shrink-0 flex items-center justify-center rounded-xl transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
         : "h-8 w-8 shrink-0 flex items-center justify-center transition-colors duration-200 group relative rounded-none",
       isActive
-        ? "bg-foreground text-background"
-        : "text-muted-foreground hover:text-foreground hover:bg-muted/20",
+        ? isFlare
+          ? "bg-primary/10 text-primary"
+          : "bg-foreground text-background"
+        : isFlare
+          ? "text-muted-foreground hover:text-foreground hover:bg-muted"
+          : "text-muted-foreground hover:text-foreground hover:bg-muted/20",
     )}
     title={label}
     aria-label={isFlare ? label : undefined}
     aria-pressed={isFlare ? isActive : undefined}
     type="button"
   >
-    <Icon size={14} strokeWidth={isActive ? 2.5 : 2} />
+    <Icon size={isFlare ? 18 : 14} strokeWidth={isActive ? 2.5 : 2} />
   </button>
 );
 
@@ -160,7 +164,14 @@ const EditorToolbar: React.FC<EditorToolbarProps> = ({
   };
 
   return (
-    <div className="sticky top-0 z-30 mb-8 py-2 bg-background border-b border-border/50 flex items-center gap-1 px-4 overflow-x-auto overscroll-x-contain [scrollbar-width:thin]">
+    <div
+      className={clsx(
+        "sticky top-0 z-30 mb-8 flex items-center gap-1 overflow-x-auto overscroll-x-contain [scrollbar-width:thin]",
+        isFlare
+          ? "min-w-0 rounded-xl border border-border bg-card px-2 py-2 font-sans shadow-sm"
+          : "py-2 bg-background border-b border-border/50 px-4",
+      )}
+    >
       {/* Headings */}
       <ToolbarButton
         onClick={() =>

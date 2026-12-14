@@ -5,7 +5,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   createExternalFolderFn,
@@ -196,6 +196,7 @@ export function useMediaLibrary(providers: MediaProvider[]) {
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(
     () => new Set(),
   );
+  const deleteConfirmationSession = useRef(0);
   const [deleteTarget, setDeleteTarget] = useState<Array<string> | null>(null);
   const [deletePreview, setDeletePreview] = useState<{
     folders: number;
@@ -317,8 +318,10 @@ export function useMediaLibrary(providers: MediaProvider[]) {
 
   // Clear selections when filters change
   useEffect(() => {
+    deleteConfirmationSession.current += 1;
     setSelectedKeys(new Set());
     setDeleteTarget(null);
+    setDeletePreview(null);
   }, [debouncedSearch, unused, currentFolder, currentProviderId]);
 
   // ── Folder operations ──
@@ -468,9 +471,13 @@ export function useMediaLibrary(providers: MediaProvider[]) {
         }
         return;
       }
-      toast.success(m.media_toast_delete_success(), {
-        description: m.media_toast_delete_success_desc({ count: totalDeleted }),
-      });
+      if (totalDeleted > 0) {
+        toast.success(m.media_toast_delete_success(), {
+          description: m.media_toast_delete_success_desc({
+            count: totalDeleted,
+          }),
+        });
+      }
       if (result.skippedFiles > 0) {
         toast.warning(m.media_toast_folder_delete_skipped(), {
           description: m.media_toast_folder_delete_skipped_desc({
@@ -478,10 +485,6 @@ export function useMediaLibrary(providers: MediaProvider[]) {
           }),
         });
       }
-    },
-    onSettled: () => {
-      setDeleteTarget(null);
-      setDeletePreview(null);
     },
   });
 
@@ -631,6 +634,7 @@ export function useMediaLibrary(providers: MediaProvider[]) {
 
   // Request delete — skip linked check for external providers
   const requestDelete = (keys: Array<string>) => {
+    deleteConfirmationSession.current += 1;
     if (!isExternal) {
       const blockedKeys = keys.filter(
         (key) => !isFolderKey(key) && linkedMediaIds.has(key),
@@ -663,10 +667,38 @@ export function useMediaLibrary(providers: MediaProvider[]) {
   const confirmDelete = (keys?: Array<string>) => {
     const target = keys ?? deleteTarget;
     if (!target || target.length === 0) return;
-    deleteMutation.mutate(target);
+    const confirmationSession = deleteConfirmationSession.current;
+    deleteMutation.mutate(target, {
+      onSettled: () => {
+        if (deleteConfirmationSession.current !== confirmationSession) return;
+        setDeleteTarget(null);
+        setDeletePreview(null);
+      },
+    });
+  };
+
+  // The Flare preview owns its confirmation; do not open the batch dialog here.
+  const deleteFromPreview = async (key: string): Promise<boolean> => {
+    if (!currentProvider?.canDelete || isFolderKey(key)) return false;
+    if (!isExternal && linkedMediaIds.has(key)) {
+      toast.warning(m.media_toast_protected_delete(), {
+        description: m.media_toast_protected_delete_desc({ count: 1 }),
+      });
+      return false;
+    }
+    try {
+      const result = await deleteMutation.mutateAsync([key]);
+      return result.deletedFiles.includes(key);
+    } catch {
+      toast.error(m.media_toast_delete_fail(), {
+        description: m.media_toast_delete_fail_desc(),
+      });
+      return false;
+    }
   };
 
   const cancelDelete = () => {
+    deleteConfirmationSession.current += 1;
     setDeleteTarget(null);
     setDeletePreview(null);
   };
@@ -715,6 +747,7 @@ export function useMediaLibrary(providers: MediaProvider[]) {
     isDeleting: deleteMutation.isPending,
     requestDelete,
     confirmDelete,
+    deleteFromPreview,
     cancelDelete,
     // Pagination
     refetch,

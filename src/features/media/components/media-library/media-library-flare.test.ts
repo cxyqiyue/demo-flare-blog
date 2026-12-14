@@ -4,6 +4,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import { createElement, useState } from "react";
@@ -15,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   library: vi.fn(),
   requestDelete: vi.fn(),
   confirmDelete: vi.fn(),
+  deleteFromPreview: vi.fn(),
   refetch: vi.fn(),
   externalError: "",
   canDelete: true,
@@ -26,7 +28,12 @@ vi.mock("@/lib/theme-mode", () => ({ isFlare: true, isFuwari: false }));
 vi.mock("@/paraglide/messages", () => ({
   m: new Proxy({}, { get: (_, key) => () => String(key) }),
 }));
+vi.mock("@tanstack/react-query", () => ({ useQuery: () => ({ data: [] }) }));
+vi.mock("@/features/media/queries", () => ({
+  MEDIA_KEYS: { linkedPosts: (key: string) => ["linked", key] },
+}));
 vi.mock("@/features/media/api/media.api", () => ({
+  getLinkedPostsFn: vi.fn(),
   getMediaDirectoryFn: vi.fn(),
   listExternalDirectoryFn: vi.fn(),
 }));
@@ -57,7 +64,8 @@ vi.mock("./components", async () => {
     UploadModal: () => null,
     FolderModal: () => null,
     MoveModal: () => null,
-    MediaPreviewModal: () => null,
+    MediaPreviewModal: (await import("./components/media-preview-modal"))
+      .MediaPreviewModal,
   };
 });
 
@@ -124,6 +132,7 @@ function useLibraryFixture() {
       return keys;
     },
     confirmDelete: mocks.confirmDelete,
+    deleteFromPreview: mocks.deleteFromPreview,
     cancelDelete: () => setDeleteTarget(null),
     loadMore: vi.fn(),
     hasMore: false,
@@ -177,6 +186,43 @@ describe("Flare media library integration", () => {
       within(dialog).getByRole("button", { name: "media_delete_confirm_btn" }),
     );
     expect(mocks.confirmDelete).toHaveBeenCalledOnce();
+  });
+
+  it("keeps preview deletion separate from the batch dialog until actual success", async () => {
+    mocks.deleteFromPreview
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true);
+    render(createElement(MediaLibrary));
+    fireEvent.click(screen.getByRole("button", { name: /photo.png/ }));
+    let preview = screen.getByRole("dialog", { name: asset.fileName });
+    fireEvent.click(
+      within(preview).getByRole("button", { name: "media_preview_btn_delete" }),
+    );
+    expect(mocks.deleteFromPreview).not.toHaveBeenCalled();
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "common_cancel" }));
+    preview = screen.getByRole("dialog", { name: asset.fileName });
+    const deleteButton = within(preview).getByRole("button", {
+      name: "media_preview_btn_delete",
+    });
+    expect(document.activeElement).toBe(deleteButton);
+    fireEvent.click(deleteButton);
+    fireEvent.click(
+      screen.getByRole("button", { name: "media_delete_confirm_btn" }),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toBe(
+        "media_toast_delete_fail",
+      ),
+    );
+    expect(mocks.requestDelete).not.toHaveBeenCalled();
+    expect(mocks.confirmDelete).not.toHaveBeenCalled();
+    fireEvent.click(
+      screen.getByRole("button", { name: "media_delete_confirm_btn" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(mocks.deleteFromPreview).toHaveBeenNthCalledWith(1, asset.key);
+    expect(mocks.deleteFromPreview).toHaveBeenNthCalledWith(2, asset.key);
   });
 
   it("shows a retryable error without an empty result and retains loaded files", () => {

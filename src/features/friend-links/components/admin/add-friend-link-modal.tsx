@@ -5,12 +5,14 @@ import type { ComponentProps } from "react";
 import { createPortal } from "react-dom";
 import { useForm } from "react-hook-form";
 import { Button } from "@/components/ui/button";
+import { FlareDialog } from "@/components/ui/flare-dialog";
 import { Input } from "@/components/ui/input";
 import type { CreateFriendLinkInput } from "@/features/friend-links/friend-links.schema";
 import { createCreateFriendLinkSchema } from "@/features/friend-links/friend-links.schema";
 import { useAdminFriendLinks } from "@/features/friend-links/hooks/use-friend-links";
-import { isFuwari } from "@/lib/theme-mode";
+import { isFlare, isFuwari } from "@/lib/theme-mode";
 import { m } from "@/paraglide/messages";
+import { FlareFriendLinkFormField } from "./flare-friend-link-form-field";
 import { useFriendLinkSaveSession } from "./use-friend-link-save-session";
 
 interface AddFriendLinkModalProps {
@@ -70,6 +72,72 @@ const AddFriendLinkModalInternal = ({
     });
 
   if (!isOpen) return null;
+
+  if (isFlare) {
+    return (
+      <FlareDialog
+        open={isOpen}
+        onClose={handleClose}
+        title={m.friend_links_add_modal_title()}
+        description={m.friend_links_add_modal_desc()}
+      >
+        <form
+          onSubmit={handleSubmit(onSubmit)}
+          aria-busy={isCreating}
+          className="min-w-0 space-y-5"
+        >
+          <FlareFriendLinkFormField
+            label={m.friend_links_form_site_name()}
+            placeholder={m.friend_links_form_site_name_ph()}
+            error={errors.siteName?.message}
+            inputProps={register("siteName")}
+          />
+          <FlareFriendLinkFormField
+            label={m.friend_links_form_site_url()}
+            placeholder={m.friend_links_form_site_url_ph()}
+            error={errors.siteUrl?.message}
+            inputProps={register("siteUrl")}
+          />
+          <FlareFriendLinkFormField
+            label={m.friend_links_form_desc()}
+            placeholder={m.friend_links_form_desc_ph()}
+            error={errors.description?.message}
+            inputProps={register("description")}
+          />
+          <FlareFriendLinkFormField
+            label={m.friend_links_form_logo()}
+            placeholder={m.friend_links_form_logo_ph()}
+            error={errors.logoUrl?.message}
+            inputProps={register("logoUrl")}
+          />
+          <FlareFriendLinkFormField
+            label={m.friend_links_form_email()}
+            placeholder={m.friend_links_form_email_ph()}
+            error={errors.contactEmail?.message}
+            inputProps={register("contactEmail")}
+          />
+          <div className="flex min-w-0 flex-wrap justify-end gap-2 border-t border-border/60 pt-4">
+            <Button type="button" variant="outline" onClick={handleClose}>
+              {m.friend_links_batch_cancel()}
+            </Button>
+            <Button
+              type="submit"
+              disabled={isCreating || !siteName.trim() || !siteUrl.trim()}
+            >
+              {isCreating ? (
+                <Loader2
+                  size={16}
+                  className="animate-spin"
+                  aria-hidden="true"
+                />
+              ) : null}
+              {m.friend_links_add_modal_submit()}
+            </Button>
+          </div>
+        </form>
+      </FlareDialog>
+    );
+  }
 
   if (isFuwari) {
     return createPortal(

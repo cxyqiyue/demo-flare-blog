@@ -132,7 +132,7 @@ function DashboardOverview() {
               : undefined
           }
           actions={
-            <>
+            <div className="grid w-full min-w-0 grid-cols-1 gap-2 sm:flex sm:w-auto sm:flex-wrap">
               <Select
                 aria-label={m.admin_overview_traffic_title()}
                 value={range}
@@ -144,7 +144,7 @@ function DashboardOverview() {
                     }),
                   })
                 }
-                className="min-h-10 rounded-xl border border-border bg-background px-3 text-sm"
+                className="min-h-11 w-full min-w-0 rounded-xl border border-border bg-background px-3 text-sm sm:w-40"
               >
                 {Object.entries(rangeLabel).map(([value, label]) => (
                   <option key={value} value={value}>
@@ -164,12 +164,20 @@ function DashboardOverview() {
                 />
                 {m.admin_overview_refresh()}
               </Button>
-            </>
+            </div>
           }
         />
+        {refreshDashboardCacheMutation.isError || createPost.isError ? (
+          <FlareAdminState
+            error
+            title={m.error_title()}
+            description={m.error_desc()}
+          />
+        ) : null}
         {isRefetchError ? (
           <FlareAdminState
             error
+            busy={isFetching}
             title={m.error_title()}
             description={m.error_desc()}
             action={
@@ -340,10 +348,12 @@ function DashboardOverview() {
                     key={page.slug}
                     to="/post/$slug"
                     params={{ slug: page.slug }}
-                    className="flex items-center justify-between gap-3 text-sm hover:text-primary"
+                    className="flex min-w-0 items-center justify-between gap-3 rounded-lg text-sm hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
                   >
-                    <span className="truncate">{page.title}</span>
-                    <span className="tabular-nums">{page.views}</span>
+                    <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">
+                      {page.title}
+                    </span>
+                    <span className="shrink-0 tabular-nums">{page.views}</span>
                   </Link>
                 ))
               ) : (
@@ -362,17 +372,17 @@ function DashboardOverview() {
                 activities.map((activity, index) => (
                   <div
                     key={`${activity.type}:${index}`}
-                    className="flex flex-wrap items-center justify-between gap-3 py-3"
+                    className="flex min-w-0 flex-wrap items-center justify-between gap-3 py-3"
                   >
                     {"link" in activity && activity.link ? (
                       <Link
                         to={activity.link}
-                        className="break-words text-sm hover:text-primary"
+                        className="min-w-0 flex-1 basis-48 break-words rounded-lg text-sm hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary [overflow-wrap:anywhere]"
                       >
                         {activity.text}
                       </Link>
                     ) : (
-                      <span className="break-words text-sm">
+                      <span className="min-w-0 flex-1 basis-48 break-words text-sm [overflow-wrap:anywhere]">
                         {activity.text}
                       </span>
                     )}

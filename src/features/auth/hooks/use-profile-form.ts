@@ -33,6 +33,7 @@ export function useProfileForm(options: UseProfileFormOptions) {
   const {
     register,
     handleSubmit,
+    watch,
     formState: { errors, isSubmitting },
   } = useForm<ProfileSchema>({
     resolver: standardSchemaResolver(createProfileSchema(m)),
@@ -64,6 +65,7 @@ export function useProfileForm(options: UseProfileFormOptions) {
     errors,
     handleSubmit: handleSubmit(onSubmit),
     isSubmitting,
+    imagePreview: watch("image")?.trim() || "",
   };
 }
 

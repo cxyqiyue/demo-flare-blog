@@ -2,6 +2,7 @@ import { ClientOnly } from "@tanstack/react-router";
 import type React from "react";
 import { useEffect, useRef, useState } from "react";
 import { FlareDialog } from "@/components/ui/flare-dialog";
+import { useImageReferrerPolicy } from "@/lib/image-request-policy";
 import { cn } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
 
@@ -22,11 +23,13 @@ function Lightbox({
   alt,
   isOpen,
   onClose,
+  referrerPolicy,
 }: {
   src: string;
   alt: string;
   isOpen: boolean;
   onClose: () => void;
+  referrerPolicy: React.ImgHTMLAttributes<HTMLImageElement>["referrerPolicy"];
 }) {
   return (
     <FlareDialog
@@ -54,6 +57,7 @@ function Lightbox({
         }}
       >
         <img
+          referrerPolicy={referrerPolicy}
           src={src}
           alt={alt}
           loading="eager"
@@ -80,8 +84,11 @@ function SourceImage({
   height,
   onLoad,
   onError,
+  referrerPolicy,
   ...props
 }: ZoomableImageProps & { src: string }) {
+  const defaultReferrerPolicy = useImageReferrerPolicy(src);
+  const imageReferrerPolicy = referrerPolicy ?? defaultReferrerPolicy;
   const [isOpen, setIsOpen] = useState(false);
   const [isLoaded, setIsLoaded] = useState(false);
   const [hasError, setHasError] = useState(false);
@@ -151,6 +158,7 @@ function SourceImage({
         <img
           {...props}
           ref={imgRef}
+          referrerPolicy={imageReferrerPolicy}
           src={src}
           alt={alt}
           width={imageWidth}
@@ -191,6 +199,7 @@ function SourceImage({
 
       <ClientOnly>
         <Lightbox
+          referrerPolicy={imageReferrerPolicy}
           src={src}
           alt={alt}
           isOpen={isOpen}

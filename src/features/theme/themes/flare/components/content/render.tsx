@@ -61,7 +61,7 @@ export function buildFlareNodeMappings(): Record<string, NodeRenderer> {
           className="w-full border-collapse content-table"
           style={{ tableLayout: "auto" }}
         >
-          {children}
+          <tbody>{children}</tbody>
         </table>
       </div>
     ),

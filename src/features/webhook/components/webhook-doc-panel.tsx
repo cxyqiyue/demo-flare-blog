@@ -9,7 +9,8 @@ import {
 } from "@/features/webhook/webhook.helpers";
 import type { NotificationWebhookEventType } from "@/features/webhook/webhook.schema";
 import { NOTIFICATION_WEBHOOK_EVENTS } from "@/features/webhook/webhook.schema";
-import { isFuwari } from "@/lib/theme-mode";
+import { isFlare, isFuwari } from "@/lib/theme-mode";
+import { cn } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
 import { WEBHOOK_EVENT_LABELS } from "./webhook-settings.helpers";
 
@@ -236,9 +237,20 @@ X-Flare-Signature: sha256=...`}
 
   return (
     <>
-      <div className="group relative overflow-hidden border border-border/30 bg-muted/5 p-4 transition-all hover:bg-muted/10 sm:p-6 md:p-8">
-        <div className="relative z-10 flex items-start gap-6">
-          <div className="rounded-full bg-foreground/5 p-3">
+      <div
+        className={cn(
+          "group relative overflow-hidden border border-border/30 bg-muted/5 p-4 transition-all hover:bg-muted/10 sm:p-6 md:p-8",
+          isFlare &&
+            "rounded-lg border-border/60 bg-card p-4 sm:p-5 hover:bg-card",
+        )}
+      >
+        <div className="relative z-10 flex items-start gap-4 sm:gap-5">
+          <div
+            className={cn(
+              "rounded-full bg-foreground/5 p-3",
+              isFlare && "rounded-md bg-muted p-2.5",
+            )}
+          >
             <Info className="h-5 w-5 text-muted-foreground" />
           </div>
           <div className="space-y-4">
@@ -260,7 +272,12 @@ X-Flare-Signature: sha256=...`}
         </div>
       </div>
 
-      <div className="space-y-6 border border-border/30 bg-background/50 p-4 sm:p-6 md:p-8">
+      <div
+        className={cn(
+          "space-y-6 border border-border/30 bg-background/50 p-4 sm:p-6 md:p-8",
+          isFlare && "space-y-5 rounded-lg border-border/60 bg-card p-4 sm:p-5",
+        )}
+      >
         <div className="space-y-1">
           <h5 className="text-sm font-medium text-foreground">
             {m.settings_webhook_format_title()}
@@ -275,7 +292,13 @@ X-Flare-Signature: sha256=...`}
             <h6 className="text-sm font-medium text-foreground">
               {m.settings_webhook_header_title()}
             </h6>
-            <div className="border border-border/20 bg-muted/10 p-4">
+            <div
+              className={cn(
+                "border border-border/20 bg-muted/10 p-4",
+                isFlare &&
+                  "overflow-x-auto rounded-md border-border/40 bg-muted/30 p-3 sm:p-4",
+              )}
+            >
               <pre className="whitespace-pre-wrap break-all text-xs leading-6 text-muted-foreground">
                 {`Content-Type: application/json
 User-Agent: demo-flare-blog/webhook
@@ -290,7 +313,13 @@ X-Flare-Signature: sha256=...`}
             <h6 className="text-sm font-medium text-foreground">
               {m.settings_webhook_payload_title()}
             </h6>
-            <div className="border border-border/20 bg-muted/10 p-4">
+            <div
+              className={cn(
+                "border border-border/20 bg-muted/10 p-4",
+                isFlare &&
+                  "overflow-x-auto rounded-md border-border/40 bg-muted/30 p-3 sm:p-4",
+              )}
+            >
               <pre className="whitespace-pre-wrap break-all text-xs leading-6 text-muted-foreground">
                 <code>{commonExamplePayload}</code>
               </pre>
@@ -323,9 +352,18 @@ X-Flare-Signature: sha256=...`}
               return (
                 <details
                   key={item.eventType}
-                  className="group border border-border/20 bg-muted/10"
+                  className={cn(
+                    "group border border-border/20 bg-muted/10",
+                    isFlare &&
+                      "overflow-hidden rounded-md border-border/50 bg-background/70",
+                  )}
                 >
-                  <summary className="flex list-none cursor-pointer items-center justify-between gap-4 px-4 py-4">
+                  <summary
+                    className={cn(
+                      "flex list-none cursor-pointer items-center justify-between gap-4 px-4 py-4",
+                      isFlare && "px-3 py-3 hover:bg-muted/30 sm:px-4",
+                    )}
+                  >
                     <div className="min-w-0 space-y-1">
                       <p className="text-sm font-medium text-foreground">
                         {WEBHOOK_EVENT_LABELS[item.eventType]}
@@ -340,8 +378,18 @@ X-Flare-Signature: sha256=...`}
                     <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
                   </summary>
 
-                  <div className="space-y-4 border-t border-border/20 px-4 py-4">
-                    <div className="overflow-x-auto border border-border/20">
+                  <div
+                    className={cn(
+                      "space-y-4 border-t border-border/20 px-4 py-4",
+                      isFlare && "border-border/40 px-3 py-3 sm:px-4",
+                    )}
+                  >
+                    <div
+                      className={cn(
+                        "overflow-x-auto border border-border/20",
+                        isFlare && "rounded-md border-border/40",
+                      )}
+                    >
                       <table className="w-full border-collapse text-left text-xs">
                         <thead className="bg-muted/20 text-muted-foreground">
                           <tr>
@@ -371,7 +419,13 @@ X-Flare-Signature: sha256=...`}
                       </table>
                     </div>
 
-                    <div className="border border-border/20 bg-background/40 p-4">
+                    <div
+                      className={cn(
+                        "border border-border/20 bg-background/40 p-4",
+                        isFlare &&
+                          "overflow-x-auto rounded-md border-border/40 bg-muted/20 p-3 sm:p-4",
+                      )}
+                    >
                       <pre className="whitespace-pre-wrap break-all text-xs leading-6 text-muted-foreground">
                         <code>{JSON.stringify(examplePayload, null, 2)}</code>
                       </pre>
@@ -408,7 +462,12 @@ function WebhookDocTip({
   }
   return (
     <div className="flex items-start gap-3">
-      <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-border/50 text-[10px] font-mono text-muted-foreground">
+      <span
+        className={cn(
+          "mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-border/50 text-[10px] font-mono text-muted-foreground",
+          isFlare && "font-sans font-medium",
+        )}
+      >
         {index}
       </span>
       <p className="text-sm leading-relaxed text-muted-foreground">

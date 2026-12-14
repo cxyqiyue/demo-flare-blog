@@ -3,9 +3,7 @@ import { asc, eq } from "drizzle-orm";
 import * as CategoryRepo from "./data/categories.data";
 import { z } from "zod";
 import * as CacheService from "@/features/cache/cache.service";
-import {
-  CategoriesTable,
-} from "@/lib/db/schema";
+import { CategoriesTable } from "@/lib/db/schema";
 import { purgeCDNCache } from "@/lib/invalidate";
 import {
   adminMiddleware,
@@ -40,6 +38,11 @@ export const getCategoriesAdminFn = createServerFn()
       .from(CategoriesTable)
       .orderBy(asc(CategoriesTable.name)),
   );
+
+/** Dedicated manager projection; keep the editor's id/name query independent. */
+export const getCategoriesManageFn = createServerFn()
+  .middleware([adminMiddleware])
+  .handler(({ context }) => CategoryRepo.getManageCategories(context.db));
 
 export const updateCategoryFn = createServerFn({ method: "POST" })
   .middleware([superAdminMiddleware])

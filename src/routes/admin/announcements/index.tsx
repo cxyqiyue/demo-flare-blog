@@ -41,7 +41,7 @@ function AnnouncementsAdminPage() {
 
   if (isFlare) {
     return (
-      <div className="space-y-5 pb-12">
+      <div className="flare-admin-page">
         <FlareAdminHeader
           title={m.announcements_admin_title()}
           description={m.announcements_admin_tag()}

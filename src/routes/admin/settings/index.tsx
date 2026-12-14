@@ -19,7 +19,7 @@ import {
   Webhook,
 } from "lucide-react";
 import type { ReactNode } from "react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { FormProvider, useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -197,20 +197,14 @@ function RouteComponent() {
     Route.useSearch(),
   );
   const navigate = Route.useNavigate();
-  const [localTab, setLocalTab] =
-    useState<(typeof tabItems)[number]["value"]>("site");
-  const activeTab = isFlare ? linkedSection : localTab;
+  const activeTab = linkedSection;
   const setActiveTab = (value: (typeof tabItems)[number]["value"]) => {
-    if (isFlare) {
-      void navigate({
-        search: (previous: z.infer<typeof SettingsSearchSchema>) => ({
-          ...previous,
-          section: value,
-        }),
-      });
-    } else {
-      setLocalTab(value);
-    }
+    void navigate({
+      search: (previous: z.infer<typeof SettingsSearchSchema>) => ({
+        ...previous,
+        section: value,
+      }),
+    });
   };
   const formRef = useRef<HTMLFormElement>(null);
   const tabsScrollRef = useRef<HTMLDivElement>(null);
@@ -736,7 +730,47 @@ function RouteComponent() {
               ref={tabsScrollRef}
               className="sticky top-0 z-40 w-full self-start overflow-x-auto no-scrollbar bg-(--fuwari-page-bg)/85 pt-0.5 pb-2 backdrop-blur-md lg:bg-transparent lg:pt-0 lg:pb-0 lg:overflow-visible lg:backdrop-blur-none"
             >
-              <TabsList className="min-w-max grow sm:min-w-0 sm:flex-wrap sm:max-w-full sm:justify-start lg:w-full lg:min-w-0 lg:flex-col lg:flex-wrap lg:justify-start lg:gap-1 lg:p-1.5 lg:shrink-0">
+              <TabsList
+                role="tablist"
+                aria-label={m.settings_header_title()}
+                onKeyDown={(event) => {
+                  if (
+                    ![
+                      "ArrowLeft",
+                      "ArrowRight",
+                      "ArrowUp",
+                      "ArrowDown",
+                      "Home",
+                      "End",
+                    ].includes(event.key)
+                  )
+                    return;
+                  const tabs = Array.from(
+                    event.currentTarget.querySelectorAll<HTMLButtonElement>(
+                      '[role="tab"]:not(:disabled)',
+                    ),
+                  );
+                  const index = tabs.indexOf(
+                    document.activeElement as HTMLButtonElement,
+                  );
+                  if (index < 0 || !tabs.length) return;
+                  event.preventDefault();
+                  const next =
+                    event.key === "Home"
+                      ? 0
+                      : event.key === "End"
+                        ? tabs.length - 1
+                        : (index +
+                            (["ArrowLeft", "ArrowUp"].includes(event.key)
+                              ? -1
+                              : 1) +
+                            tabs.length) %
+                          tabs.length;
+                  tabs[next]?.focus();
+                  tabs[next]?.click();
+                }}
+                className="min-w-max grow sm:min-w-0 sm:flex-wrap sm:max-w-full sm:justify-start lg:w-full lg:min-w-0 lg:flex-col lg:flex-wrap lg:justify-start lg:gap-1 lg:p-1.5 lg:shrink-0"
+              >
                 {tabItems.map(({ value, icon: Icon, label }) => (
                   <TabsTrigger
                     key={value}
@@ -865,7 +899,47 @@ function RouteComponent() {
         >
           <div className="sticky top-0 z-40 w-full self-start border-b border-border/20 bg-background/96 pt-0.5 pb-2 backdrop-blur-md shadow-[0_12px_30px_-24px_rgba(15,23,42,0.55)] lg:border-b-0 lg:bg-transparent lg:pt-0 lg:pb-0 lg:backdrop-blur-none lg:shadow-none">
             <div ref={tabsScrollRef} className="overflow-x-auto no-scrollbar">
-              <div className="mx-auto flex w-max flex-row justify-start rounded-2xl border border-border/25 bg-background/90 p-1.5 gap-1.5 transition-all duration-300 lg:w-full lg:min-w-0 lg:flex-col lg:justify-start lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0 lg:gap-1.5 lg:border-r lg:border-border/20 lg:pr-6">
+              <div
+                role="tablist"
+                aria-label={m.settings_header_title()}
+                onKeyDown={(event) => {
+                  if (
+                    ![
+                      "ArrowLeft",
+                      "ArrowRight",
+                      "ArrowUp",
+                      "ArrowDown",
+                      "Home",
+                      "End",
+                    ].includes(event.key)
+                  )
+                    return;
+                  const tabs = Array.from(
+                    event.currentTarget.querySelectorAll<HTMLButtonElement>(
+                      '[role="tab"]:not(:disabled)',
+                    ),
+                  );
+                  const index = tabs.indexOf(
+                    document.activeElement as HTMLButtonElement,
+                  );
+                  if (index < 0 || !tabs.length) return;
+                  event.preventDefault();
+                  const next =
+                    event.key === "Home"
+                      ? 0
+                      : event.key === "End"
+                        ? tabs.length - 1
+                        : (index +
+                            (["ArrowLeft", "ArrowUp"].includes(event.key)
+                              ? -1
+                              : 1) +
+                            tabs.length) %
+                          tabs.length;
+                  tabs[next]?.focus();
+                  tabs[next]?.click();
+                }}
+                className="mx-auto flex w-max flex-row justify-start rounded-2xl border border-border/25 bg-background/90 p-1.5 gap-1.5 transition-all duration-300 lg:w-full lg:min-w-0 lg:flex-col lg:justify-start lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0 lg:gap-1.5 lg:border-r lg:border-border/20 lg:pr-6"
+              >
                 {tabItems.map(({ value, icon: Icon, label }) => {
                   const isActive = activeTab === value;
 

@@ -9,7 +9,7 @@ import {
   Server,
   Trash2,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useFormContext } from "react-hook-form";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -26,7 +26,7 @@ import {
   type AiProviderInstance,
 } from "@/features/config/config.schema";
 import type { Result } from "@/lib/errors";
-import { isFuwari } from "@/lib/theme-mode";
+import { isFlare, isFuwari } from "@/lib/theme-mode";
 import { cn } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
 
@@ -69,6 +69,22 @@ function generateId(): string {
   }
 }
 
+function connectionTestInput(ai: SystemConfig["ai"]): TestAiConnectionInput {
+  const provider = ai?.providers?.find(
+    (item) => item.id === ai?.activeProviderId,
+  );
+  return ai?.activeProviderId && provider
+    ? {
+        category: "third-party",
+        providerId: provider.id,
+        compatType: provider.type,
+        baseUrl: provider.baseUrl,
+        apiKey: provider.apiKey,
+        model: provider.model,
+      }
+    : { category: "workers-ai" };
+}
+
 export function AiSettingsSection({
   testAiConnection,
 }: AiSettingsSectionProps) {
@@ -76,7 +92,37 @@ export function AiSettingsSection({
   const [echo, setEcho] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
 
-  const { register, setValue, watch } = useFormContext<SystemConfig>();
+  const { register, setValue, watch, getValues } =
+    useFormContext<SystemConfig>();
+  const requestRevisionRef = useRef(0);
+  const testPendingRef = useRef(false);
+  const connectionDraftRef = useRef(
+    JSON.stringify(connectionTestInput(getValues("ai"))),
+  );
+
+  useEffect(() => {
+    const updateConnectionDraft = () => {
+      const draft = JSON.stringify(connectionTestInput(getValues("ai")));
+      if (draft === connectionDraftRef.current) return;
+      connectionDraftRef.current = draft;
+      requestRevisionRef.current += 1;
+      testPendingRef.current = false;
+      setStatus("IDLE");
+      setEcho("");
+    };
+    updateConnectionDraft();
+    // Subscribe synchronously so even A → B → A invalidates A's first request.
+    const subscription = watch((_values, { name }) => {
+      if (!name || name === "ai" || name.startsWith("ai.")) {
+        updateConnectionDraft();
+      }
+    });
+    return () => {
+      subscription.unsubscribe();
+      requestRevisionRef.current += 1;
+      testPendingRef.current = false;
+    };
+  }, [getValues, watch]);
 
   const aiConfig = watch("ai");
   const activeProviderId = aiConfig?.activeProviderId;
@@ -89,14 +135,12 @@ export function AiSettingsSection({
   const handleSelectWorkersAi = () => {
     setValue("ai.workersAi", { enabled: true }, { shouldDirty: true });
     setValue("ai.activeProviderId", undefined, { shouldDirty: true });
-    setStatus("IDLE");
   };
 
   // ── 切换到第三方供应商 ──
   const handleSelectProvider = (id: string) => {
     setValue("ai.workersAi", { enabled: false }, { shouldDirty: true });
     setValue("ai.activeProviderId", id, { shouldDirty: true });
-    setStatus("IDLE");
   };
 
   // ── 新增第三方供应商 ──
@@ -140,27 +184,16 @@ export function AiSettingsSection({
 
   // ── 测试连接 ──
   const handleTest = async () => {
+    if (testPendingRef.current) return;
+    testPendingRef.current = true;
+    const revision = ++requestRevisionRef.current;
+    const data = connectionTestInput(getValues("ai"));
     setStatus("TESTING");
     setEcho("");
 
     try {
-      let result;
-      if (isUsingThirdParty && activeProvider) {
-        result = await testAiConnection({
-          data: {
-            category: "third-party",
-            providerId: activeProvider.id,
-            compatType: activeProvider.type,
-            baseUrl: activeProvider.baseUrl,
-            apiKey: activeProvider.apiKey,
-            model: activeProvider.model,
-          },
-        });
-      } else {
-        result = await testAiConnection({
-          data: { category: "workers-ai" },
-        });
-      }
+      const result = await testAiConnection({ data });
+      if (revision !== requestRevisionRef.current) return;
 
       if (!result.error) {
         setStatus("SUCCESS");
@@ -172,6 +205,7 @@ export function AiSettingsSection({
         });
       }
     } catch (error) {
+      if (revision !== requestRevisionRef.current) return;
       setStatus("ERROR");
       toast.error(m.settings_ai_test_error(), {
         description:
@@ -179,6 +213,9 @@ export function AiSettingsSection({
             ? error.message
             : m.settings_ai_unknown_error(),
       });
+    } finally {
+      if (revision === requestRevisionRef.current)
+        testPendingRef.current = false;
     }
   };
 
@@ -208,10 +245,25 @@ export function AiSettingsSection({
   }
 
   return (
-    <div className="space-y-12 animate-in fade-in slide-in-from-bottom-2 duration-700">
-      <div className="border border-border/30 bg-background/50 overflow-hidden divide-y divide-border/20">
+    <div
+      className={cn(
+        "space-y-12 animate-in fade-in slide-in-from-bottom-2 duration-700",
+        isFlare && "space-y-6 font-sans",
+      )}
+    >
+      <div
+        className={cn(
+          "border border-border/30 bg-background/50 overflow-hidden divide-y divide-border/20",
+          isFlare && "rounded-lg border-border/60 bg-card divide-border/50",
+        )}
+      >
         {/* ── 内置 Cloudflare AI ── */}
-        <div className="space-y-6 p-4 md:p-8">
+        <div
+          className={cn(
+            "space-y-6 p-4 md:p-8",
+            isFlare && "space-y-5 p-4 sm:p-5",
+          )}
+        >
           <div className="flex items-center gap-3 md:gap-4">
             <div className="rounded-sm bg-muted/40 p-2 shrink-0">
               <Cpu size={16} className="text-muted-foreground" />
@@ -229,8 +281,10 @@ export function AiSettingsSection({
           <button
             type="button"
             onClick={handleSelectWorkersAi}
+            aria-pressed={!isUsingThirdParty}
             className={cn(
               "w-full flex items-center justify-between border p-3 md:p-4 text-left transition-all",
+              isFlare && "rounded-md border-border/60 p-4",
               !isUsingThirdParty
                 ? "border-foreground bg-muted/20"
                 : "border-border/30 hover:border-border/60",
@@ -258,7 +312,12 @@ export function AiSettingsSection({
         </div>
 
         {/* ── 第三方 AI 供应商列表 ── */}
-        <div className="space-y-6 p-4 md:p-8">
+        <div
+          className={cn(
+            "space-y-6 p-4 md:p-8",
+            isFlare && "space-y-5 p-4 sm:p-5",
+          )}
+        >
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 md:gap-4 min-w-0">
               <div className="rounded-sm bg-muted/40 p-2 shrink-0">
@@ -282,7 +341,14 @@ export function AiSettingsSection({
                 const isActive = activeProviderId === p.id;
                 const isExpanded = editingId === p.id;
                 return (
-                  <div key={p.id} className="border border-border/30">
+                  <div
+                    key={p.id}
+                    className={cn(
+                      "border border-border/30",
+                      isFlare &&
+                        "overflow-hidden rounded-lg border-border/60 bg-card/40",
+                    )}
+                  >
                     {/* 供应商头部 */}
                     <div className="flex items-center gap-2 md:gap-3 p-3 md:p-4">
                       <button
@@ -292,6 +358,7 @@ export function AiSettingsSection({
                             ? handleSelectWorkersAi()
                             : handleSelectProvider(p.id)
                         }
+                        aria-pressed={isActive}
                         className="flex items-center gap-2 md:gap-3 flex-1 min-w-0 text-left"
                       >
                         <div
@@ -312,13 +379,28 @@ export function AiSettingsSection({
                           </p>
                         </div>
                       </button>
-                      <span className="hidden sm:inline text-[10px] font-mono px-2 py-0.5 rounded bg-muted/50 text-muted-foreground shrink-0">
+                      <span
+                        className={cn(
+                          "hidden sm:inline text-[10px] font-mono px-2 py-0.5 rounded bg-muted/50 text-muted-foreground shrink-0",
+                          isFlare &&
+                            "rounded-md bg-muted px-2.5 py-1 text-xs font-sans font-medium",
+                        )}
+                      >
                         {COMPAT_TYPE_LABELS[p.type]}
                       </span>
                       <button
                         type="button"
                         onClick={() => setEditingId(isExpanded ? null : p.id)}
-                        className="shrink-0 p-1.5 text-muted-foreground hover:text-foreground transition-colors"
+                        aria-expanded={isExpanded}
+                        aria-label={
+                          isExpanded
+                            ? m.common_collapse()
+                            : m.common_expand_all()
+                        }
+                        className={cn(
+                          "shrink-0 p-1.5 text-muted-foreground hover:text-foreground transition-colors",
+                          isFlare && "rounded-md",
+                        )}
                       >
                         <svg
                           className={cn(
@@ -340,7 +422,11 @@ export function AiSettingsSection({
                       <button
                         type="button"
                         onClick={() => handleDeleteProvider(p.id)}
-                        className="shrink-0 p-1.5 text-muted-foreground hover:text-red-500 transition-colors"
+                        aria-label={m.navigation_admin_delete()}
+                        className={cn(
+                          "shrink-0 p-1.5 text-muted-foreground hover:text-red-500 transition-colors",
+                          isFlare && "rounded-md",
+                        )}
                       >
                         <Trash2 size={14} />
                       </button>
@@ -348,7 +434,12 @@ export function AiSettingsSection({
 
                     {/* 展开的配置表单 */}
                     {isExpanded && (
-                      <div className="border-t border-border/20 p-3 md:p-4 space-y-4 bg-muted/5">
+                      <div
+                        className={cn(
+                          "border-t border-border/20 p-3 md:p-4 space-y-4 bg-muted/5",
+                          isFlare && "space-y-5 bg-muted/20 p-4 sm:p-5",
+                        )}
+                      >
                         <div className="space-y-4">
                           <label className="text-xs text-muted-foreground">
                             {m.settings_ai_provider_name_label()}
@@ -358,7 +449,11 @@ export function AiSettingsSection({
                             onChange={(e) =>
                               updateProvider(p.id, "name", e.target.value)
                             }
-                            className="w-full rounded-none border border-border/30 bg-muted/10 px-3 md:px-4 py-4 md:py-5 text-sm text-foreground"
+                            className={cn(
+                              "w-full rounded-none border border-border/30 bg-muted/10 px-3 md:px-4 py-4 md:py-5 text-sm text-foreground",
+                              isFlare &&
+                                "rounded-md border-border/60 bg-background px-3 py-2.5",
+                            )}
                           />
                         </div>
                         <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
@@ -372,7 +467,11 @@ export function AiSettingsSection({
                                 updateProvider(p.id, "baseUrl", e.target.value)
                               }
                               placeholder={`https://...`}
-                              className="w-full rounded-none border border-border/30 bg-muted/10 px-3 md:px-4 py-4 md:py-5 text-sm text-foreground"
+                              className={cn(
+                                "w-full rounded-none border border-border/30 bg-muted/10 px-3 md:px-4 py-4 md:py-5 text-sm text-foreground",
+                                isFlare &&
+                                  "rounded-md border-border/60 bg-background px-3 py-2.5 font-mono",
+                              )}
                             />
                           </div>
                           <div className="space-y-4">
@@ -385,7 +484,11 @@ export function AiSettingsSection({
                                 updateProvider(p.id, "model", e.target.value)
                               }
                               placeholder="gpt-4o-mini"
-                              className="w-full rounded-none border border-border/30 bg-muted/10 px-3 md:px-4 py-4 md:py-5 text-sm text-foreground"
+                              className={cn(
+                                "w-full rounded-none border border-border/30 bg-muted/10 px-3 md:px-4 py-4 md:py-5 text-sm text-foreground",
+                                isFlare &&
+                                  "rounded-md border-border/60 bg-background px-3 py-2.5",
+                              )}
                             />
                           </div>
                         </div>
@@ -402,7 +505,11 @@ export function AiSettingsSection({
                                 updateProvider(p.id, "apiKey", e.target.value)
                               }
                               placeholder="sk-..."
-                              className="w-full rounded-none border border-border/30 bg-muted/10 px-3 md:px-4 py-4 md:py-5 text-sm text-foreground pr-10"
+                              className={cn(
+                                "w-full rounded-none border border-border/30 bg-muted/10 px-3 md:px-4 py-4 md:py-5 text-sm text-foreground pr-10",
+                                isFlare &&
+                                  "rounded-md border-border/60 bg-background px-3 py-2.5 font-mono",
+                              )}
                             />
                             <KeyRound
                               size={14}
@@ -427,7 +534,10 @@ export function AiSettingsSection({
                 variant="outline"
                 size="sm"
                 onClick={() => handleAddProvider(type)}
-                className="rounded-none border-border/30 text-xs font-mono"
+                className={cn(
+                  "rounded-none border-border/30 text-xs font-mono",
+                  isFlare && "min-h-10 rounded-md px-3 font-sans text-sm",
+                )}
               >
                 <Plus size={12} className="mr-2" />
                 {COMPAT_TYPE_LABELS[type]}
@@ -437,7 +547,12 @@ export function AiSettingsSection({
         </div>
 
         {/* ── Blog Writing Skill ── */}
-        <div className="space-y-6 p-4 md:p-8">
+        <div
+          className={cn(
+            "space-y-6 p-4 md:p-8",
+            isFlare && "space-y-5 p-4 sm:p-5",
+          )}
+        >
           <div className="flex items-center gap-3 md:gap-4">
             <div className="rounded-sm bg-muted/40 p-2 shrink-0">
               <PenLine size={16} className="text-muted-foreground" />
@@ -464,8 +579,10 @@ export function AiSettingsSection({
                       shouldDirty: true,
                     });
                   }}
+                  aria-pressed={isActive}
                   className={cn(
                     "flex items-start gap-2 md:gap-3 border p-3 md:p-4 text-left transition-all",
+                    isFlare && "rounded-md border-border/60 p-4",
                     isActive
                       ? "border-foreground bg-muted/20"
                       : "border-border/30 hover:border-border/60",
@@ -494,7 +611,12 @@ export function AiSettingsSection({
         </div>
 
         {/* ── Writing Instructions ── */}
-        <div className="space-y-6 p-4 md:p-8">
+        <div
+          className={cn(
+            "space-y-6 p-4 md:p-8",
+            isFlare && "space-y-5 p-4 sm:p-5",
+          )}
+        >
           <div className="flex items-center gap-3 md:gap-4">
             <div className="rounded-sm bg-muted/40 p-2 shrink-0">
               <PenLine size={16} className="text-muted-foreground" />
@@ -514,14 +636,28 @@ export function AiSettingsSection({
               rows={7}
               placeholder={m.settings_ai_writing_instructions_ph()}
               {...register("ai.writingInstructions")}
-              className="w-full rounded-none border border-border/30 bg-muted/10 px-4 py-3 text-sm leading-relaxed text-foreground placeholder:text-muted-foreground/40 focus-visible:border-border/60 focus-visible:ring-1 focus-visible:ring-foreground/10"
+              className={cn(
+                "w-full rounded-none border border-border/30 bg-muted/10 px-4 py-3 text-sm leading-relaxed text-foreground placeholder:text-muted-foreground/40 focus-visible:border-border/60 focus-visible:ring-1 focus-visible:ring-foreground/10",
+                isFlare && "rounded-md border-border/60 bg-background",
+              )}
             />
           </div>
         </div>
 
         {/* ── Test Toolbar ── */}
-        <div className="flex flex-col items-center justify-between gap-4 bg-muted/10 p-4 sm:p-6 sm:px-10 sm:flex-row">
-          <div className="flex items-center gap-4 md:gap-6">
+        <div
+          className={cn(
+            "flex flex-col items-center justify-between gap-4 bg-muted/10 p-4 sm:p-6 sm:px-10 sm:flex-row",
+            isFlare &&
+              "items-stretch rounded-lg bg-muted/30 p-4 sm:p-5 md:flex-row md:items-center md:px-5",
+          )}
+        >
+          <div
+            className={cn(
+              "flex items-center gap-4 md:gap-6",
+              isFlare && "min-w-0 flex-wrap gap-x-4 gap-y-2",
+            )}
+          >
             <div className="flex items-center gap-2 md:gap-3">
               <div
                 className={cn(
@@ -535,7 +671,12 @@ export function AiSettingsSection({
                         : "bg-muted-foreground/20",
                 )}
               />
-              <span className="text-xs md:text-sm font-serif font-medium text-foreground">
+              <span
+                className={cn(
+                  "text-xs md:text-sm font-serif font-medium text-foreground",
+                  isFlare && "font-sans text-sm",
+                )}
+              >
                 {status === "SUCCESS"
                   ? m.settings_ai_test_success()
                   : status === "ERROR"
@@ -548,7 +689,12 @@ export function AiSettingsSection({
 
             <span className="hidden h-4 w-px bg-border/30 md:block" />
 
-            <p className="hidden text-xs text-muted-foreground md:block">
+            <p
+              className={cn(
+                "hidden text-xs text-muted-foreground md:block",
+                isFlare && "block leading-5 md:block",
+              )}
+            >
               {status === "IDLE"
                 ? m.settings_ai_test_hint_idle()
                 : m.settings_ai_test_hint_current()}
@@ -562,6 +708,8 @@ export function AiSettingsSection({
             disabled={status === "TESTING" || !canTest}
             className={cn(
               "h-9 md:h-10 rounded-none border-border/50 px-6 md:px-8 text-[10px] font-mono uppercase tracking-[0.2em] transition-all hover:bg-background",
+              isFlare &&
+                "min-h-10 rounded-md px-4 text-sm font-sans normal-case tracking-normal",
               !canTest ? "cursor-not-allowed opacity-30" : "text-foreground",
             )}
           >
@@ -578,11 +726,31 @@ export function AiSettingsSection({
       </div>
 
       {status === "SUCCESS" && echo && (
-        <div className="border border-emerald-500/20 bg-emerald-500/5 p-6">
-          <p className="text-xs font-mono uppercase tracking-widest text-emerald-600">
+        <div
+          role="status"
+          aria-live="polite"
+          className={cn(
+            "border border-emerald-500/20 bg-emerald-500/5 p-6",
+            isFlare && "rounded-lg p-4 sm:p-5",
+          )}
+        >
+          <p
+            className={cn(
+              "text-xs font-mono uppercase tracking-widest text-emerald-600",
+              isFlare &&
+                "text-sm font-sans font-medium normal-case tracking-normal",
+            )}
+          >
             {m.settings_ai_test_echo()}
           </p>
-          <p className="mt-2 font-serif italic text-foreground/80">{echo}</p>
+          <p
+            className={cn(
+              "mt-2 font-serif italic text-foreground/80",
+              isFlare && "break-words font-sans text-sm leading-6 not-italic",
+            )}
+          >
+            {echo}
+          </p>
         </div>
       )}
     </div>

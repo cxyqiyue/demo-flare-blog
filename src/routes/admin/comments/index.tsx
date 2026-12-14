@@ -84,10 +84,10 @@ function CommentAdminPage() {
           description={m.comments_admin_tag()}
         />
         <FlareAdminPanel>
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex min-w-0 flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
             <nav
               aria-label={m.comments_th_status()}
-              className="flex flex-wrap gap-2"
+              className="flex max-w-full flex-wrap gap-2"
             >
               {tabs.map((tab) => (
                 <button
@@ -101,14 +101,16 @@ function CommentAdminPage() {
                 </button>
               ))}
             </nav>
-            <Input
-              type="search"
-              aria-label={m.comments_admin_search()}
-              placeholder={m.comments_admin_search()}
-              value={searchInput}
-              onChange={(event) => setSearchInput(event.target.value)}
-              className="lg:max-w-72"
-            />
+            <label className="w-full min-w-0 lg:max-w-72">
+              <Input
+                type="search"
+                aria-label={m.comments_admin_search()}
+                placeholder={m.comments_admin_search()}
+                value={searchInput}
+                onChange={(event) => setSearchInput(event.target.value)}
+                className="w-full min-w-0"
+              />
+            </label>
           </div>
         </FlareAdminPanel>
         <FlareAdminPanel>
@@ -250,7 +252,47 @@ function FuwariCommentAdminPage({
         </div>
 
         <Tabs value={status} onValueChange={handleStatusChange}>
-          <TabsList className="no-scrollbar">
+          <TabsList
+            role="tablist"
+            aria-label={m.comments_th_status()}
+            onKeyDown={(event) => {
+              if (
+                ![
+                  "ArrowLeft",
+                  "ArrowRight",
+                  "ArrowUp",
+                  "ArrowDown",
+                  "Home",
+                  "End",
+                ].includes(event.key)
+              )
+                return;
+              const tabs = Array.from(
+                event.currentTarget.querySelectorAll<HTMLButtonElement>(
+                  '[role="tab"]:not(:disabled)',
+                ),
+              );
+              const index = tabs.indexOf(
+                document.activeElement as HTMLButtonElement,
+              );
+              if (index < 0 || !tabs.length) return;
+              event.preventDefault();
+              const next =
+                event.key === "Home"
+                  ? 0
+                  : event.key === "End"
+                    ? tabs.length - 1
+                    : (index +
+                        (["ArrowLeft", "ArrowUp"].includes(event.key)
+                          ? -1
+                          : 1) +
+                        tabs.length) %
+                      tabs.length;
+              tabs[next]?.focus();
+              tabs[next]?.click();
+            }}
+            className="no-scrollbar"
+          >
             {tabs.map((tab) => (
               <TabsTrigger key={tab.key} value={tab.key}>
                 {tab.label}

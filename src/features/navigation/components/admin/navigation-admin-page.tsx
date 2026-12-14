@@ -1,3 +1,4 @@
+import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -6,6 +7,7 @@ import { getNavigationOwnerAccountsFn } from "@/features/navigation/api/navigati
 import {
   FlareAdminHeader,
   FlareAdminPanel,
+  FlareAdminState,
 } from "@/features/theme/themes/flare/components/admin/page";
 import { isFlare, isFuwari } from "@/lib/theme-mode";
 import { cn } from "@/lib/utils";
@@ -26,7 +28,13 @@ export function NavigationAdminPage() {
   const myId = session?.user.id;
 
   // 仅超管需要账号列表来切换查看账号；普通管理员始终管理自己账号
-  const { data: ownerAccounts, isPending: accountsPending } = useQuery({
+  const {
+    data: ownerAccounts,
+    isPending: accountsPending,
+    isError: accountsError,
+    isFetching: accountsFetching,
+    refetch: refetchAccounts,
+  } = useQuery({
     queryKey: ["navigation", "owner-accounts"],
     queryFn: () => getNavigationOwnerAccountsFn(),
     enabled: isSuperAdmin,
@@ -47,11 +55,12 @@ export function NavigationAdminPage() {
           description={m.navigation_admin_tag()}
           actions={
             isSuperAdmin ? (
-              <label className="flex items-center gap-2 text-sm">
-                <span className="text-muted-foreground">
+              <label className="flex min-w-0 flex-col gap-1 text-sm sm:flex-row sm:items-center">
+                <span className="shrink-0 text-muted-foreground">
                   {m.navigation_admin_account_label()}
                 </span>
                 <Select
+                  disabled={accountsPending && !ownerAccounts}
                   value={selectedOwnerId ?? "__self__"}
                   onChange={(event) =>
                     setSelectedOwnerId(
@@ -86,6 +95,24 @@ export function NavigationAdminPage() {
             ) : undefined
           }
         />
+        {isSuperAdmin && accountsError ? (
+          <FlareAdminState
+            error
+            busy={accountsFetching}
+            title={m.request_error_unknown_title()}
+            description={m.error_desc()}
+            action={
+              <Button
+                type="button"
+                variant="outline"
+                disabled={accountsFetching}
+                onClick={() => void refetchAccounts()}
+              >
+                {m.error_retry()}
+              </Button>
+            }
+          />
+        ) : null}
         <FlareAdminPanel>
           <nav className="flex flex-wrap gap-2">
             {tabs.map((tab) => (

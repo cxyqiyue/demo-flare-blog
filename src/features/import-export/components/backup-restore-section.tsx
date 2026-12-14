@@ -23,6 +23,7 @@ import {
 } from "@/features/import-export/queries/import-export.queries";
 import { getExportDownloadUrl } from "@/features/import-export/utils/download-url";
 import { ms } from "@/lib/duration";
+import { isFlare } from "@/lib/theme-mode";
 import { m } from "@/paraglide/messages";
 
 const EXPORT_TOAST_ID = "export-progress";
@@ -54,7 +55,13 @@ function ImportToastResult({
     <div className="space-y-4 mt-2.5">
       {hasSuccess && (
         <div className="border-l-2 border-emerald-500 pl-3.5 py-0.5 space-y-1.5">
-          <div className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-semibold text-xs uppercase tracking-wider">
+          <div
+            className={
+              isFlare
+                ? "flex items-center gap-1.5 text-sm font-medium text-emerald-700 dark:text-emerald-400"
+                : "flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-semibold text-xs uppercase tracking-wider"
+            }
+          >
             <CheckCircle2 size={13} strokeWidth={2.5} />
             <span>
               {m.settings_restore_result_success_count({
@@ -66,7 +73,11 @@ function ImportToastResult({
             {succeeded.slice(0, 3).map((p) => (
               <li
                 key={p.slug}
-                className="text-[11px] text-muted-foreground/90 truncate leading-relaxed"
+                className={
+                  isFlare
+                    ? "break-words text-xs text-muted-foreground leading-relaxed"
+                    : "text-[11px] text-muted-foreground/90 truncate leading-relaxed"
+                }
               >
                 {p.title}
                 <span className="opacity-40 font-mono ml-1.5 text-[9px]">
@@ -87,7 +98,13 @@ function ImportToastResult({
 
       {hasFailure && (
         <div className="border-l-2 border-red-500 pl-3.5 py-0.5 space-y-1.5">
-          <div className="flex items-center gap-1.5 text-red-500 font-semibold text-xs uppercase tracking-wider">
+          <div
+            className={
+              isFlare
+                ? "flex items-center gap-1.5 text-sm font-medium text-red-700 dark:text-red-400"
+                : "flex items-center gap-1.5 text-red-500 font-semibold text-xs uppercase tracking-wider"
+            }
+          >
             <XCircle size={13} strokeWidth={2.5} />
             <span>
               {m.settings_restore_result_failed_count({ count: failed.length })}
@@ -97,7 +114,11 @@ function ImportToastResult({
             {failed.slice(0, 3).map((p) => (
               <li
                 key={p.title}
-                className="text-[11px] text-muted-foreground/90 truncate leading-relaxed"
+                className={
+                  isFlare
+                    ? "break-words text-xs text-muted-foreground leading-relaxed"
+                    : "text-[11px] text-muted-foreground/90 truncate leading-relaxed"
+                }
               >
                 {p.title}
                 <span className="text-red-400/50 font-medium ml-1.5 italic">
@@ -118,7 +139,13 @@ function ImportToastResult({
 
       {hasWarning && (
         <div className="border-l-2 border-amber-500 pl-3.5 py-0.5 space-y-1.5">
-          <div className="flex items-center gap-1.5 text-amber-600 dark:text-amber-500 font-semibold text-xs uppercase tracking-wider">
+          <div
+            className={
+              isFlare
+                ? "flex items-center gap-1.5 text-sm font-medium text-amber-700 dark:text-amber-400"
+                : "flex items-center gap-1.5 text-amber-600 dark:text-amber-500 font-semibold text-xs uppercase tracking-wider"
+            }
+          >
             <AlertTriangle size={13} strokeWidth={2.5} />
             <span>
               {m.settings_restore_result_warning_count({
@@ -130,7 +157,11 @@ function ImportToastResult({
             {warnings.slice(0, 3).map((w, i) => (
               <li
                 key={i}
-                className="text-[11px] text-muted-foreground/90 leading-relaxed italic"
+                className={
+                  isFlare
+                    ? "break-words text-xs text-muted-foreground leading-relaxed"
+                    : "text-[11px] text-muted-foreground/90 leading-relaxed italic"
+                }
               >
                 {w}
               </li>
@@ -378,15 +409,37 @@ export function BackupRestoreSection() {
   }, [importProgress, importTaskId]);
 
   return (
-    <div className="space-y-12 animate-in fade-in duration-1000">
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-10">
-        <div className="space-y-6 border border-border/30 bg-background/50 p-8">
+    <div
+      className={
+        isFlare ? "space-y-6" : "space-y-12 animate-in fade-in duration-1000"
+      }
+    >
+      <div
+        className={
+          isFlare
+            ? "grid min-w-0 grid-cols-1 gap-4 min-[1200px]:grid-cols-2"
+            : "grid grid-cols-1 xl:grid-cols-2 gap-10"
+        }
+      >
+        <div
+          className={
+            isFlare
+              ? "min-w-0 space-y-5 rounded-lg border border-border/60 bg-card p-4 sm:p-5"
+              : "space-y-6 border border-border/30 bg-background/50 p-8"
+          }
+        >
           <div className="flex items-center gap-4">
             <div className="rounded-sm bg-muted/40 p-3">
               <Database size={20} className="text-muted-foreground" />
             </div>
             <div className="space-y-1">
-              <h4 className="text-lg font-serif font-medium text-foreground tracking-tight">
+              <h4
+                className={
+                  isFlare
+                    ? "text-base font-semibold text-foreground"
+                    : "text-lg font-serif font-medium text-foreground tracking-tight"
+                }
+              >
                 {m.settings_maintenance_backup_title()}
               </h4>
               <p className="text-sm text-muted-foreground">
@@ -399,13 +452,17 @@ export function BackupRestoreSection() {
             {m.settings_maintenance_backup_desc_long()}
           </p>
 
-          <div className="space-y-6 pt-4">
-            <div className="flex gap-4">
+          <div className={isFlare ? "space-y-4 pt-2" : "space-y-6 pt-4"}>
+            <div className="flex min-w-0 gap-4">
               <Button
                 type="button"
                 onClick={handleExport}
                 disabled={isExporting || startExport.isPending}
-                className="h-11 w-full gap-3 rounded-none bg-foreground px-6 font-mono text-[10px] uppercase tracking-[0.2em] text-background transition-all hover:opacity-90 disabled:opacity-50"
+                className={
+                  isFlare
+                    ? "h-10 w-full gap-2 rounded-md bg-foreground px-4 text-sm font-medium text-background transition-opacity hover:opacity-90 disabled:opacity-50"
+                    : "h-11 w-full gap-3 rounded-none bg-foreground px-6 font-mono text-[10px] uppercase tracking-[0.2em] text-background transition-all hover:opacity-90 disabled:opacity-50"
+                }
               >
                 {isExporting ? (
                   <Loader2 size={14} className="animate-spin" />
@@ -420,20 +477,33 @@ export function BackupRestoreSection() {
           </div>
         </div>
 
-        <div className="space-y-6 border border-border/30 bg-background/50 p-8">
+        <div
+          className={
+            isFlare
+              ? "min-w-0 space-y-5 rounded-lg border border-border/60 bg-card p-4 sm:p-5"
+              : "space-y-6 border border-border/30 bg-background/50 p-8"
+          }
+        >
           <div className="flex items-start gap-4">
             <div className="rounded-sm bg-muted/40 p-3">
               <Upload size={20} className="text-muted-foreground" />
             </div>
             <div className="min-w-0 flex-1 space-y-1">
               <div className="flex items-center gap-2">
-                <h4 className="text-lg font-serif font-medium text-foreground tracking-tight">
+                <h4
+                  className={
+                    isFlare
+                      ? "text-base font-semibold text-foreground"
+                      : "text-lg font-serif font-medium text-foreground tracking-tight"
+                  }
+                >
                   {m.settings_maintenance_restore_title()}
                 </h4>
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <button
                       type="button"
+                      aria-label={m.settings_restore_tooltip_title()}
                       className="text-muted-foreground/40 transition-colors hover:text-muted-foreground"
                     >
                       <Info size={14} />
@@ -482,7 +552,11 @@ export function BackupRestoreSection() {
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={isImporting || uploadMutation.isPending}
-                className="h-11 w-full gap-3 rounded-none bg-foreground px-6 font-mono text-[10px] uppercase tracking-[0.2em] text-background transition-all hover:opacity-90 disabled:opacity-50"
+                className={
+                  isFlare
+                    ? "h-10 w-full gap-2 rounded-md bg-foreground px-4 text-sm font-medium text-background transition-opacity hover:opacity-90 disabled:opacity-50"
+                    : "h-11 w-full gap-3 rounded-none bg-foreground px-6 font-mono text-[10px] uppercase tracking-[0.2em] text-background transition-all hover:opacity-90 disabled:opacity-50"
+                }
               >
                 {uploadMutation.isPending || isImporting ? (
                   <Loader2 size={14} className="animate-spin" />

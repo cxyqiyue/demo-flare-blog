@@ -1,4 +1,3 @@
-import { AvatarImage } from "@/components/ui/avatar-image";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import type { JSONContent } from "@tiptap/react";
@@ -13,6 +12,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { AdminPagination } from "@/components/admin/admin-pagination";
 import { useAdminBatchSelection } from "@/components/admin/use-admin-batch-selection";
+import { AvatarImage } from "@/components/ui/avatar-image";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import ConfirmationModal from "@/components/ui/confirmation-modal";
@@ -233,8 +233,8 @@ export const CommentModerationTable = ({
             }
           />
         ) : null}
-        <div className="flare-admin-batch-bar">
-          <label className="mr-auto flex items-center gap-2 text-sm">
+        <div className="flare-admin-batch-bar flex min-w-0 flex-wrap items-center gap-2">
+          <label className="mr-auto flex min-w-0 flex-1 basis-full items-center gap-2 text-sm sm:basis-auto">
             <Checkbox
               disabled={isBatchPending}
               checked={allSelected}
@@ -286,7 +286,7 @@ export const CommentModerationTable = ({
               data-selected={selectedIds.has(comment.id)}
               className="flare-admin-list-row grid min-w-0 gap-3 lg:grid-cols-[12rem_minmax(0,1fr)_auto]"
             >
-              <div className="flex flex-wrap items-center gap-3 lg:content-start">
+              <div className="flex min-w-0 flex-wrap items-center gap-3 lg:content-start">
                 <Checkbox
                   disabled={isBatchPending}
                   checked={selectedIds.has(comment.id)}
@@ -299,7 +299,7 @@ export const CommentModerationTable = ({
                 <span className="text-xs text-muted-foreground">
                   {formatDate(comment.createdAt)}
                 </span>
-                <StatusBadge status={comment.status} />
+                <FlareStatusBadge status={comment.status} />
               </div>
               <div className="min-w-0 space-y-2">
                 <ExpandableContent
@@ -307,7 +307,7 @@ export const CommentModerationTable = ({
                   maxLines={3}
                   className="break-words text-sm leading-6"
                 />
-                <div className="flex flex-col gap-1 text-xs leading-5 text-muted-foreground">
+                <div className="min-w-0 flex flex-col gap-1 text-xs leading-5 text-muted-foreground [overflow-wrap:anywhere]">
                   {comment.post ? (
                     <Link
                       to="/post/$slug"
@@ -348,18 +348,18 @@ export const CommentModerationTable = ({
                     </Link>
                   ) : null}
                   {comment.replyToUser ? (
-                    <span>
+                    <span className="break-words [overflow-wrap:anywhere]">
                       {m.comments_reply_to()} @{comment.replyToUser.name}
                     </span>
                   ) : null}
                   {comment.aiReason ? (
-                    <span className="text-orange-600 dark:text-orange-400">
+                    <span className="break-words text-orange-600 dark:text-orange-400 [overflow-wrap:anywhere]">
                       {m.comments_ai_flag({ reason: comment.aiReason })}
                     </span>
                   ) : null}
                 </div>
               </div>
-              <div className="flex items-start justify-end">
+              <div className="flex min-w-0 flex-wrap items-start justify-start gap-2 sm:justify-end">
                 <CommentModerationActions
                   disabled={isBatchPending}
                   commentId={comment.id}
@@ -456,6 +456,9 @@ export const CommentModerationTable = ({
       <div className="hidden md:grid grid-cols-12 gap-4 px-4 py-2 border-b border-border/30 items-center bg-muted/5">
         <div className="col-span-1 flex justify-center">
           <Checkbox
+            aria-label={m.comments_batch_selected({
+              count: response.items.length,
+            })}
             disabled={isBatchPending}
             checked={allSelected}
             onCheckedChange={handleSelectAll}
@@ -491,6 +494,7 @@ export const CommentModerationTable = ({
             <div className="hidden md:grid grid-cols-12 gap-4 px-4 py-6 items-start hover:bg-accent/5 transition-colors">
               <div className="col-span-1 flex justify-center pt-1">
                 <Checkbox
+                  aria-label={`${m.comments_th_content()} #${comment.id}`}
                   disabled={isBatchPending}
                   checked={selectedIds.has(comment.id)}
                   onCheckedChange={() => handleSelectOne(comment.id)}
@@ -508,29 +512,33 @@ export const CommentModerationTable = ({
                       image: comment.user.image || null,
                     }}
                   >
-                    <div className="flex items-center gap-3 cursor-pointer group/user overflow-hidden">
-                      <div className="w-8 h-8 rounded-none bg-muted/20 flex items-center justify-center border border-border/30 shrink-0">
+                    <button
+                      type="button"
+                      aria-label={comment.user.name}
+                      className="flex w-full items-center gap-3 cursor-pointer group/user overflow-hidden text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                    >
+                      <span className="w-8 h-8 rounded-none bg-muted/20 flex items-center justify-center border border-border/30 shrink-0">
                         {comment.user.image ? (
                           <AvatarImage
                             src={comment.user.image}
                             className="w-full h-full object-cover"
                             alt={comment.user.name}
-                           />
+                          />
                         ) : (
                           <span className="text-[10px] font-mono">
                             {comment.user.name.slice(0, 1)}
                           </span>
                         )}
-                      </div>
-                      <div className="min-w-0 space-y-0.5">
-                        <div className="text-xs font-serif font-medium truncate group-hover/user:text-foreground transition-colors">
+                      </span>
+                      <span className="block min-w-0 space-y-0.5">
+                        <span className="block text-xs font-serif font-medium truncate group-hover/user:text-foreground transition-colors">
                           {comment.user.name}
-                        </div>
-                        <div className="text-[9px] font-mono text-muted-foreground uppercase tracking-widest">
+                        </span>
+                        <span className="block text-[9px] font-mono text-muted-foreground uppercase tracking-widest">
                           {formatDate(comment.createdAt).split(" ")[0]}
-                        </div>
-                      </div>
-                    </div>
+                        </span>
+                      </span>
+                    </button>
                   </UserHoverCard>
                 ) : (
                   <div className="flex items-center gap-3 overflow-hidden">
@@ -654,6 +662,7 @@ export const CommentModerationTable = ({
               <div className="flex justify-between items-start">
                 <div className="flex items-center gap-4">
                   <Checkbox
+                    aria-label={`${m.comments_th_content()} #${comment.id}`}
                     disabled={isBatchPending}
                     checked={selectedIds.has(comment.id)}
                     onCheckedChange={() => handleSelectOne(comment.id)}
@@ -665,7 +674,7 @@ export const CommentModerationTable = ({
                         <AvatarImage
                           src={comment.user.image}
                           className="w-full h-full object-cover"
-                         />
+                        />
                       ) : (
                         <span className="text-[10px] font-mono">
                           {comment.user?.name.slice(0, 1)}
@@ -785,6 +794,31 @@ export const CommentModerationTable = ({
   );
 };
 
+function FlareStatusBadge({ status }: { status: CommentStatus }) {
+  const labels: Record<CommentStatus, string> = {
+    published: m.comments_status_published(),
+    pending: m.comments_status_pending(),
+    verifying: m.comments_status_verifying(),
+    blocked: m.comments_status_blocked(),
+    deleted: m.comments_status_deleted(),
+  };
+  const styles: Record<CommentStatus, string> = {
+    published: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
+    pending: "bg-amber-500/10 text-amber-700 dark:text-amber-400",
+    verifying: "bg-blue-500/10 text-blue-700 dark:text-blue-400",
+    blocked: "bg-red-500/10 text-red-700 dark:text-red-400",
+    deleted: "bg-muted text-muted-foreground",
+  };
+
+  return (
+    <span
+      className={`inline-flex max-w-full items-center rounded-full px-2.5 py-1 text-xs font-medium leading-5 ${styles[status]}`}
+    >
+      {labels[status]}
+    </span>
+  );
+}
+
 const StatusBadge = ({ status }: { status: string }) => {
   const labels: Record<string, string> = {
     published: m.comments_status_published(),
@@ -853,9 +887,9 @@ function FuwariStatusBadge({ status }: { status: CommentStatus }) {
 
   const styles: Record<CommentStatus, string> = {
     published: "bg-(--fuwari-primary)/10 text-(--fuwari-primary)",
-    pending: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
+    pending: "bg-amber-500/10 text-amber-800 dark:text-amber-400",
     verifying: "bg-blue-500/10 text-blue-600 dark:text-blue-400",
-    blocked: "bg-red-500/10 text-red-600 dark:text-red-400",
+    blocked: "bg-red-500/10 text-red-700 dark:text-red-400",
     deleted: "bg-(--fuwari-btn-regular-bg) fuwari-text-50",
   };
 
@@ -983,6 +1017,9 @@ function FuwariCommentModerationTable({
         <div className="hidden md:grid grid-cols-12 gap-4 px-1 py-3 items-center border-b border-(--fuwari-input-border)">
           <div className="col-span-1 flex justify-center">
             <Checkbox
+              aria-label={m.comments_batch_selected({
+                count: response.items.length,
+              })}
               disabled={isBatchPending}
               checked={allSelected}
               onCheckedChange={handleSelectAll}
@@ -1018,6 +1055,7 @@ function FuwariCommentModerationTable({
               <div className="hidden md:grid grid-cols-12 gap-4 px-1 py-5 items-start">
                 <div className="col-span-1 flex justify-center pt-1">
                   <Checkbox
+                    aria-label={`${m.comments_th_content()} #${comment.id}`}
                     disabled={isBatchPending}
                     checked={selectedIds.has(comment.id)}
                     onCheckedChange={() => handleSelectOne(comment.id)}
@@ -1034,29 +1072,33 @@ function FuwariCommentModerationTable({
                         image: comment.user.image || null,
                       }}
                     >
-                      <div className="flex items-center gap-3 cursor-pointer group/user overflow-hidden">
-                        <div className="w-9 h-9 rounded-xl bg-(--fuwari-btn-regular-bg) flex items-center justify-center overflow-hidden shrink-0">
+                      <button
+                        type="button"
+                        aria-label={comment.user.name}
+                        className="flex w-full items-center gap-3 cursor-pointer group/user overflow-hidden text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                      >
+                        <span className="w-9 h-9 rounded-xl bg-(--fuwari-btn-regular-bg) flex items-center justify-center overflow-hidden shrink-0">
                           {comment.user.image ? (
                             <AvatarImage
                               src={comment.user.image}
                               className="w-full h-full object-cover"
                               alt={comment.user.name}
-                             />
+                            />
                           ) : (
                             <span className="text-xs font-bold fuwari-text-50">
                               {comment.user.name.slice(0, 1)}
                             </span>
                           )}
-                        </div>
-                        <div className="min-w-0 space-y-0.5">
-                          <div className="text-sm font-bold fuwari-text-90 truncate group-hover/user:text-(--fuwari-primary) transition-colors">
+                        </span>
+                        <span className="block min-w-0 space-y-0.5">
+                          <span className="block text-sm font-bold fuwari-text-90 truncate group-hover/user:text-(--fuwari-primary) transition-colors">
                             {comment.user.name}
-                          </div>
-                          <div className="text-xs fuwari-text-30">
+                          </span>
+                          <span className="block text-xs fuwari-text-75">
                             {formatDate(comment.createdAt).split(" ")[0]}
-                          </div>
-                        </div>
-                      </div>
+                          </span>
+                        </span>
+                      </button>
                     </UserHoverCard>
                   ) : (
                     <div className="flex items-center gap-3 overflow-hidden">
@@ -1069,7 +1111,7 @@ function FuwariCommentModerationTable({
                         <div className="text-sm font-bold fuwari-text-50 truncate">
                           {m.comments_item_unknown_user()}
                         </div>
-                        <div className="text-xs fuwari-text-30">
+                        <div className="text-xs fuwari-text-75">
                           {formatDate(comment.createdAt).split(" ")[0]}
                         </div>
                       </div>
@@ -1099,9 +1141,7 @@ function FuwariCommentModerationTable({
                         }}
                         className="text-xs fuwari-text-50 hover:text-(--fuwari-primary) transition-colors flex items-center gap-2 group/post"
                       >
-                        <span className="opacity-40 group-hover/post:opacity-100 transition-opacity">
-                          {m.comments_jump_to()}
-                        </span>
+                        <span>{m.comments_jump_to()}</span>
                         <span className="truncate max-w-50">
                           {comment.post.title}
                         </span>
@@ -1118,9 +1158,7 @@ function FuwariCommentModerationTable({
                         }}
                         className="text-xs fuwari-text-50 hover:text-(--fuwari-primary) transition-colors flex items-center gap-2 group/moment"
                       >
-                        <span className="opacity-40 group-hover/moment:opacity-100 transition-opacity">
-                          {m.comments_jump_to()}
-                        </span>
+                        <span>{m.comments_jump_to()}</span>
                         <span>{m.comments_moment_notification_title()}</span>
                       </Link>
                     )}
@@ -1134,17 +1172,13 @@ function FuwariCommentModerationTable({
                         }}
                         className="text-xs fuwari-text-50 hover:text-(--fuwari-primary) transition-colors flex items-center gap-2 group/about"
                       >
-                        <span className="opacity-40 group-hover/about:opacity-100 transition-opacity">
-                          {m.comments_jump_to()}
-                        </span>
+                        <span>{m.comments_jump_to()}</span>
                         <span>{m.comments_about_target()}</span>
                       </Link>
                     )}
                     {comment.replyToUser && (
                       <div className="text-xs fuwari-text-50 flex items-center gap-2">
-                        <span className="opacity-40">
-                          {m.comments_reply_to()}
-                        </span>
+                        <span>{m.comments_reply_to()}</span>
                         <span>@{comment.replyToUser.name}</span>
                       </div>
                     )}
@@ -1179,6 +1213,7 @@ function FuwariCommentModerationTable({
                 <div className="flex justify-between items-start">
                   <div className="flex items-center gap-4">
                     <Checkbox
+                      aria-label={`${m.comments_th_content()} #${comment.id}`}
                       disabled={isBatchPending}
                       checked={selectedIds.has(comment.id)}
                       onCheckedChange={() => handleSelectOne(comment.id)}
@@ -1190,7 +1225,7 @@ function FuwariCommentModerationTable({
                             src={comment.user.image}
                             className="w-full h-full object-cover"
                             alt={comment.user?.name}
-                           />
+                          />
                         ) : (
                           <span className="text-xs font-bold fuwari-text-50">
                             {comment.user?.name.slice(0, 1)}
@@ -1201,7 +1236,7 @@ function FuwariCommentModerationTable({
                         <div className="text-sm font-bold fuwari-text-90">
                           {comment.user?.name}
                         </div>
-                        <div className="text-xs fuwari-text-30">
+                        <div className="text-xs fuwari-text-75">
                           {formatDate(comment.createdAt).split(" ")[0]}
                         </div>
                       </div>
@@ -1228,7 +1263,7 @@ function FuwariCommentModerationTable({
                       }}
                       className="truncate hover:text-(--fuwari-primary) transition-colors"
                     >
-                      <span className="opacity-40">{m.comments_jump_to()}</span>
+                      <span>{m.comments_jump_to()}</span>
                       {comment.post.title}
                     </Link>
                   )}
@@ -1243,7 +1278,7 @@ function FuwariCommentModerationTable({
                       }}
                       className="truncate hover:text-(--fuwari-primary) transition-colors"
                     >
-                      <span className="opacity-40">{m.comments_jump_to()}</span>
+                      <span>{m.comments_jump_to()}</span>
                       {m.comments_moment_notification_title()}
                     </Link>
                   )}
@@ -1257,16 +1292,14 @@ function FuwariCommentModerationTable({
                       }}
                       className="truncate hover:text-(--fuwari-primary) transition-colors"
                     >
-                      <span className="opacity-40">{m.comments_jump_to()}</span>
+                      <span>{m.comments_jump_to()}</span>
                       {m.comments_about_target()}
                     </Link>
                   )}
                   {comment.replyToUser && (
                     <div>
-                      <span className="opacity-40">
-                        {m.comments_reply_to()}
-                      </span>
-                      @{comment.replyToUser.name}
+                      <span>{m.comments_reply_to()}</span>@
+                      {comment.replyToUser.name}
                     </div>
                   )}
                   {comment.aiReason && (

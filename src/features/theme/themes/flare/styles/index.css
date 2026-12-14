@@ -109,10 +109,7 @@
   outline-offset: 3px;
 }
 
-/* ── Floating navigation ───────────────────────────────────────────────────
-   The bar floats over the banner without a plate of its own; its entries sit
-   on translucent glass pills. Once the page has scrolled past the intro the
-   bar condenses onto a frosted plate so the links stay legible. */
+/* The same continuous navigation surface is used before and after scroll. */
 .flare-nav-link {
   display: inline-flex;
   align-items: center;
@@ -124,81 +121,39 @@
   border-radius: var(--flare-radius-chip);
   font-size: 0.875rem;
   font-weight: 600;
-  color: rgb(255 255 255 / 0.94);
-  background: var(--flare-nav-glass);
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.18);
-  backdrop-filter: blur(14px) saturate(1.6);
-  -webkit-backdrop-filter: blur(14px) saturate(1.6);
+  color: hsl(var(--muted-foreground));
   transition:
     background-color 180ms ease,
-    color 180ms ease,
-    box-shadow 180ms ease;
+    color 180ms ease;
 }
-
 .flare-nav-desktop {
   min-width: 0;
   max-width: 55%;
   overflow-x: auto;
   scrollbar-width: thin;
 }
-.flare-nav[data-on-banner="true"] :is(.flare-nav-brand, .flare-nav-controls) {
-  background: var(--flare-nav-glass);
-  border-radius: var(--flare-radius-chip);
-  backdrop-filter: blur(14px) saturate(1.6);
-  -webkit-backdrop-filter: blur(14px) saturate(1.6);
-}
-
 .flare-nav-link:hover {
-  background: var(--flare-nav-glass-strong);
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.3);
-}
-
-.flare-nav[data-on-banner="false"] .flare-nav-link {
-  color: hsl(var(--muted-foreground));
-  background: transparent;
-  box-shadow: none;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-}
-
-.flare-nav[data-on-banner="false"] .flare-nav-link:hover {
   color: hsl(var(--foreground));
   background: var(--flare-tonal-bg-hover);
-  box-shadow: none;
 }
-
-.flare-nav[data-on-banner="false"] .flare-nav-link[data-status="active"] {
+.flare-nav-link[data-status="active"] {
   color: hsl(var(--foreground));
   background: var(--flare-tonal-bg-active);
 }
-
-/* The frosted plate the bar condenses onto once the intro is scrolled past,
-   and the menu panel that opens from it. */
 .flare-nav-plate {
-  background: color-mix(in oklab, var(--flare-surface) 86%, transparent);
+  background: var(--flare-surface-elevated);
   box-shadow: var(--flare-shadow-float);
-  backdrop-filter: blur(20px) saturate(1.6);
-  -webkit-backdrop-filter: blur(20px) saturate(1.6);
 }
-
 .flare-nav-controls button {
   border-radius: var(--flare-radius-chip);
+  color: hsl(var(--muted-foreground));
   transition:
     color 180ms ease,
     background-color 180ms ease;
 }
-
-.flare-nav[data-on-banner="true"]
-  .flare-nav-controls
-  button:not([role="menuitemradio"]) {
-  color: rgb(255 255 255 / 0.92);
-}
-
-.flare-nav[data-on-banner="true"]
-  .flare-nav-controls
-  button:not([role="menuitemradio"]):hover {
-  color: #fff;
-  background: rgb(255 255 255 / 0.14);
+.flare-nav-controls button:hover {
+  color: hsl(var(--foreground));
+  background: var(--flare-tonal-bg-hover);
 }
 
 /* The reading column stays the same width from the title to the last card. */
@@ -206,7 +161,8 @@
   position: relative;
   min-width: 0;
 }
-.flare-layout[data-reading="true"] {
+.flare-layout[data-reading="true"],
+.flare-layout[data-moments="true"] {
   width: min(100%, var(--flare-reading-width));
   margin-inline: auto;
 }
@@ -814,12 +770,7 @@ html {
 .flare-reading-cue:hover {
   background: rgb(0 0 0 / 0.5);
 }
-.flare-first-screen :is(a, button):focus-visible,
-.flare-nav[data-on-banner="true"]
-  :is(.flare-nav-brand, .flare-nav-link):focus-visible,
-.flare-nav[data-on-banner="true"]
-  .flare-nav-controls
-  :is(a, button:not([role="menuitemradio"])):focus-visible {
+.flare-first-screen :is(a, button):focus-visible {
   outline-color: #fff;
 }
 .flare-first-screen nav a {
@@ -1112,8 +1063,6 @@ html {
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
-  .flare-nav[data-on-banner="true"] :is(.flare-nav-brand, .flare-nav-controls),
-  .flare-nav[data-on-banner="true"] .flare-nav-link,
   .flare-reading-cue,
   .flare-reading-cue:hover,
   .flare-first-screen nav a,
@@ -1136,7 +1085,7 @@ html {
     --foreground: 240 10% 3.9%;
 
     --muted: 240 4.8% 95.9%;
-    --muted-foreground: 240 3.8% 46.1%;
+    --muted-foreground: 240 4% 40%;
 
     --popover: 0 0% 100%;
     --popover-foreground: 240 10% 3.9%;
@@ -1192,8 +1141,8 @@ html {
 
     --ring: 240 4.9% 83.9%;
 
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 0 0% 98%;
+    --destructive: 0 85% 75%;
+    --destructive-foreground: 0 30% 12%;
 
     --warning: 48 96% 89%;
     --warning-foreground: 38 92% 50%;
@@ -1545,13 +1494,49 @@ sup a[href^="#fn-"] {
   animation: highlight-flash 1.5s cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards;
 }
 
+/* Auxiliary text keeps its full contrast on both elevated and tonal surfaces. */
+:is(.flare-shell, .flare-admin) [class*="text-muted-foreground/"] {
+  color: hsl(var(--muted-foreground));
+}
+
 /* Shared Flare form controls */
-.flare-select-trigger { min-height: 2.75rem; font-family: var(--font-sans); font-size: .875rem; line-height: 1.5; font-weight: 500; letter-spacing: normal; text-transform: none; }
-.flare-select-trigger:disabled { opacity: 1; color: hsl(var(--muted-foreground)); background: hsl(var(--muted)); }
+.flare-select-trigger {
+  min-height: 2.75rem;
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
+  line-height: 1.5;
+  font-weight: 500;
+  letter-spacing: normal;
+  text-transform: none;
+}
+.flare-select-trigger:disabled {
+  opacity: 1;
+  color: hsl(var(--muted-foreground));
+  background: hsl(var(--muted));
+}
 
 /* Flare content editing */
-.flare-content-editor { font-family: var(--font-sans); font-size: 1rem; line-height: 1.7; }
-.flare-content-editor :is(.tiptap, textarea) { font-family: var(--font-sans); font-size: 1rem; line-height: 1.75; padding: 1rem; }
-.flare-content-editor :is(.tiptap pre, .tiptap code) { font-family: var(--font-mono); }
-.flare-content-editor button { font-size: .875rem; letter-spacing: normal; text-transform: none; }
-.flare-content-editor [title] { min-height: 2.75rem; min-width: 2.75rem; border-radius: .75rem; }
+.flare-content-editor {
+  font-family: var(--font-sans);
+  font-size: 1rem;
+  line-height: 1.7;
+}
+.flare-content-editor :is(.tiptap, textarea) {
+  font-family: var(--font-sans);
+  font-size: 1rem;
+  line-height: 1.75;
+  padding: 1rem;
+}
+.flare-content-editor :is(.tiptap pre, .tiptap code) {
+  font-family: var(--font-mono);
+}
+.flare-content-editor button {
+  font-size: 0.875rem;
+  letter-spacing: normal;
+  text-transform: none;
+}
+.flare-content-editor [title] {
+  min-height: 2.75rem;
+  min-width: 2.75rem;
+  border-radius: 0.75rem;
+}

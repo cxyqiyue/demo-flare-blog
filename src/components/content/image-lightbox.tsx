@@ -2,6 +2,7 @@ import { X } from "lucide-react";
 import { type RefObject, useRef } from "react";
 import { createPortal } from "react-dom";
 import { useDialogLifecycle } from "@/hooks/use-dialog-lifecycle";
+import { useImageReferrerPolicy } from "@/lib/image-request-policy";
 import { m } from "@/paraglide/messages";
 
 interface ImageLightboxProps {
@@ -19,6 +20,7 @@ export function ImageLightbox({
   onClose,
   returnFocusRef,
 }: ImageLightboxProps) {
+  const imageReferrerPolicy = useImageReferrerPolicy(src);
   const panelRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   useDialogLifecycle(
@@ -53,6 +55,7 @@ export function ImageLightbox({
       <img
         src={src}
         alt={alt}
+        referrerPolicy={imageReferrerPolicy}
         draggable={false}
         onContextMenu={(event) => event.preventDefault()}
         className="pointer-events-none relative z-10 max-h-[calc(100vh-5rem)] max-w-[calc(100vw-2rem)] select-none object-contain sm:max-h-[calc(100vh-6rem)] sm:max-w-[calc(100vw-4rem)]"

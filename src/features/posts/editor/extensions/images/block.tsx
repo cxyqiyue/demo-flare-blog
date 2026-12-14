@@ -2,6 +2,7 @@ import type { NodeViewProps } from "@tiptap/react";
 import { NodeViewWrapper } from "@tiptap/react";
 import { Loader2 } from "lucide-react";
 import { useMemo } from "react";
+import { useImageReferrerPolicy } from "@/lib/image-request-policy";
 import { m } from "@/paraglide/messages";
 
 export function ImageBlock({
@@ -10,6 +11,7 @@ export function ImageBlock({
   selected,
 }: NodeViewProps) {
   const src = node.attrs.src;
+  const referrerPolicy = useImageReferrerPolicy(src || "");
   const isUploading = useMemo(() => src?.startsWith("blob:"), [src]);
   const isPortrait = !!(
     node.attrs.width &&
@@ -44,6 +46,7 @@ export function ImageBlock({
         >
           <img
             src={src}
+            referrerPolicy={referrerPolicy}
             alt={node.attrs.alt}
             className={`${
               isPortrait

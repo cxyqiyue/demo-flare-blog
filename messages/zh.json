@@ -748,6 +748,7 @@
   "admin_sidebar_close_navigation": "关闭导航",
   "admin_sidebar_dashboard": "概览",
   "admin_sidebar_posts": "文章管理",
+  "admin_sidebar_categories": "分类管理",
   "admin_sidebar_tags": "标签管理",
   "admin_sidebar_skills": "技能",
   "admin_sidebar_media": "媒体库",
@@ -2759,11 +2760,21 @@
   "admin_categories_save": "保存分类",
   "admin_categories_create": "新增分类",
   "admin_categories_load_failed": "加载失败，重试",
-  "admin_categories_public_post_count": "{count} 篇公开文章",
+  "admin_categories_no_match": "没有符合搜索条件的分类。",
+  "admin_categories_assigned_post_count": [
+    {
+      "declarations": [
+        "input count"
+      ],
+      "match": {
+        "count=*": "当前编辑关联：{count} 篇文章"
+      }
+    }
+  ],
   "admin_categories_rename": "重命名",
   "admin_categories_delete": "删除",
   "admin_categories_delete_title": "删除分类",
-  "admin_categories_delete_message": "删除“{name}”后，{count} 篇公开文章将失去该分类，文章内容仍会保留。",
+  "admin_categories_delete_message": "删除“{name}”将移除 {count} 篇文章的当前编辑分类。现有公开快照保持不变，直到这些文章再次发布。",
   "admin_categories_delete_confirm": "删除分类",
   "admin_categories_duplicate_name": "分类名称已存在",
   "settings_tab_storage": "存储",

@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { FlareDialog } from "@/components/ui/flare-dialog";
 import { useResendAnnouncement } from "@/features/announcements/hooks/use-announcement-actions";
 import { announcementDeliveriesQuery } from "@/features/announcements/queries";
+import { FlareAdminState } from "@/features/theme/themes/flare/components/admin/page";
 import { isFlare, isFuwari } from "@/lib/theme-mode";
 import { m } from "@/paraglide/messages";
 
@@ -103,27 +104,42 @@ function AnnouncementDeliveriesModalInternal({
             {m.announcements_actions_resend()}
           </Button>
         </div>
+        {deliveriesQuery.isError ? (
+          <FlareAdminState
+            error
+            busy={deliveriesQuery.isFetching}
+            title={m.error_title()}
+            description={m.error_desc()}
+            action={
+              <Button
+                type="button"
+                variant="outline"
+                disabled={deliveriesQuery.isFetching}
+                onClick={() => void deliveriesQuery.refetch()}
+              >
+                {m.error_retry()}
+              </Button>
+            }
+          />
+        ) : null}
         {deliveriesQuery.isLoading ? (
-          <p role="status" className="flex justify-center py-12">
-            <Loader2 size={20} className="animate-spin" />
-          </p>
-        ) : deliveriesQuery.isError ? (
-          <p role="alert" className="py-6 text-sm text-destructive">
-            投递记录加载失败，请关闭后重试。
-          </p>
+          <FlareAdminState busy title={m.media_grid_loading()} />
         ) : !deliveries.length ? (
-          <p className="py-12 text-center text-sm text-muted-foreground">
-            {m.announcements_empty_detail()}
-          </p>
+          !deliveriesQuery.isError ? (
+            <FlareAdminState title={m.announcements_empty_detail()} />
+          ) : null
         ) : (
-          <ul className="space-y-3">
+          <ul
+            className="min-w-0 space-y-3"
+            aria-busy={deliveriesQuery.isFetching}
+          >
             {deliveries.map((delivery) => (
               <li
                 key={delivery.id}
-                className="flex flex-wrap items-center gap-3 rounded-xl border border-border p-4"
+                className="flex min-w-0 flex-wrap items-center gap-3 rounded-xl border border-border p-4"
               >
                 <div className="min-w-0 flex-1 basis-44">
-                  <p className="break-words text-sm font-medium">
+                  <p className="break-words text-sm font-medium [overflow-wrap:anywhere]">
                     {delivery.userName ?? "—"}
                   </p>
                   <p className="mt-1 break-all text-sm text-muted-foreground">

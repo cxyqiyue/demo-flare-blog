@@ -222,11 +222,19 @@ describe.each([
   it("closes the old folder rename session when its committed result has a cleanup warning", async () => {
     probe.theme = theme;
     probe.renameFolder.mockImplementation(
-      (_payload, callbacks: { onSettled: (result: unknown) => void }) => {
-        callbacks.onSettled({
+      (
+        _payload,
+        callbacks: {
+          onSuccess?: (result: unknown) => void;
+          onSettled: (result: unknown) => void;
+        },
+      ) => {
+        const result = {
           data: { key: "new/", cleanupError: "MEDIA_SOURCE_DELETE_FAILED" },
           error: null,
-        });
+        };
+        callbacks.onSuccess?.(result);
+        callbacks.onSettled(result);
       },
     );
     render(createElement(MediaLibrary));

@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import ConfirmationModal from "@/components/ui/confirmation-modal";
 import { invalidateSiteCacheFn } from "@/features/cache/cache.api";
+import { isFlare } from "@/lib/theme-mode";
 import { m } from "@/paraglide/messages";
 
 export function CacheMaintenance() {
@@ -24,14 +25,30 @@ export function CacheMaintenance() {
     );
   };
   return (
-    <div className="flex flex-col overflow-hidden border border-border/30 bg-background/50">
-      <div className="flex-1 p-8 space-y-6">
+    <div
+      className={
+        isFlare
+          ? "flex min-w-0 flex-col overflow-hidden rounded-lg border border-border/60 bg-card"
+          : "flex flex-col overflow-hidden border border-border/30 bg-background/50"
+      }
+    >
+      <div
+        className={
+          isFlare ? "flex-1 space-y-5 p-4 sm:p-5" : "flex-1 p-8 space-y-6"
+        }
+      >
         <div className="flex items-center gap-4">
           <div className="rounded-sm bg-red-500/10 p-3">
             <Flame size={20} className="text-red-500/70" />
           </div>
           <div className="space-y-1">
-            <h4 className="text-lg font-serif font-medium text-foreground tracking-tight">
+            <h4
+              className={
+                isFlare
+                  ? "text-base font-semibold text-foreground"
+                  : "text-lg font-serif font-medium text-foreground tracking-tight"
+              }
+            >
               {m.settings_maintenance_cache_title()}
             </h4>
             <p className="text-sm text-muted-foreground leading-relaxed">
@@ -45,11 +62,19 @@ export function CacheMaintenance() {
         </p>
       </div>
 
-      <div className="px-8 pb-8 mt-auto">
+      <div
+        className={
+          isFlare ? "mt-auto px-4 pb-4 sm:px-5 sm:pb-5" : "px-8 pb-8 mt-auto"
+        }
+      >
         <Button
           type="button"
           onClick={() => setIsModalOpen(true)}
-          className="h-10 w-full gap-3 rounded-none bg-red-600 px-4 font-mono text-[10px] uppercase tracking-[0.2em] text-white transition-all hover:bg-red-700"
+          className={
+            isFlare
+              ? "h-10 w-full gap-2 rounded-md bg-red-600 px-4 text-sm font-medium text-white transition-colors hover:bg-red-700"
+              : "h-10 w-full gap-3 rounded-none bg-red-600 px-4 font-mono text-[10px] uppercase tracking-[0.2em] text-white transition-all hover:bg-red-700"
+          }
         >
           <Trash2 size={12} />
           {m.settings_maintenance_cache_btn()}

@@ -5,6 +5,7 @@ import {
   BookOpenCheck,
   Compass,
   FileText,
+  FolderTree,
   Image as ImageIcon,
   KeyRound,
   LayoutDashboard,
@@ -34,7 +35,7 @@ interface NavItem {
   icon: React.ElementType;
   label: string;
   exact: boolean;
-  /** 仅超级管理员可见的后台模块；普通管理员在后台只保留文章管理与导航管理 */
+  /** 仅超级管理员可见的后台模块；分类只读入口对普通管理员保留。 */
   superAdminOnly?: boolean;
 }
 
@@ -77,6 +78,12 @@ export function SideBar({
       path: "/admin/posts",
       icon: FileText,
       label: m.admin_sidebar_posts(),
+      exact: false,
+    },
+    {
+      path: "/admin/categories",
+      icon: FolderTree,
+      label: m.admin_sidebar_categories(),
       exact: false,
     },
     {
@@ -136,7 +143,7 @@ export function SideBar({
     },
   ] satisfies Array<NavItem>;
 
-  // 普通管理员在后台只保留：仪表盘、文章管理、导航管理
+  // 普通管理员可读取分类；分类写操作仍由服务端限制为超级管理员。
   const isSuper = user?.isSuperAdmin === true;
   const visibleNavItems = navItems.filter(
     (item) => isSuper || !item.superAdminOnly,
@@ -252,7 +259,7 @@ export function SideBar({
                     src={user.image}
                     alt={user.name}
                     className="w-full h-full object-cover"
-                   />
+                  />
                 ) : (
                   <User size={14} className="text-muted-foreground" />
                 )}
@@ -341,7 +348,7 @@ function FuwariSidebar({
                 src={user.image}
                 alt={user.name || ""}
                 className="w-full h-full object-cover"
-               />
+              />
             ) : (
               <User size={20} className="fuwari-text-50" />
             )}
@@ -547,6 +554,7 @@ function FlareSidebar({
             paths: [
               "/admin",
               "/admin/posts",
+              "/admin/categories",
               "/admin/tags",
               "/admin/skills",
               "/admin/media",
@@ -653,7 +661,7 @@ function FlareSidebar({
                 src={user.image}
                 alt={user.name || ""}
                 className="h-full w-full object-cover"
-               />
+              />
             ) : (
               <User size={14} className="text-muted-foreground" />
             )}

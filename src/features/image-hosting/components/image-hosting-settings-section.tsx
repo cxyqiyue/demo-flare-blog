@@ -14,7 +14,7 @@ import {
   Trash2,
   TriangleAlert,
 } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useFormContext } from "react-hook-form";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -34,7 +34,7 @@ import {
   type TestImageHostingConnectionInput,
 } from "@/features/image-hosting/image-hosting.schema";
 import type { Result } from "@/lib/errors";
-import { isFuwari } from "@/lib/theme-mode";
+import { isFlare, isFuwari } from "@/lib/theme-mode";
 import { cn } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
 
@@ -129,8 +129,10 @@ function generateId(): string {
   }
 }
 
-const INPUT_CLASS =
-  "w-full rounded-none border border-border/30 bg-muted/10 px-4 py-5 text-sm text-foreground transition-all focus-visible:border-border/60 focus-visible:ring-1 focus-visible:ring-foreground/10";
+const INPUT_CLASS = cn(
+  "w-full rounded-none border border-border/30 bg-muted/10 px-4 py-5 text-sm text-foreground transition-all focus-visible:border-border/60 focus-visible:ring-1 focus-visible:ring-foreground/10",
+  isFlare && "rounded-md border-border/60 bg-background px-3 py-2.5 font-sans",
+);
 
 function SizeLimitWarning({ text }: { text: string }) {
   if (isFuwari) {
@@ -142,7 +144,12 @@ function SizeLimitWarning({ text }: { text: string }) {
     );
   }
   return (
-    <p className="flex items-start gap-2 text-xs text-red-500">
+    <p
+      className={cn(
+        "flex items-start gap-2 text-xs text-red-500",
+        isFlare && "rounded-md bg-red-500/5 px-3 py-2 leading-5",
+      )}
+    >
       <TriangleAlert size={13} className="mt-0.5 shrink-0" />
       <span>{text}</span>
     </p>
@@ -158,7 +165,12 @@ function NoLimitHint() {
     );
   }
   return (
-    <p className="text-xs text-muted-foreground">
+    <p
+      className={cn(
+        "text-xs text-muted-foreground",
+        isFlare && "font-sans leading-5",
+      )}
+    >
       {m.settings_image_hosting_no_limit_hint()}
     </p>
   );
@@ -197,8 +209,13 @@ function MaxFileSizeField({
     );
   }
   return (
-    <div className="space-y-4">
-      <label className="text-sm text-muted-foreground">
+    <div className={cn("space-y-4", isFlare && "space-y-3")}>
+      <label
+        className={cn(
+          "text-sm text-muted-foreground",
+          isFlare && "font-sans font-medium text-foreground/80",
+        )}
+      >
         {m.settings_image_hosting_field_max_file_size_label()}
       </label>
       <Input
@@ -252,8 +269,15 @@ function MbNumberField({
     );
   }
   return (
-    <div className="space-y-3">
-      <label className="text-sm text-muted-foreground">{label}</label>
+    <div className={cn("space-y-3", isFlare && "space-y-2")}>
+      <label
+        className={cn(
+          "text-sm text-muted-foreground",
+          isFlare && "font-sans font-medium text-foreground/80",
+        )}
+      >
+        {label}
+      </label>
       <Input
         type="number"
         min={1}
@@ -308,8 +332,10 @@ function OptionButtons<T extends string>({
           key={option.id}
           type="button"
           onClick={() => onChange(option.id)}
+          aria-pressed={value === option.id}
           className={cn(
             "rounded-none border px-3 py-1.5 text-xs transition-colors",
+            isFlare && "min-h-10 rounded-md px-3 font-sans text-sm",
             value === option.id
               ? "border-foreground/40 bg-foreground text-background"
               : "border-border/30 bg-muted/10 text-muted-foreground hover:bg-muted/20",
@@ -343,11 +369,26 @@ function ChannelGuide({
     );
   }
   return (
-    <details className="group border border-border/20 bg-muted/5">
-      <summary className="cursor-pointer list-none px-4 py-3 text-sm text-muted-foreground transition-colors hover:bg-muted/10 [&::-webkit-details-marker]:hidden">
+    <details
+      className={cn(
+        "group border border-border/20 bg-muted/5",
+        isFlare && "overflow-hidden rounded-lg border-border/60 bg-card/40",
+      )}
+    >
+      <summary
+        className={cn(
+          "cursor-pointer list-none px-4 py-3 text-sm text-muted-foreground transition-colors hover:bg-muted/10 [&::-webkit-details-marker]:hidden",
+          isFlare && "font-sans text-sm hover:bg-muted/30",
+        )}
+      >
         <span className="text-foreground">{title}</span>
       </summary>
-      <div className="space-y-2 border-t border-border/20 px-4 py-4 text-xs leading-relaxed text-muted-foreground">
+      <div
+        className={cn(
+          "space-y-2 border-t border-border/20 px-4 py-4 text-xs leading-relaxed text-muted-foreground",
+          isFlare && "border-border/40 text-sm leading-6",
+        )}
+      >
         {children}
       </div>
     </details>
@@ -410,7 +451,12 @@ function StatusLabel({ status }: { status: ConnectionStatus }) {
     );
   }
   return (
-    <span className="text-xs md:text-sm font-serif font-medium text-foreground">
+    <span
+      className={cn(
+        "text-xs md:text-sm font-serif font-medium text-foreground",
+        isFlare && "font-sans text-sm",
+      )}
+    >
       {text}
     </span>
   );
@@ -465,12 +511,28 @@ function TestToolbar({
   }
 
   return (
-    <div className="flex flex-col items-center justify-between gap-3 bg-muted/10 p-3 sm:p-4 sm:flex-row">
-      <div className="flex items-center gap-2 md:gap-3">
+    <div
+      className={cn(
+        "flex flex-col items-center justify-between gap-3 bg-muted/10 p-3 sm:p-4 sm:flex-row",
+        isFlare &&
+          "items-stretch rounded-lg bg-muted/30 p-4 sm:flex-row sm:items-center",
+      )}
+    >
+      <div
+        className={cn(
+          "flex items-center gap-2 md:gap-3",
+          isFlare && "min-w-0 flex-wrap gap-x-3 gap-y-2",
+        )}
+      >
         <StatusDot status={status} />
         <StatusLabel status={status} />
         <span className="hidden h-4 w-px bg-border/30 md:block" />
-        <p className="hidden text-xs text-muted-foreground md:block">
+        <p
+          className={cn(
+            "hidden text-xs text-muted-foreground md:block",
+            isFlare && "block min-w-0 break-words leading-5 md:block",
+          )}
+        >
           {hintOverride ??
             (status === "IDLE"
               ? m.settings_image_hosting_test_hint_idle()
@@ -484,6 +546,8 @@ function TestToolbar({
         disabled={status === "TESTING" || !canTest}
         className={cn(
           "h-8 md:h-9 rounded-none border-border/50 px-5 md:px-6 text-[10px] font-mono uppercase tracking-[0.2em] transition-all hover:bg-background",
+          isFlare &&
+            "min-h-10 rounded-md px-4 text-sm font-sans normal-case tracking-normal",
           !canTest ? "cursor-not-allowed opacity-30" : "text-foreground",
         )}
       >
@@ -512,11 +576,29 @@ function EchoBlock({ url }: { url: string }) {
     );
   }
   return (
-    <div className="border border-emerald-500/20 bg-emerald-500/5 p-4 md:p-6">
-      <p className="text-xs font-mono uppercase tracking-widest text-emerald-600">
+    <div
+      role="status"
+      aria-live="polite"
+      className={cn(
+        "border border-emerald-500/20 bg-emerald-500/5 p-4 md:p-6",
+        isFlare && "rounded-lg p-4 sm:p-5",
+      )}
+    >
+      <p
+        className={cn(
+          "text-xs font-mono uppercase tracking-widest text-emerald-600",
+          isFlare &&
+            "text-sm font-sans font-medium normal-case tracking-normal",
+        )}
+      >
         {m.settings_image_hosting_test_echo()}
       </p>
-      <p className="mt-2 break-all font-serif text-sm text-foreground/80">
+      <p
+        className={cn(
+          "mt-2 break-all font-serif text-sm text-foreground/80",
+          isFlare && "font-mono leading-6",
+        )}
+      >
         {url}
       </p>
     </div>
@@ -620,9 +702,31 @@ export function ImageHostingSettingsSection({
 
   const [editingApiId, setEditingApiId] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<ProviderId | null>(null);
+  const s3RequestVersion = useRef(0);
+
+  useEffect(() => {
+    const subscription = watch((_, { name }) => {
+      if (
+        !name ||
+        name === "imageHosting" ||
+        name === "imageHosting.activeProvider" ||
+        name === "imageHosting.s3" ||
+        name.startsWith("imageHosting.s3.")
+      ) {
+        s3RequestVersion.current += 1;
+        setS3Status("IDLE");
+        setS3Echo("");
+      }
+    });
+    return () => {
+      subscription.unsubscribe();
+      s3RequestVersion.current += 1;
+    };
+  }, [watch]);
 
   // ── Select Provider ──
   const selectProvider = (id: ProviderId | null) => {
+    setExpandedId(null);
     setValue("imageHosting.activeProvider", id, { shouldDirty: true });
     // Clear old enabled flags for backward compatibility
     setValue("imageHosting.r2Native.articleEnabled", false, {
@@ -683,6 +787,7 @@ export function ImageHostingSettingsSection({
 
   // ── Test S3 ──
   const handleTestS3 = async () => {
+    const requestVersion = ++s3RequestVersion.current;
     setS3Status("TESTING");
     setS3Echo("");
     try {
@@ -702,6 +807,7 @@ export function ImageHostingSettingsSection({
           },
         },
       });
+      if (requestVersion !== s3RequestVersion.current) return;
       if (!result.error) {
         setS3Status("SUCCESS");
         setS3Echo(result.data.url);
@@ -712,6 +818,7 @@ export function ImageHostingSettingsSection({
         });
       }
     } catch (error) {
+      if (requestVersion !== s3RequestVersion.current) return;
       setS3Status("ERROR");
       toast.error(m.settings_image_hosting_test_error(), {
         description:
@@ -1048,9 +1155,19 @@ export function ImageHostingSettingsSection({
   // ════════════════════════════════════════════════════════════
 
   return (
-    <div className="space-y-12 animate-in fade-in slide-in-from-bottom-2 duration-700">
+    <div
+      className={cn(
+        "space-y-12 animate-in fade-in slide-in-from-bottom-2 duration-700",
+        isFlare && "space-y-6 font-sans",
+      )}
+    >
       {/* ── 图片处理（压缩 / 格式转换） ── */}
-      <div className="border border-border/30 bg-background/50 p-4 md:p-8 space-y-6">
+      <div
+        className={cn(
+          "border border-border/30 bg-background/50 p-4 md:p-8 space-y-6",
+          isFlare && "rounded-lg border-border/60 bg-card p-4 sm:p-5 space-y-5",
+        )}
+      >
         <div className="space-y-1">
           <h4 className="text-sm font-medium text-foreground">
             {m.settings_image_hosting_processing_title()}
@@ -1061,11 +1178,15 @@ export function ImageHostingSettingsSection({
         </div>
         <div className="grid grid-cols-1 gap-x-6 gap-y-6 md:gap-x-16 md:gap-y-10 lg:grid-cols-2">
           <div className="space-y-4">
-            <label className="text-sm text-muted-foreground">
+            <label
+              htmlFor="image-hosting-compress"
+              className="text-sm text-muted-foreground"
+            >
               {m.settings_image_hosting_compress_label()}
             </label>
             <div className="flex items-center gap-3 py-1">
               <Checkbox
+                id="image-hosting-compress"
                 checked={compressEnabled}
                 onCheckedChange={(checked) => {
                   setValue(
@@ -1132,8 +1253,10 @@ export function ImageHostingSettingsSection({
                       },
                     )
                   }
+                  aria-pressed={convertToFormat === format}
                   className={cn(
                     "rounded-none border px-3 py-1.5 text-xs transition-colors",
+                    isFlare && "min-h-10 rounded-md px-3 font-sans text-sm",
                     convertToFormat === format
                       ? "border-foreground/40 bg-foreground text-background"
                       : "border-border/30 bg-muted/10 text-muted-foreground hover:bg-muted/20",
@@ -1150,7 +1273,12 @@ export function ImageHostingSettingsSection({
         </div>
       </div>
 
-      <div className="border border-border/30 bg-background/50 overflow-hidden divide-y divide-border/20">
+      <div
+        className={cn(
+          "border border-border/30 bg-background/50 overflow-hidden divide-y divide-border/20",
+          isFlare && "rounded-lg border-border/60 bg-card/50 divide-border/40",
+        )}
+      >
         {PROVIDER_DEFS.map((def) => {
           const isActive = activeProvider === def.id;
           const Icon = def.icon;
@@ -1160,8 +1288,10 @@ export function ImageHostingSettingsSection({
               <button
                 type="button"
                 onClick={() => selectProvider(isActive ? null : def.id)}
+                aria-pressed={isActive}
                 className={cn(
                   "flex w-full items-center gap-3 md:gap-4 p-4 md:p-8 text-left transition-colors",
+                  isFlare && "gap-3 p-4 sm:p-5 md:p-5",
                   isActive
                     ? "bg-primary/5 border-l-[3px] border-l-primary"
                     : "hover:bg-muted/10 border-l-[3px] border-l-transparent",
@@ -1195,7 +1325,16 @@ export function ImageHostingSettingsSection({
                   onClick={() =>
                     setExpandedId(expandedId === def.id ? null : def.id)
                   }
-                  className="w-full flex items-center justify-center py-1 text-muted-foreground hover:text-foreground transition-colors text-xs"
+                  aria-expanded={expandedId === def.id}
+                  aria-label={
+                    expandedId === def.id
+                      ? m.common_collapse()
+                      : m.common_expand_all()
+                  }
+                  className={cn(
+                    "w-full flex items-center justify-center py-1 text-muted-foreground hover:text-foreground transition-colors text-xs",
+                    isFlare && "min-h-9 rounded-md",
+                  )}
                 >
                   <svg
                     className={cn(
@@ -1218,7 +1357,13 @@ export function ImageHostingSettingsSection({
 
               {/* ── Expanded Config ── */}
               {expandedId === def.id && (
-                <div className="border-t border-border/20 p-4 md:p-8 md:pl-20 space-y-6 bg-muted/5 animate-in fade-in slide-in-from-top-1 duration-300">
+                <div
+                  className={cn(
+                    "border-t border-border/20 p-4 md:p-8 md:pl-20 space-y-6 bg-muted/5 animate-in fade-in slide-in-from-top-1 duration-300",
+                    isFlare &&
+                      "border-border/40 bg-muted/20 p-4 sm:p-5 md:pl-5 space-y-5",
+                  )}
+                >
                   {/* ── R2 Native Config ── */}
                   {def.id === "r2-native" && (
                     <div className="space-y-4">
@@ -1239,7 +1384,7 @@ export function ImageHostingSettingsSection({
                               { shouldDirty: true },
                             );
                           }}
-                          className={INPUT_CLASS}
+                          className={cn(INPUT_CLASS, isFlare && "font-mono")}
                         />
                         <p className="text-xs text-muted-foreground">
                           {m.settings_image_hosting_r2_native_storage_path_desc()}
@@ -1262,8 +1407,11 @@ export function ImageHostingSettingsSection({
                               key={provider}
                               type="button"
                               onClick={() => applyS3Preset(provider)}
+                              aria-pressed={s3Provider === provider}
                               className={cn(
                                 "rounded-none border px-3 py-1.5 text-xs transition-colors",
+                                isFlare &&
+                                  "min-h-10 rounded-md px-3 font-sans text-sm",
                                 s3Provider === provider
                                   ? "border-foreground/40 bg-foreground text-background"
                                   : "border-border/30 bg-muted/10 text-muted-foreground hover:bg-muted/20",
@@ -1291,7 +1439,7 @@ export function ImageHostingSettingsSection({
                               );
                               setS3Status("IDLE");
                             }}
-                            className={INPUT_CLASS}
+                            className={cn(INPUT_CLASS, isFlare && "font-mono")}
                           />
                         </div>
 
@@ -1310,7 +1458,7 @@ export function ImageHostingSettingsSection({
                               );
                               setS3Status("IDLE");
                             }}
-                            className={INPUT_CLASS}
+                            className={cn(INPUT_CLASS, isFlare && "font-mono")}
                           />
                         </div>
 
@@ -1329,7 +1477,7 @@ export function ImageHostingSettingsSection({
                               );
                               setS3Status("IDLE");
                             }}
-                            className={INPUT_CLASS}
+                            className={cn(INPUT_CLASS, isFlare && "font-mono")}
                           />
                         </div>
 
@@ -1348,7 +1496,7 @@ export function ImageHostingSettingsSection({
                               );
                               setS3Status("IDLE");
                             }}
-                            className={INPUT_CLASS}
+                            className={cn(INPUT_CLASS, isFlare && "font-mono")}
                           />
                         </div>
 
@@ -1370,7 +1518,11 @@ export function ImageHostingSettingsSection({
                                 );
                                 setS3Status("IDLE");
                               }}
-                              className={cn(INPUT_CLASS, "pr-10")}
+                              className={cn(
+                                INPUT_CLASS,
+                                "pr-10",
+                                isFlare && "font-mono",
+                              )}
                             />
                             <KeyRound
                               size={14}
@@ -1396,7 +1548,11 @@ export function ImageHostingSettingsSection({
                                 );
                                 setS3Status("IDLE");
                               }}
-                              className={cn(INPUT_CLASS, "pr-10")}
+                              className={cn(
+                                INPUT_CLASS,
+                                "pr-10",
+                                isFlare && "font-mono",
+                              )}
                             />
                             <KeyRound
                               size={14}
@@ -1420,7 +1576,7 @@ export function ImageHostingSettingsSection({
                               );
                               setS3Status("IDLE");
                             }}
-                            className={INPUT_CLASS}
+                            className={cn(INPUT_CLASS, isFlare && "font-mono")}
                           />
                         </div>
 
@@ -1439,7 +1595,12 @@ export function ImageHostingSettingsSection({
                                 setS3Status("IDLE");
                               }}
                             />
-                            <span className="text-xs text-muted-foreground">
+                            <span
+                              className={cn(
+                                "text-xs text-muted-foreground",
+                                isFlare && "font-mono",
+                              )}
+                            >
                               {s3PathStyle
                                 ? "endpoint/bucket/key"
                                 : "bucket.endpoint/key"}
@@ -1492,7 +1653,11 @@ export function ImageHostingSettingsSection({
                             return (
                               <div
                                 key={p.id}
-                                className="border border-border/30"
+                                className={cn(
+                                  "border border-border/30",
+                                  isFlare &&
+                                    "overflow-hidden rounded-lg border-border/60 bg-card/40",
+                                )}
                               >
                                 <div className="flex items-center gap-2 md:gap-3 p-3 md:p-4">
                                   <button
@@ -1500,6 +1665,7 @@ export function ImageHostingSettingsSection({
                                     onClick={() =>
                                       setEditingApiId(isExpanded ? null : p.id)
                                     }
+                                    aria-expanded={isExpanded}
                                     className="flex items-center gap-2 md:gap-3 flex-1 min-w-0 text-left"
                                   >
                                     <div
@@ -1519,7 +1685,13 @@ export function ImageHostingSettingsSection({
                                       </p>
                                     </div>
                                   </button>
-                                  <span className="hidden sm:inline text-[10px] font-mono px-2 py-0.5 rounded bg-muted/50 text-muted-foreground shrink-0">
+                                  <span
+                                    className={cn(
+                                      "hidden sm:inline text-[10px] font-mono px-2 py-0.5 rounded bg-muted/50 text-muted-foreground shrink-0",
+                                      isFlare &&
+                                        "rounded-md bg-muted px-2.5 py-1 text-xs font-sans font-medium",
+                                    )}
+                                  >
                                     {API_PROVIDER_LABELS[p.type]}
                                   </span>
                                   <button
@@ -1527,7 +1699,16 @@ export function ImageHostingSettingsSection({
                                     onClick={() =>
                                       setEditingApiId(isExpanded ? null : p.id)
                                     }
-                                    className="shrink-0 p-1.5 text-muted-foreground hover:text-foreground transition-colors"
+                                    aria-expanded={isExpanded}
+                                    aria-label={
+                                      isExpanded
+                                        ? m.common_collapse()
+                                        : m.common_expand_all()
+                                    }
+                                    className={cn(
+                                      "shrink-0 p-1.5 text-muted-foreground hover:text-foreground transition-colors",
+                                      isFlare && "rounded-md",
+                                    )}
                                   >
                                     <svg
                                       className={cn(
@@ -1549,14 +1730,24 @@ export function ImageHostingSettingsSection({
                                   <button
                                     type="button"
                                     onClick={() => deleteApiProvider(p.id)}
-                                    className="shrink-0 p-1.5 text-muted-foreground hover:text-red-500 transition-colors"
+                                    aria-label={m.navigation_admin_delete()}
+                                    className={cn(
+                                      "shrink-0 p-1.5 text-muted-foreground hover:text-red-500 transition-colors",
+                                      isFlare && "rounded-md",
+                                    )}
                                   >
                                     <Trash2 size={14} />
                                   </button>
                                 </div>
 
                                 {isExpanded && (
-                                  <div className="border-t border-border/20 p-3 md:p-4 space-y-4 bg-muted/5">
+                                  <div
+                                    className={cn(
+                                      "border-t border-border/20 p-3 md:p-4 space-y-4 bg-muted/5",
+                                      isFlare &&
+                                        "border-border/40 bg-muted/20 p-4 sm:p-5 space-y-5",
+                                    )}
+                                  >
                                     {p.type === "imgbb" && (
                                       <SizeLimitWarning
                                         text={m.settings_image_hosting_limit_imgbb_warning(
@@ -1579,7 +1770,7 @@ export function ImageHostingSettingsSection({
                                             e.target.value,
                                           )
                                         }
-                                        className="w-full rounded-none border border-border/30 bg-muted/10 px-4 py-5 text-sm text-foreground"
+                                        className={INPUT_CLASS}
                                       />
                                     </div>
 
@@ -1598,7 +1789,10 @@ export function ImageHostingSettingsSection({
                                             )
                                           }
                                           placeholder="https://api.ffsky.top/api/upload"
-                                          className="w-full rounded-none border border-border/30 bg-muted/10 px-4 py-5 text-sm text-foreground"
+                                          className={cn(
+                                            INPUT_CLASS,
+                                            isFlare && "font-mono",
+                                          )}
                                         />
                                       </div>
                                     )}
@@ -1619,7 +1813,11 @@ export function ImageHostingSettingsSection({
                                               e.target.value,
                                             )
                                           }
-                                          className="w-full rounded-none border border-border/30 bg-muted/10 px-4 py-5 text-sm text-foreground pr-10"
+                                          className={cn(
+                                            INPUT_CLASS,
+                                            "pr-10",
+                                            isFlare && "font-mono",
+                                          )}
                                         />
                                         <KeyRound
                                           size={14}
@@ -1658,7 +1856,11 @@ export function ImageHostingSettingsSection({
                             variant="outline"
                             size="sm"
                             onClick={() => addApiProvider(type)}
-                            className="rounded-none border-border/30 text-xs font-mono"
+                            className={cn(
+                              "rounded-none border-border/30 text-xs font-mono",
+                              isFlare &&
+                                "min-h-10 rounded-md px-3 font-sans text-sm",
+                            )}
                           >
                             <Plus size={12} className="mr-2" />
                             {API_PROVIDER_LABELS[type]}
@@ -1690,7 +1892,11 @@ export function ImageHostingSettingsSection({
                                 );
                                 setTelegramStatus("IDLE");
                               }}
-                              className={cn(INPUT_CLASS, "pr-10")}
+                              className={cn(
+                                INPUT_CLASS,
+                                "pr-10",
+                                isFlare && "font-mono",
+                              )}
                             />
                             <KeyRound
                               size={14}
@@ -1714,7 +1920,7 @@ export function ImageHostingSettingsSection({
                               );
                               setTelegramStatus("IDLE");
                             }}
-                            className={INPUT_CLASS}
+                            className={cn(INPUT_CLASS, isFlare && "font-mono")}
                           />
                         </div>
 
@@ -1733,7 +1939,7 @@ export function ImageHostingSettingsSection({
                               );
                               setTelegramStatus("IDLE");
                             }}
-                            className={INPUT_CLASS}
+                            className={cn(INPUT_CLASS, isFlare && "font-mono")}
                           />
                         </div>
                       </div>
@@ -1790,7 +1996,11 @@ export function ImageHostingSettingsSection({
                                 );
                                 setDiscordStatus("IDLE");
                               }}
-                              className={cn(INPUT_CLASS, "pr-10")}
+                              className={cn(
+                                INPUT_CLASS,
+                                "pr-10",
+                                isFlare && "font-mono",
+                              )}
                             />
                             <KeyRound
                               size={14}
@@ -1814,7 +2024,7 @@ export function ImageHostingSettingsSection({
                               );
                               setDiscordStatus("IDLE");
                             }}
-                            className={INPUT_CLASS}
+                            className={cn(INPUT_CLASS, isFlare && "font-mono")}
                           />
                         </div>
 
@@ -1833,7 +2043,7 @@ export function ImageHostingSettingsSection({
                               );
                               setDiscordStatus("IDLE");
                             }}
-                            className={INPUT_CLASS}
+                            className={cn(INPUT_CLASS, isFlare && "font-mono")}
                           />
                         </div>
 
@@ -1918,7 +2128,11 @@ export function ImageHostingSettingsSection({
                                 );
                                 setHfStatus("IDLE");
                               }}
-                              className={cn(INPUT_CLASS, "pr-10")}
+                              className={cn(
+                                INPUT_CLASS,
+                                "pr-10",
+                                isFlare && "font-mono",
+                              )}
                             />
                             <KeyRound
                               size={14}
@@ -1942,7 +2156,7 @@ export function ImageHostingSettingsSection({
                               );
                               setHfStatus("IDLE");
                             }}
-                            className={INPUT_CLASS}
+                            className={cn(INPUT_CLASS, isFlare && "font-mono")}
                           />
                         </div>
 
@@ -2014,7 +2228,7 @@ export function ImageHostingSettingsSection({
                               );
                               setWdStatus("IDLE");
                             }}
-                            className={INPUT_CLASS}
+                            className={cn(INPUT_CLASS, isFlare && "font-mono")}
                           />
                         </div>
 
@@ -2053,7 +2267,11 @@ export function ImageHostingSettingsSection({
                                 );
                                 setWdStatus("IDLE");
                               }}
-                              className={cn(INPUT_CLASS, "pr-10")}
+                              className={cn(
+                                INPUT_CLASS,
+                                "pr-10",
+                                isFlare && "font-mono",
+                              )}
                             />
                             <KeyRound
                               size={14}
@@ -2077,7 +2295,7 @@ export function ImageHostingSettingsSection({
                               );
                               setWdStatus("IDLE");
                             }}
-                            className={INPUT_CLASS}
+                            className={cn(INPUT_CLASS, isFlare && "font-mono")}
                           />
                         </div>
 
@@ -2133,7 +2351,12 @@ export function ImageHostingSettingsSection({
       </div>
 
       {/* ── 上传审查 ── */}
-      <div className="border border-border/30 bg-background/50 p-4 md:p-8 space-y-6">
+      <div
+        className={cn(
+          "border border-border/30 bg-background/50 p-4 md:p-8 space-y-6",
+          isFlare && "space-y-5 rounded-lg border-border/60 bg-card p-4 sm:p-5",
+        )}
+      >
         <div className="space-y-1">
           <h4 className="text-sm font-medium text-foreground">
             {m.settings_moderation_title()}
@@ -2185,7 +2408,7 @@ export function ImageHostingSettingsSection({
                   },
                 )
               }
-              className={INPUT_CLASS}
+              className={cn(INPUT_CLASS, isFlare && "font-mono")}
             />
             <p className="text-xs text-muted-foreground">
               {m.settings_moderation_moderatecontent_key_desc()}
@@ -2205,7 +2428,7 @@ export function ImageHostingSettingsSection({
                   shouldDirty: true,
                 })
               }
-              className={INPUT_CLASS}
+              className={cn(INPUT_CLASS, isFlare && "font-mono")}
             />
             <p className="text-xs text-muted-foreground">
               {m.settings_moderation_nsfw_url_desc()}
@@ -2220,7 +2443,12 @@ export function ImageHostingSettingsSection({
       </div>
 
       {/* ── 图链访问模式（防盗链） ── */}
-      <div className="border border-border/30 bg-background/50 p-4 md:p-8 space-y-6">
+      <div
+        className={cn(
+          "border border-border/30 bg-background/50 p-4 md:p-8 space-y-6",
+          isFlare && "space-y-5 rounded-lg border-border/60 bg-card p-4 sm:p-5",
+        )}
+      >
         <div className="space-y-1">
           <h4 className="text-sm font-medium text-foreground">
             {m.settings_link_access_title()}
@@ -2243,6 +2471,7 @@ export function ImageHostingSettingsSection({
           <>
             <div className="flex items-center gap-3 py-1">
               <Checkbox
+                id="image-hosting-empty-referer"
                 checked={allowEmptyReferer}
                 onCheckedChange={(checked) => {
                   setValue(
@@ -2254,15 +2483,22 @@ export function ImageHostingSettingsSection({
                   );
                 }}
               />
-              <span className="text-xs text-muted-foreground">
+              <label
+                htmlFor="image-hosting-empty-referer"
+                className="text-xs text-muted-foreground"
+              >
                 {m.settings_link_access_allow_empty_referer()}
-              </span>
+              </label>
             </div>
             <div className="space-y-3">
-              <label className="text-sm text-muted-foreground">
+              <label
+                htmlFor="image-hosting-referer-allowlist"
+                className="text-sm text-muted-foreground"
+              >
                 {m.settings_link_access_referer_list_label()}
               </label>
               <textarea
+                id="image-hosting-referer-allowlist"
                 value={refererAllowlistRaw}
                 rows={5}
                 spellCheck={false}
@@ -2279,7 +2515,11 @@ export function ImageHostingSettingsSection({
                     },
                   );
                 }}
-                className="w-full rounded-none border border-border/30 bg-muted/10 px-4 py-3 text-sm text-foreground transition-all focus-visible:border-border/60 focus-visible:ring-1 focus-visible:ring-foreground/10"
+                className={cn(
+                  "w-full rounded-none border border-border/30 bg-muted/10 px-4 py-3 text-sm text-foreground transition-all focus-visible:border-border/60 focus-visible:ring-1 focus-visible:ring-foreground/10",
+                  isFlare &&
+                    "rounded-md border-border/60 bg-background px-3 font-mono",
+                )}
               />
               <p className="text-xs text-muted-foreground">
                 {m.settings_link_access_referer_list_desc()}
@@ -2297,8 +2537,18 @@ export function ImageHostingSettingsSection({
       </div>
 
       {/* ── 渠道配置教程 ── */}
-      <div className="border border-border/30 bg-background/50 overflow-hidden divide-y divide-border/20">
-        <div className="px-4 md:px-8 pt-6 pb-2 space-y-1">
+      <div
+        className={cn(
+          "border border-border/30 bg-background/50 overflow-hidden divide-y divide-border/20",
+          isFlare && "rounded-lg border-border/60 bg-card divide-border/40",
+        )}
+      >
+        <div
+          className={cn(
+            "px-4 md:px-8 pt-6 pb-2 space-y-1",
+            isFlare && "px-4 pb-4 pt-4 sm:px-5",
+          )}
+        >
           <h4 className="text-sm font-medium text-foreground">
             {m.settings_guides_title()}
           </h4>
