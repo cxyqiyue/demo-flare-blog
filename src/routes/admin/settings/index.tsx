@@ -59,6 +59,7 @@ import { EmailServiceSection } from "@/features/email/components/email-service-s
 import { useEmailConnection } from "@/features/email/hooks/use-email-connection";
 import { ImageHostingSettingsSection } from "@/features/image-hosting/components/image-hosting-settings-section";
 import { useImageHostingConnection } from "@/features/image-hosting/hooks/use-image-hosting-connection";
+import { LegacyS3Panel } from "@/features/media/components/legacy-s3-panel";
 import { SubscriptionSettingsSection } from "@/features/subscription/components/subscription-settings-section";
 import {
   FlareAdminHeader,
@@ -117,6 +118,7 @@ export const Route = createFileRoute("/admin/settings/")({
 function RouteComponent() {
   const {
     settings,
+    settingsSnapshot,
     saveSettingsSection,
     isLoading,
     isFetching,
@@ -239,16 +241,17 @@ function RouteComponent() {
     getValues,
   } = methods;
 
-  const activeSection = TAB_SECTION[activeTab];
-  const currentSectionDirty = activeSection
-    ? Boolean(dirtyFields[activeSection]) ||
-      (activeSection === "email" &&
-        Boolean(
-          dirtyFields.notification?.admin?.channels?.email ||
-            dirtyFields.notification?.user?.emailEnabled,
-        ))
-    : false;
+  const sectionDirty = (activeSection: ConfigSection | undefined) =>
+    activeSection
+      ? Boolean(dirtyFields[activeSection]) ||
+        (activeSection === "email" &&
+          Boolean(
+            dirtyFields.notification?.admin?.channels?.email ||
+              dirtyFields.notification?.user?.emailEnabled,
+          ))
+      : false;
 
+  const currentSectionDirty = sectionDirty(TAB_SECTION[activeTab]);
   // Block navigation when there are unsaved changes
   const {
     proceed,
@@ -284,7 +287,11 @@ function RouteComponent() {
   useEffect(() => {
     const listEl = tabsScrollRef.current;
     if (!listEl) return;
-    if (window.matchMedia("(min-width: 1024px)").matches) return;
+    if (
+      window.matchMedia(isFlare ? "(min-width: 1440px)" : "(min-width: 1024px)")
+        .matches
+    )
+      return;
 
     const frame = requestAnimationFrame(() => {
       const activeEl = listEl.querySelector<HTMLElement>(
@@ -298,7 +305,7 @@ function RouteComponent() {
     });
 
     return () => cancelAnimationFrame(frame);
-  }, [activeTab]);
+  }, [activeTab, isLoading]);
 
   const saveSucceededRef = useRef(false);
 
@@ -481,9 +488,14 @@ function RouteComponent() {
         title: m.settings_image_hosting_title(),
         desc: m.settings_image_hosting_desc(),
         children: (
-          <ImageHostingSettingsSection
-            testImageHostingConnection={testImageHostingConnection}
-          />
+          <>
+            <ImageHostingSettingsSection
+              testImageHostingConnection={testImageHostingConnection}
+            />
+            <LegacyS3Panel
+              key={settingsSnapshot?.sectionRevisions.imageHosting}
+            />
+          </>
         ),
       },
       {
@@ -615,8 +627,7 @@ function RouteComponent() {
                     >
                       <Icon size={16} />
                       <span>{label}</span>
-                      {TAB_SECTION[value] &&
-                      dirtyFields[TAB_SECTION[value]!] ? (
+                      {sectionDirty(TAB_SECTION[value]) ? (
                         <span
                           className="ml-auto size-1.5 shrink-0 rounded-full bg-primary"
                           aria-label={m.settings_unsaved_title()}
@@ -1049,6 +1060,9 @@ function RouteComponent() {
               </div>
               <ImageHostingSettingsSection
                 testImageHostingConnection={testImageHostingConnection}
+              />
+              <LegacyS3Panel
+                key={settingsSnapshot?.sectionRevisions.imageHosting}
               />
             </TabsContent>
 
