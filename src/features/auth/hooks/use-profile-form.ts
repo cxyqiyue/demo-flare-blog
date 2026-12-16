@@ -1,7 +1,13 @@
 import { standardSchemaResolver } from "@hookform/resolvers/standard-schema";
+import { useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
+import { AUTH_KEYS } from "@/features/auth/queries";
+import { COMMENTS_KEYS } from "@/features/comments/queries";
+import { FRIEND_LINKS_KEYS } from "@/features/friend-links/queries";
+import { parseManagedMediaUrl } from "@/features/media/utils/post-media-access";
+import { MOMENTS_KEYS } from "@/features/moments/queries";
 import { authClient } from "@/lib/auth/auth.client";
 import { getProfileAuthErrorMessage } from "@/lib/auth/auth-errors";
 import type { Messages } from "@/lib/i18n";
@@ -14,10 +20,19 @@ const createProfileSchema = (messages: Messages) =>
       .min(2, messages.profile_validation_name_min())
       .max(20, messages.profile_validation_name_max()),
     image: z
-      .union([
-        z.literal(""),
-        z.string().url(messages.profile_validation_avatar_invalid()).trim(),
-      ])
+      .string()
+      .trim()
+      .refine((value) => {
+        if (!value) return true;
+        if (value.startsWith("/images/") || value.startsWith("/media/file/")) {
+          return (
+            !value.includes("\\") &&
+            !/(?:^|[/])(?:[.]|%2e){1,2}(?:[/]|$)/i.test(value) &&
+            !!parseManagedMediaUrl(value)
+          );
+        }
+        return z.url({ protocol: /^https?$/ }).safeParse(value).success;
+      }, messages.profile_validation_avatar_invalid())
       .optional(),
   });
 
@@ -29,6 +44,7 @@ export interface UseProfileFormOptions {
 
 export function useProfileForm(options: UseProfileFormOptions) {
   const { user } = options;
+  const client = useQueryClient();
 
   const {
     register,
@@ -55,6 +71,13 @@ export function useProfileForm(options: UseProfileFormOptions) {
       });
       return;
     }
+    for (const queryKey of [
+      AUTH_KEYS.session,
+      COMMENTS_KEYS.all,
+      MOMENTS_KEYS.publicPage,
+      FRIEND_LINKS_KEYS.approved,
+    ])
+      void client.invalidateQueries({ queryKey });
     toast.success(m.profile_toast_profile_updated(), {
       description: m.profile_toast_name_changed({ name: data.name }),
     });

@@ -18,6 +18,7 @@ vi.mock("@/paraglide/messages", () => ({
     common_untitled: () => "Untitled",
     common_view_full_image: () => "View full image",
     flare_image_load_failed: () => "Image failed",
+    error_retry: () => "Retry",
   },
 }));
 
@@ -35,6 +36,22 @@ function image(src: string, props = {}) {
 }
 
 describe("Flare article image request policy", () => {
+  it("retries a failed Post image and can open it after recovery", () => {
+    render(image("/media/file/s3/photo.png"));
+    const original = screen.getByRole("img");
+    fireEvent.error(original);
+    expect(screen.queryByRole("img")).toBeNull();
+    expect(screen.getByRole("status").textContent).toBe("Image failed");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    const retried = screen.getByRole("img");
+    expect(retried).not.toBe(original);
+    expect(retried.getAttribute("src")).toBe("/media/file/s3/photo.png");
+    fireEvent.load(retried);
+    fireEvent.click(
+      screen.getByRole("button", { name: "View full image: Article photo" }),
+    );
+    expect(screen.getByRole("dialog")).toBeTruthy();
+  });
   it.each([
     ["http://127.0.0.1:4318/image/post-cover.svg", "no-referrer"],
     ["/media/file/s3/photo.png", "strict-origin-when-cross-origin"],

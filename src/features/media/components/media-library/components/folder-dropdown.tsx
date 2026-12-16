@@ -58,12 +58,16 @@ export function FolderDropdown({
   const [createName, setCreateName] = useState("");
   const [viewPath, setViewPath] = useState("");
   const [viewFolders, setViewFolders] = useState<MediaFolder[]>([]);
+  const request = useRef(0);
+  const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(false);
 
   const drilldown = Boolean(loadFolders);
   const valueLabel = value ? `/${value}` : "/";
 
   const openPanel = () => {
+    request.current++;
+    setFailed(false);
     setIsOpen(true);
     setViewPath(startFolder ?? "");
     setViewFolders(folders);
@@ -75,14 +79,18 @@ export function FolderDropdown({
   const navTo = async (path: string) => {
     setViewPath(path);
     if (!loadFolders) return;
+    const id = ++request.current;
     setLoading(true);
+    setCreateOpen(false);
+    setViewFolders([]);
+    setFailed(false);
     try {
       const res = await loadFolders(path);
-      setViewFolders(res ?? []);
+      if (id === request.current) setViewFolders(res ?? []);
     } catch {
-      setViewFolders([]);
+      if (id === request.current) setFailed(true);
     } finally {
-      setLoading(false);
+      if (id === request.current) setLoading(false);
     }
   };
 
@@ -255,6 +263,7 @@ export function FolderDropdown({
           {drilldown && (
             <button
               type="button"
+              disabled={loading || failed}
               onClick={selectCurrent}
               className={cn(
                 rowClass(
@@ -271,7 +280,7 @@ export function FolderDropdown({
             </button>
           )}
 
-          {onCreateFolder && !createOpen && (
+          {onCreateFolder && !loading && !failed && !createOpen && (
             <button
               type="button"
               onClick={() => {
@@ -385,18 +394,32 @@ export function FolderDropdown({
             </div>
           )}
 
-          {(drilldown ? viewFolders : folders).length === 0 && !loading && (
-            <div
-              className={cn(
-                "px-3 py-2",
-                isFuwari
-                  ? "text-sm fuwari-text-30"
-                  : "text-xs font-mono text-muted-foreground/60",
-              )}
-            >
-              {m.media_empty_provider()}
+          {failed && (
+            <div role="alert" className="p-2 text-sm text-destructive">
+              {m.error_title()}{" "}
+              <Button
+                variant="outline"
+                type="button"
+                onClick={() => navTo(viewPath)}
+              >
+                {m.error_retry()}
+              </Button>
             </div>
           )}
+          {(drilldown ? viewFolders : folders).length === 0 &&
+            !loading &&
+            !failed && (
+              <div
+                className={cn(
+                  "px-3 py-2",
+                  isFuwari
+                    ? "text-sm fuwari-text-30"
+                    : "text-xs font-mono text-muted-foreground/60",
+                )}
+              >
+                {m.media_empty_provider()}
+              </div>
+            )}
         </PortalPanel>
       )}
     </>

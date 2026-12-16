@@ -1,12 +1,16 @@
 // @vitest-environment jsdom
+
 import { cleanup, render, screen } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { m } from "@/paraglide/messages";
 import { getLocale, overwriteGetLocale } from "@/paraglide/runtime";
 
 const state = vi.hoisted(() => ({
   theme: "flare",
   status: "published",
+  failed: false,
+  refetch: vi.fn(),
   userHoverCard: vi.fn(),
 }));
 vi.mock("@/lib/theme-mode", () => ({
@@ -21,20 +25,23 @@ vi.mock("@tanstack/react-query", () => ({
   useQueryClient: () => ({}),
   useQuery: () => ({
     data: {
-      items: [
-        {
-          id: 1,
-          userId: "comment-author",
-          user: { name: "Comment author", image: null },
-          content: null,
-          status: state.status,
-          createdAt: "2026-12-01T00:00:00Z",
-        },
-      ],
+      items: state.failed
+        ? []
+        : [
+            {
+              id: 1,
+              userId: "comment-author",
+              user: { name: "Comment author", image: null },
+              content: null,
+              status: state.status,
+              createdAt: "2026-12-01T00:00:00Z",
+            },
+          ],
       total: 1,
     },
     isLoading: false,
-    isError: false,
+    isError: state.failed,
+    refetch: state.refetch,
   }),
 }));
 vi.mock("@tanstack/react-router", () => ({
@@ -68,6 +75,7 @@ afterEach(() => {
   cleanup();
   overwriteGetLocale(originalGetLocale);
   state.theme = "flare";
+  state.failed = false;
   state.userHoverCard.mockReset();
 });
 
@@ -90,10 +98,16 @@ describe("comment moderation theme presentation", () => {
     expect(badge.className).toContain(color);
     expect(badge.className).not.toMatch(/font-mono|uppercase|tracking-widest/);
     expect(screen.queryByText(`[${label}]`, { exact: true })).toBeNull();
-    expect(screen.getByText("Comment author").tagName).toBe("SPAN");
-    expect(state.userHoverCard).not.toHaveBeenCalled();
+    expect(state.userHoverCard).toHaveBeenCalled();
   });
 
+  it("offers retry for a failed refresh of an empty cache", () => {
+    state.failed = true;
+    render(createElement(CommentModerationTable));
+    expect(screen.queryByText(m.comments_empty())).toBeNull();
+    screen.getByRole("button", { name: m.error_retry() }).click();
+    expect(state.refetch).toHaveBeenCalledOnce();
+  });
   it("uses the translated Flare status label", () => {
     overwriteGetLocale(() => "zh");
     state.status = "pending";
@@ -116,6 +130,7 @@ describe("comment moderation theme presentation", () => {
 
   it.each([
     "default",
+    "flare",
     "fuwari",
   ])("renders the %s desktop user hover-card trigger as a named focusable button without nested controls", (theme) => {
     overwriteGetLocale(() => "en");
@@ -134,7 +149,7 @@ describe("comment moderation theme presentation", () => {
     });
     expect(trigger.tagName).toBe("BUTTON");
     expect(trigger.getAttribute("type")).toBe("button");
-    expect(trigger.closest(".md\\:grid")).not.toBeNull();
+    if (theme !== "flare") expect(trigger.closest(".md\\:grid")).not.toBeNull();
     expect(trigger.textContent).toContain("Comment author");
     expect(trigger.className).toContain("focus-visible:ring-2");
     expect(trigger.className).toContain("focus-visible:ring-ring");

@@ -4,6 +4,7 @@ import type React from "react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useDialogLifecycle } from "@/hooks/use-dialog-lifecycle";
+import { useImageReferrerPolicy } from "@/lib/image-request-policy";
 import { cn } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
 
@@ -25,12 +26,14 @@ function Lightbox({
   isOpen,
   onClose,
   triggerRef,
+  referrerPolicy,
 }: {
   src: string;
   alt: string;
   isOpen: boolean;
   onClose: () => void;
   triggerRef: React.RefObject<HTMLElement | null>;
+  referrerPolicy: React.ImgHTMLAttributes<HTMLImageElement>["referrerPolicy"];
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
@@ -95,6 +98,7 @@ function Lightbox({
         }`}
       >
         <img
+          referrerPolicy={referrerPolicy}
           src={src}
           alt={alt}
           loading="eager"
@@ -115,8 +119,11 @@ export default function ZoomableImage({
   showHint = false,
   width,
   height,
+  referrerPolicy,
   ...props
 }: ZoomableImageProps) {
+  const defaultReferrerPolicy = useImageReferrerPolicy(src ?? "");
+  const imageReferrerPolicy = referrerPolicy ?? defaultReferrerPolicy;
   const [isOpen, setIsOpen] = useState(false);
   const [isLoaded, setIsLoaded] = useState(false);
   const imgRef = useRef<HTMLImageElement>(null);
@@ -160,6 +167,7 @@ export default function ZoomableImage({
       >
         <img
           ref={imgRef}
+          referrerPolicy={imageReferrerPolicy}
           src={src}
           alt={alt}
           loading="lazy"
@@ -190,6 +198,7 @@ export default function ZoomableImage({
       {/* Lightbox Portal - Client Only */}
       <ClientOnly>
         <Lightbox
+          referrerPolicy={imageReferrerPolicy}
           src={src}
           alt={alt}
           isOpen={isOpen}

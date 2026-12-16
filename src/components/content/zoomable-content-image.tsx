@@ -11,6 +11,7 @@ interface ZoomableContentImageProps {
   alt: string;
   className?: string;
   containerClassName?: string;
+  zoomable?: boolean;
 }
 
 export function ZoomableContentImage(props: ZoomableContentImageProps) {
@@ -22,6 +23,7 @@ function ZoomableContentImageContent({
   alt,
   className,
   containerClassName,
+  zoomable = true,
 }: ZoomableContentImageProps) {
   const imageReferrerPolicy = useImageReferrerPolicy(src);
   const [isOpen, setIsOpen] = useState(false);
@@ -62,6 +64,20 @@ function ZoomableContentImageContent({
     );
   }
 
+  if (!zoomable)
+    return (
+      <img
+        key={attempt}
+        ref={imageRef}
+        src={src}
+        alt={alt}
+        loading="lazy"
+        decoding="async"
+        referrerPolicy={imageReferrerPolicy}
+        onError={() => setFailed(true)}
+        className={className}
+      />
+    );
   return (
     <>
       <button

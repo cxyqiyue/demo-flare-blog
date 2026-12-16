@@ -289,7 +289,13 @@ export async function rewritePostMediaUrls<T>(
   content: T,
   options?: { ownOrigins?: string[] },
 ): Promise<T> {
-  if (content === null || content === undefined) return content;
+  if (
+    content === null ||
+    content === undefined ||
+    content === "" ||
+    (Array.isArray(content) && content.length === 0)
+  )
+    return content;
   return rewriteManagedMediaUrls(
     content,
     await getManagedMediaReferences(context.db),

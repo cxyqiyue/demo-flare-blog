@@ -1,4 +1,4 @@
-import { and, count, desc, eq, ne } from "drizzle-orm";
+import { and, count, desc, eq, inArray, ne } from "drizzle-orm";
 import type { FriendLinkStatus } from "@/lib/db/schema";
 import { FriendLinksTable, user } from "@/lib/db/schema";
 
@@ -80,6 +80,25 @@ export async function getApprovedFriendLinks(db: DB) {
     .leftJoin(user, eq(FriendLinksTable.userId, user.id))
     .where(eq(FriendLinksTable.status, "approved"))
     .orderBy(desc(FriendLinksTable.createdAt));
+}
+
+export async function getApprovedFriendLinkAvatars(db: DB, ids: number[]) {
+  const rows: { id: number; user: { image: string | null } | null }[] = [];
+  for (let offset = 0; offset < ids.length; offset += 80) {
+    rows.push(
+      ...(await db
+        .select({ id: FriendLinksTable.id, user: { image: user.image } })
+        .from(FriendLinksTable)
+        .leftJoin(user, eq(FriendLinksTable.userId, user.id))
+        .where(
+          and(
+            eq(FriendLinksTable.status, "approved"),
+            inArray(FriendLinksTable.id, ids.slice(offset, offset + 80)),
+          ),
+        )),
+    );
+  }
+  return new Map(rows.map((row) => [row.id, row.user]));
 }
 
 export async function getAllFriendLinksCount(

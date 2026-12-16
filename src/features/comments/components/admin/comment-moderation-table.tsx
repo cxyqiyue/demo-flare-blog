@@ -133,7 +133,7 @@ export const CommentModerationTable = ({
 
   if (isFlare && isLoading)
     return <FlareAdminState busy title={m.media_grid_loading()} />;
-  if (isFlare && isError && !response)
+  if (isFlare && isError && !response?.items.length)
     return (
       <FlareAdminState
         error
@@ -294,7 +294,24 @@ export const CommentModerationTable = ({
                   aria-label={`${m.comments_th_content()} #${comment.id}`}
                 />
                 <span className="mr-auto min-w-0 break-words text-sm font-semibold">
-                  {comment.user?.name || m.comments_item_unknown_user()}
+                  {comment.userId && comment.user ? (
+                    <UserHoverCard
+                      user={{
+                        id: comment.userId,
+                        name: comment.user.name,
+                        image: comment.user.image || null,
+                      }}
+                    >
+                      <button
+                        type="button"
+                        className="break-all text-left hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        {comment.user.name}
+                      </button>
+                    </UserHoverCard>
+                  ) : (
+                    comment.user?.name || m.comments_item_unknown_user()
+                  )}
                 </span>
                 <span className="text-xs text-muted-foreground">
                   {formatDate(comment.createdAt)}

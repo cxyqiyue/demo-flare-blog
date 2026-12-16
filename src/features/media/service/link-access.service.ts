@@ -12,7 +12,7 @@
  * 经代理按 messageId 现取现用才能保证长期可用（同 ImgBed 的做法）。
  */
 
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import type { SystemConfig } from "@/features/config/config.schema";
 import * as ConfigService from "@/features/config/service/config.service";
 import * as DiscordChannelApi from "@/features/image-hosting/channels/discord";
@@ -208,19 +208,51 @@ async function fetchUpstream(
   url: string,
   options: MediaProxyReadOptions,
   init?: RequestInit,
+  huggingFaceRedirects = false,
 ): Promise<Result<Response, ProxyResolveError>> {
   try {
     const headers = new Headers(init?.headers);
     if (options.range) headers.set("range", options.range);
     if (options.range && options.ifRange)
       headers.set("if-range", options.ifRange);
-    const upstream = await fetch(url, {
-      ...init,
-      method: options.method,
-      headers,
-      credentials: "omit",
-      redirect: "error",
-    });
+    let upstream: Response;
+    for (let redirects = 0; ; redirects += 1) {
+      upstream = await fetch(url, {
+        ...init,
+        method: options.method,
+        headers: new Headers(headers),
+        credentials: "omit",
+        redirect: huggingFaceRedirects ? "manual" : "error",
+      });
+      if (
+        !huggingFaceRedirects ||
+        ![301, 302, 303, 307, 308].includes(upstream.status)
+      )
+        break;
+      const location = upstream.headers.get("location");
+      await upstream.body?.cancel();
+      if (!location || redirects >= 3)
+        return err(
+          proxyError("UPSTREAM_FETCH_FAILED", "Invalid download redirect"),
+        );
+      const target = new URL(location, url);
+      if (
+        target.protocol !== "https:" ||
+        target.username ||
+        target.password ||
+        (target.port && target.port !== "443") ||
+        !["huggingface.co", "hf.co"].some(
+          (host) =>
+            target.hostname === host || target.hostname.endsWith(`.${host}`),
+        )
+      )
+        return err(
+          proxyError("UPSTREAM_FETCH_FAILED", "Invalid download redirect"),
+        );
+      if (target.origin !== new URL(url).origin)
+        headers.delete("authorization");
+      url = target.href;
+    }
     if (
       ![200, 206, 416].includes(upstream.status) ||
       (options.method !== "HEAD" && upstream.status !== 416 && !upstream.body)
@@ -342,6 +374,7 @@ async function resolveHuggingFaceUpstream(
     {
       headers,
     },
+    true,
   );
 }
 
@@ -390,7 +423,12 @@ export async function resolveProxiedMedia(
     .where(
       identity.provider === "r2"
         ? inArray(MediaTable.provider, ["r2", "r2-native"])
-        : eq(MediaTable.provider, identity.provider),
+        : ["telegram", "discord", "webdav"].includes(identity.provider)
+          ? eq(MediaTable.provider, identity.provider)
+          : and(
+              eq(MediaTable.provider, identity.provider),
+              eq(MediaTable.key, identity.key),
+            ),
     );
   const registered = candidates.filter(
     (row) =>

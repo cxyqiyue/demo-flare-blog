@@ -42,10 +42,10 @@ export function renderCommentReact(
               containerClassName="mx-auto w-fit"
             />
           ) : (
-            <img
+            <ZoomableContentImage
+              zoomable={false}
               src={attrs.src}
               alt={alt}
-              loading="lazy"
               className={className}
             />
           );

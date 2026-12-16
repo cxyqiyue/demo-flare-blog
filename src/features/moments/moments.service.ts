@@ -1,7 +1,10 @@
 import type { JSONContent } from "@tiptap/react";
-import { mediaOwnOrigins } from "@/features/media/service/post-media-access.service";
 import * as CacheService from "@/features/cache/cache.service";
 import * as EdgeCacheService from "@/features/cache/edge-cache.service";
+import {
+  mediaOwnOrigins,
+  rewritePostMediaUrls,
+} from "@/features/media/service/post-media-access.service";
 import * as SubscriptionService from "@/features/subscription/service/subscription.service";
 import { isSuperAdmin } from "@/lib/auth/access";
 import { err, ok, type Result } from "@/lib/errors";
@@ -78,9 +81,6 @@ export async function getPublicMomentsPage(
       MomentRepo.countMomentCommentsForIds(context.db, momentIds),
     ]);
 
-    const authorUserIds = moments.map((m) => m.authorUserId);
-    const authorMap = await MomentRepo.getAuthorMap(context.db, authorUserIds);
-
     const items = await Promise.all(
       moments.map(async (moment) => {
         const normalized = await normalizeMomentContent(moment);
@@ -88,9 +88,7 @@ export async function getPublicMomentsPage(
         return {
           ...publicMoment,
           ...normalized,
-          author: moment.authorUserId
-            ? (authorMap[moment.authorUserId] ?? null)
-            : null,
+          author: null,
           likeCount: likeCounts[moment.id] ?? 0,
           commentCount: commentCounts[moment.id] ?? 0,
           isLiked: false,
@@ -110,7 +108,7 @@ export async function getPublicMomentsPage(
 
   // 5 分钟 TTL + 每次翻页组合都是独立键，KV 写入消耗高 —— 数据本体
   // 改存 Cache API（免费），版本指针仍走 KV 以保留发布即失效的语义
-  return await EdgeCacheService.getVersionedJson(
+  const page = await EdgeCacheService.getVersionedJson(
     context,
     "moments:page",
     (version) => MOMENTS_CACHE_KEYS.publicPage(version, offset, limit),
@@ -118,6 +116,17 @@ export async function getPublicMomentsPage(
     fetcher,
     { ttl: "5m" },
   );
+  const authors = await MomentRepo.getAuthorMap(
+    context.db,
+    page.items.map((item) => item.authorUserId),
+  );
+  return rewritePostMediaUrls(context, {
+    ...page,
+    items: page.items.map((item) => ({
+      ...item,
+      author: item.authorUserId ? (authors[item.authorUserId] ?? null) : null,
+    })),
+  });
 }
 
 /**
@@ -158,12 +167,16 @@ export async function createMoment(
 ) {
   const content = stripImageNodes(data.content as JSONContent | null);
 
-  const moment = await MomentRepo.insertMoment(context.db, {
-    content,
-    images: data.images,
-    videoUrl: data.videoUrl ?? null,
-    authorUserId: context.session.user.id,
-  }, { ownOrigins: mediaOwnOrigins(context.env) });
+  const moment = await MomentRepo.insertMoment(
+    context.db,
+    {
+      content,
+      images: data.images,
+      videoUrl: data.videoUrl ?? null,
+      authorUserId: context.session.user.id,
+    },
+    { ownOrigins: mediaOwnOrigins(context.env) },
+  );
   if (!moment) return err({ reason: "MOMENT_SAVE_CONFLICT" });
 
   await invalidateCache(context);
@@ -172,10 +185,17 @@ export async function createMoment(
   return ok(moment);
 }
 
-export async function getMomentForEdit(context: DbContext & AuthContext, data: { id: number }) {
+export async function getMomentForEdit(
+  context: DbContext & AuthContext,
+  data: { id: number },
+) {
   const moment = await MomentRepo.findMomentById(context.db, data.id);
   if (!moment) return err({ reason: "NOT_FOUND" });
-  if (!isSuperAdmin(context.session.user, context.env) && moment.authorUserId !== context.session.user.id) return err({ reason: "PERMISSION_DENIED" });
+  if (
+    !isSuperAdmin(context.session.user, context.env) &&
+    moment.authorUserId !== context.session.user.id
+  )
+    return err({ reason: "PERMISSION_DENIED" });
   const normalized = await normalizeMomentContent(moment);
   return ok({ ...moment, ...normalized });
 }
@@ -196,14 +216,24 @@ export async function updateMoment(
     return err({ reason: "PERMISSION_DENIED" });
   }
 
-  if (data.saveToken !== undefined && data.saveToken !== moment.saveToken) return err({ reason: "MOMENT_SAVE_CONFLICT" });
+  if (data.saveToken !== undefined && data.saveToken !== moment.saveToken)
+    return err({ reason: "MOMENT_SAVE_CONFLICT" });
   const content = stripImageNodes(data.content as JSONContent | null);
 
-  const updated = await MomentRepo.updateMoment(context.db, data.id, {
-    content,
-    images: data.images,
-    ...(data.videoUrl !== undefined ? { videoUrl: data.videoUrl } : {}),
-  }, { authorUserId: moment.authorUserId, saveToken: data.saveToken ?? moment.saveToken }, { ownOrigins: mediaOwnOrigins(context.env) });
+  const updated = await MomentRepo.updateMoment(
+    context.db,
+    data.id,
+    {
+      content,
+      images: data.images,
+      ...(data.videoUrl !== undefined ? { videoUrl: data.videoUrl } : {}),
+    },
+    {
+      authorUserId: moment.authorUserId,
+      saveToken: data.saveToken ?? moment.saveToken,
+    },
+    { ownOrigins: mediaOwnOrigins(context.env) },
+  );
   if (!updated) return err({ reason: "MOMENT_SAVE_CONFLICT" });
 
   await invalidateCache(context);
@@ -253,8 +283,15 @@ export async function deleteMoment(
     return err({ reason: "PERMISSION_DENIED" });
   }
 
-  if (data.saveToken !== undefined && data.saveToken !== moment.saveToken) return err({ reason: "MOMENT_SAVE_CONFLICT" });
-  if (!(await MomentRepo.deleteMoment(context.db, data.id, { authorUserId: moment.authorUserId, saveToken: data.saveToken ?? moment.saveToken }))) return err({ reason: "MOMENT_SAVE_CONFLICT" });
+  if (data.saveToken !== undefined && data.saveToken !== moment.saveToken)
+    return err({ reason: "MOMENT_SAVE_CONFLICT" });
+  if (
+    !(await MomentRepo.deleteMoment(context.db, data.id, {
+      authorUserId: moment.authorUserId,
+      saveToken: data.saveToken ?? moment.saveToken,
+    }))
+  )
+    return err({ reason: "MOMENT_SAVE_CONFLICT" });
   await invalidateCache(context);
 
   return ok({ success: true });

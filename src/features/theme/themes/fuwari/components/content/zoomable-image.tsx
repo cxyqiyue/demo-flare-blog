@@ -4,6 +4,7 @@ import type React from "react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useDialogLifecycle } from "@/hooks/use-dialog-lifecycle";
+import { useImageReferrerPolicy } from "@/lib/image-request-policy";
 import { cn } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
 
@@ -25,6 +26,7 @@ function Lightbox({
   onClose,
   thumbRect,
   triggerRef,
+  referrerPolicy,
 }: {
   src: string;
   alt: string;
@@ -32,6 +34,7 @@ function Lightbox({
   onClose: () => void;
   thumbRect: DOMRect | null;
   triggerRef: React.RefObject<HTMLElement | null>;
+  referrerPolicy: React.ImgHTMLAttributes<HTMLImageElement>["referrerPolicy"];
 }) {
   const imgRef = useRef<HTMLImageElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -174,6 +177,7 @@ function Lightbox({
           src={src}
           alt={alt}
           className="block max-w-full max-h-full object-contain"
+          referrerPolicy={referrerPolicy}
           draggable={false}
           onContextMenu={(event) => event.preventDefault()}
           style={{ transformOrigin: "center center" }}
@@ -190,8 +194,11 @@ export default function ZoomableImage({
   width,
   height,
   className,
+  referrerPolicy,
   ...props
 }: ZoomableImageProps) {
+  const defaultReferrerPolicy = useImageReferrerPolicy(src ?? "");
+  const imageReferrerPolicy = referrerPolicy ?? defaultReferrerPolicy;
   const [isOpen, setIsOpen] = useState(false);
   const [thumbRect, setThumbRect] = useState<DOMRect | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -233,6 +240,7 @@ export default function ZoomableImage({
           alt={alt}
           width={width}
           height={height}
+          referrerPolicy={imageReferrerPolicy}
           loading="lazy"
           draggable={false}
           className={cn(
@@ -248,6 +256,7 @@ export default function ZoomableImage({
 
       <ClientOnly>
         <Lightbox
+          referrerPolicy={imageReferrerPolicy}
           src={src}
           alt={alt}
           isOpen={isOpen}

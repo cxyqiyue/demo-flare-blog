@@ -180,7 +180,10 @@ export async function getPostsCursor(
   });
   return {
     ...result,
-    items: redactLockedListSummaries(result.items, context.viewer),
+    items: await rewritePostMediaUrls(
+      context,
+      redactLockedListSummaries(result.items, context.viewer),
+    ),
   };
 }
 
@@ -277,12 +280,11 @@ export async function findPostBySlug(
       { ttl: "7d" },
     );
     return post && !post.gate
-      ? {
+      ? rewritePostMediaUrls(context, {
           ...post,
           authorId: gateMeta.authorId,
           author: gateMeta.author,
-          contentJson: await rewritePostMediaUrls(context, post.contentJson),
-        }
+        })
       : post;
   }
 
@@ -290,12 +292,7 @@ export async function findPostBySlug(
   // than a seven-day public shell cached under an older permission or password.
   if (await canReadPost(context.env, gateMeta, viewer)) {
     const post = await fetchContent();
-    return post && !post.gate
-      ? {
-          ...post,
-          contentJson: await rewritePostMediaUrls(context, post.contentJson),
-        }
-      : post;
+    return post && !post.gate ? rewritePostMediaUrls(context, post) : post;
   }
   return buildGatedShell(gateMeta);
 }
@@ -383,7 +380,7 @@ export async function getRelatedPosts(
     .map((id) => posts.find((p) => p.id === id))
     .filter((p): p is NonNullable<typeof p> => !!p);
 
-  return redactLockedListSummaries(orderedPosts);
+  return rewritePostMediaUrls(context, redactLockedListSummaries(orderedPosts));
 }
 
 export async function getPublicPostsPage(
@@ -412,7 +409,10 @@ export async function getPublicPostsPage(
     },
   );
   return {
-    items: redactLockedListSummaries(items, context.viewer),
+    items: await rewritePostMediaUrls(
+      context,
+      redactLockedListSummaries(items, context.viewer),
+    ),
     total,
     offset,
     limit,

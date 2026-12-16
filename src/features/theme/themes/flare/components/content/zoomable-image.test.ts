@@ -20,6 +20,7 @@ vi.mock("@/paraglide/messages", () => ({
     common_view_full_image: () => "View full image",
     common_untitled: () => "Untitled",
     flare_image_load_failed: () => "Image failed to load",
+    error_retry: () => "Retry",
   },
 }));
 
@@ -56,7 +57,7 @@ describe("Flare image preview", () => {
     expect(image.className).toContain("opacity-100");
   });
 
-  it("replaces a failed image with a named noninteractive fallback and recovers on a new source", () => {
+  it("replaces a failed preview with a named retry and recovers on a new source", () => {
     const onError = vi.fn();
     const view = render(
       createElement(ZoomableImage, {
@@ -68,9 +69,12 @@ describe("Flare image preview", () => {
     fireEvent.error(screen.getByRole("img", { name: "Landscape" }));
     expect(onError).toHaveBeenCalledOnce();
     expect(
-      screen.getByRole("img", { name: "Landscape: Image failed to load" }),
+      screen.getByRole("group", { name: "Landscape: Image failed to load" }),
     ).toBeTruthy();
-    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "View full image: Landscape" }),
+    ).toBeNull();
     expect(screen.queryByRole("dialog", { hidden: true })).toBeNull();
     view.rerender(
       createElement(ZoomableImage, { src: "/recovered.jpg", alt: "Landscape" }),
@@ -92,9 +96,12 @@ describe("Flare image preview", () => {
     );
     render(createElement(ZoomableImage, { src: "/cached-failure.jpg" }));
     expect(
-      screen.getByRole("img", { name: "Image failed to load" }),
+      screen.getByRole("group", { name: "Image failed to load" }),
     ).toBeTruthy();
-    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "View full image" }),
+    ).toBeNull();
   });
 
   it("omits invalid intrinsic sizes", () => {

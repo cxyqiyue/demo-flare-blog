@@ -17,11 +17,27 @@ vi.mock("@/paraglide/messages", () => ({
     error_retry: () => "Retry",
   },
 }));
+
 import { ZoomableContentImage } from "./zoomable-content-image";
 
 afterEach(cleanup);
 
 describe("content image recovery", () => {
+  it("recovers inline comment images without opening a lightbox", () => {
+    render(
+      createElement(ZoomableContentImage, {
+        src: "/media/file/s3/comment.png",
+        alt: "Comment",
+        zoomable: false,
+      }),
+    );
+    expect(screen.queryByRole("button")).toBeNull();
+    fireEvent.error(screen.getByRole("img"));
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(screen.getByRole("img").getAttribute("referrerpolicy")).toBe(
+      "strict-origin-when-cross-origin",
+    );
+  });
   it("loads foreign images without requiring CORS or sending a page Referer", () => {
     render(
       createElement(ZoomableContentImage, {
