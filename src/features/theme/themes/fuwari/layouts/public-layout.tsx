@@ -1,6 +1,7 @@
 import { useLocation, useRouteContext } from "@tanstack/react-router";
 import { useState } from "react";
 import type { PublicLayoutProps } from "@/features/theme/contract/layouts";
+import { useImageReferrerPolicy } from "@/lib/image-request-policy";
 import { BackToTop } from "../components/control/back-to-top";
 import { Sidebar } from "../components/sidebar";
 import { Footer } from "./footer";
@@ -20,6 +21,9 @@ export function PublicLayout({
   logout,
 }: PublicLayoutProps) {
   const { siteConfig } = useRouteContext({ from: "__root__" });
+  const bannerReferrerPolicy = useImageReferrerPolicy(
+    siteConfig.theme.fuwari.homeBg,
+  );
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const location = useLocation();
   const isHomePage = location.pathname === "/";
@@ -55,6 +59,7 @@ export function PublicLayout({
       >
         <img
           src={siteConfig.theme.fuwari.homeBg}
+          referrerPolicy={bannerReferrerPolicy}
           alt="banner"
           fetchPriority="high"
           className="w-full h-full object-cover object-center"

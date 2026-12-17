@@ -35,6 +35,8 @@ The Hono boundary preserves only validated `200`, `206` and `416`, and only the 
 
 ## Verification boundary
 
+Image consumers use the router request origin consistently during SSR and hydration. Same-origin image requests retain the normal source policy; unrelated external images omit the page Referer and do not require CORS. Preload hints use the same policy as their images, including decorative default-theme backgrounds and the Fuwari banner. All three Post image renderers expose retry after a load failure, detect failures completed before hydration, and reset when the source changes. These behaviors cannot restore a missing or forbidden upstream object.
+
 Node tests exercise the S3 SDK command inputs, HEAD body avoidance, range/validator combinations, conditional version changes, current/legacy connection identity, fetch allowlisting, source normalization and the real Hono handlers against local D1 authorization with a mocked origin. Those tests do not establish live provider behavior.
 
 The targeted Worker integration suites now pass on the Windows host: 41 cases cover the real handlers, local D1 authorization, R2 aliases and S3 reads with controlled origins. A real browser/video seek and signed reads against the deployment's actual private S3-compatible provider remain separate checks. Public read-only production probes cannot prove the stored link settings, private bucket ACLs, current provider identity digests or authenticated private/password Post behavior. No credentials or production configuration need be read or changed to run the local checks.

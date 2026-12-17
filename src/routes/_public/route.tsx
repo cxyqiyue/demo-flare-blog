@@ -7,6 +7,7 @@ import {
 } from "@tanstack/react-router";
 import theme from "@theme";
 import { useEffect } from "react";
+import { ImagePreload } from "@/components/content/image-preload";
 import { useLogout } from "@/features/auth/hooks/use-logout";
 import { FullSiteGateOverlay } from "@/features/challenge/components/full-site-gate-overlay";
 import { fullSiteLockedQuery } from "@/features/challenge/queries";
@@ -38,13 +39,6 @@ export const Route = createFileRoute("/_public")({
   headers: () => {
     return CACHE_CONTROL.private;
   },
-  head: ({ loaderData }) => ({
-    links: (loaderData?.preloadImages ?? []).map((href) => ({
-      rel: "preload" as const,
-      as: "image",
-      href,
-    })),
-  }),
 });
 
 function PublicLayout() {
@@ -90,6 +84,9 @@ function PublicLayout() {
 
   return (
     <>
+      {loaderData.preloadImages.map((src: string) => (
+        <ImagePreload key={src} src={src} />
+      ))}
       <theme.PublicLayout
         navOptions={navOptions}
         user={session?.user}

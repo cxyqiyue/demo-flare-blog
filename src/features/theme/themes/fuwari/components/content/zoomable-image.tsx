@@ -3,6 +3,7 @@ import { X } from "lucide-react";
 import type React from "react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { ImageLoadFailure } from "@/components/content/image-load-failure";
 import { useDialogLifecycle } from "@/hooks/use-dialog-lifecycle";
 import { useImageReferrerPolicy } from "@/lib/image-request-policy";
 import { cn } from "@/lib/utils";
@@ -188,25 +189,47 @@ function Lightbox({
   );
 }
 
-export default function ZoomableImage({
+export default function ZoomableImage(props: ZoomableImageProps) {
+  if (!props.src) return null;
+  return <SourceImage key={props.src} {...props} src={props.src} />;
+}
+
+function SourceImage({
   src,
   alt = "",
   width,
   height,
   className,
   referrerPolicy,
+  onLoad,
+  onError,
   ...props
-}: ZoomableImageProps) {
+}: ZoomableImageProps & { src: string }) {
   const defaultReferrerPolicy = useImageReferrerPolicy(src ?? "");
   const imageReferrerPolicy = referrerPolicy ?? defaultReferrerPolicy;
   const [isOpen, setIsOpen] = useState(false);
   const [thumbRect, setThumbRect] = useState<DOMRect | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    const image = imgRef.current;
+    if (image?.complete && image.naturalWidth === 0) setFailed(true);
+  }, [attempt]);
 
   const isPortrait = !!(width && height && height > width);
 
-  if (!src) return null;
+  if (failed)
+    return (
+      <ImageLoadFailure
+        onRetry={() => {
+          setFailed(false);
+          setAttempt((value) => value + 1);
+        }}
+      />
+    );
 
   const handleOpen = () => {
     if (imgRef.current) {
@@ -235,6 +258,7 @@ export default function ZoomableImage({
         onClick={handleOpen}
       >
         <img
+          key={attempt}
           ref={imgRef}
           src={src}
           alt={alt}
@@ -243,6 +267,12 @@ export default function ZoomableImage({
           referrerPolicy={imageReferrerPolicy}
           loading="lazy"
           draggable={false}
+          onLoad={onLoad}
+          onError={(event) => {
+            setFailed(true);
+            setIsOpen(false);
+            onError?.(event);
+          }}
           className={cn(
             className,
             "transition-all duration-500 will-change-transform m-0 p-0",
