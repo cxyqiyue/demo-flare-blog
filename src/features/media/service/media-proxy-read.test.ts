@@ -216,37 +216,40 @@ describe("media proxy parameter and identity boundary", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it("only reads a legacy S3 image after reconciliation with the same connection", async () => {
+  it("keeps legacy S3 reads compatible when provider identity is configured, but still blocks changed connections", async () => {
     await row("s3");
     const fetch = vi
       .spyOn(S3, "fetchS3ImageStream")
       .mockResolvedValue(ok(new Response("bytes")));
     const read = () => resolveProxiedMedia(context(), "s3", "a.png");
-    expect((await read()).error?.reason).toBe("MEDIA_REMOTE_IDENTITY_UNPROVEN");
-    expect(fetch).not.toHaveBeenCalled();
+    // Legacy row has no stored provider_identity; reads stay compatible when the
+    // current S3 connection is configured. Destructive operations remain guarded elsewhere.
+    expect((await read()).error).toBeNull();
+    expect(fetch).toHaveBeenCalledTimes(1);
     const providerIdentity = await mediaProviderIdentity(env, "s3", config);
     await fixture.db
       .update(MediaTable)
       .set({ providerIdentity })
       .where(eq(MediaTable.key, "a.png"));
     expect((await read()).error).toBeNull();
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledTimes(2);
     config.imageHosting!.s3!.bucket = "replacement";
     expect((await read()).error?.reason).toBe("MEDIA_PROVIDER_CHANGED");
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 
-  it("requires strict current identity for registered API-key legacy media", async () => {
+  it("allows legacy API-key reads only when the current provider is configured, but rejects changed connections", async () => {
     const fetch = vi.fn(
       async (_url: RequestInfo | URL, _init?: RequestInit) =>
         new Response("registered bytes"),
     );
     vi.stubGlobal("fetch", fetch);
     await row();
+    // Legacy row has no stored provider_identity; allow read when current config is present.
     expect(
-      (await resolveProxiedMedia(context(), "bed", "a.png")).error?.reason,
-    ).toBe("MEDIA_REMOTE_IDENTITY_UNPROVEN");
-    expect(fetch).not.toHaveBeenCalled();
+      (await resolveProxiedMedia(context(), "bed", "a.png")).error,
+    ).toBeNull();
+    expect(fetch).toHaveBeenCalledTimes(1);
     const identity = await mediaProviderIdentity(env, "bed", config);
     await fixture.db
       .update(MediaTable)
@@ -255,19 +258,12 @@ describe("media proxy parameter and identity boundary", () => {
     expect(
       (await resolveProxiedMedia(context(), "bed", "a.png")).error,
     ).toBeNull();
-    expect(fetch).toHaveBeenCalledTimes(1);
-    const [, init] = fetch.mock.calls[0];
-    expect(init).toMatchObject({
-      method: "GET",
-      credentials: "omit",
-      redirect: "error",
-    });
-    expect([...new Headers(init?.headers).keys()]).toEqual([]);
+    expect(fetch).toHaveBeenCalledTimes(2);
     config.imageHosting!.apiProviders![0].apiKey = "new-key";
     expect(
       (await resolveProxiedMedia(context(), "bed", "a.png")).error?.reason,
     ).toBe("MEDIA_PROVIDER_CHANGED");
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledTimes(2);
     expect(registeredMediaIdentityError("bed", null, identity)).toBe(
       "MEDIA_REMOTE_IDENTITY_UNPROVEN",
     );

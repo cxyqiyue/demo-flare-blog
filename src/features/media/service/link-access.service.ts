@@ -459,7 +459,25 @@ export async function resolveProxiedMedia(
       row.providerIdentity,
       currentIdentity,
     );
-    if (identityError)
+    // Legacy rows uploaded before provider_identity existed have no stored
+    // identity. Blocking reads breaks existing public images; keep read compat
+    // but still reject explicit mismatches / changed configured connections.
+    if (identityError === "MEDIA_PROVIDER_CHANGED")
+      return err(
+        proxyError(identityError, "Media connection is unproven or changed"),
+      );
+    if (
+      identityError === "MEDIA_REMOTE_IDENTITY_UNPROVEN" &&
+      row.providerIdentity
+    )
+      return err(
+        proxyError(identityError, "Media connection is unproven or changed"),
+      );
+    if (
+      identityError === "MEDIA_REMOTE_IDENTITY_UNPROVEN" &&
+      !row.providerIdentity &&
+      !currentIdentity
+    )
       return err(
         proxyError(identityError, "Media connection is unproven or changed"),
       );

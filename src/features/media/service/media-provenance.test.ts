@@ -231,15 +231,24 @@ describe("media upload connection provenance", () => {
     expect(result.data).not.toHaveProperty("providerIdentity");
   });
 
-  it("fences registered legacy external handles, including canonical aliases, before remote I/O", async () => {
+  it("keeps legacy reads compatible when provider is configured, but still fences destructive cleanup before remote I/O", async () => {
     const ctx = context();
     const row = await registered("telegram", "telegram/42:file_A", null);
     const upstream = vi.spyOn(Telegram, "getTelegramFileUrl");
+    upstream.mockResolvedValue(
+      ok({ url: "https://api.telegram.org/file/botfixture-token/photo.jpg" }),
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("ok")),
+    );
     const remove = vi.spyOn(Telegram, "deleteTelegramMessage");
-    expect(
-      (await resolveProxiedMedia(ctx, "telegram", "00042:file_A")).error
-        ?.reason,
-    ).toBe("MEDIA_REMOTE_IDENTITY_UNPROVEN");
+    // Legacy row has no stored provider_identity; reads stay compatible when the
+    // current provider connection is configured.
+    const read = await resolveProxiedMedia(ctx, "telegram", "00042:file_A");
+    expect(read.error).toBeNull();
+    expect(upstream).toHaveBeenCalled();
+    // Destructive cleanup still requires proven identity.
     expect(
       (
         await Cleanup.reserveMediaCleanup(ctx, {
@@ -250,7 +259,6 @@ describe("media upload connection provenance", () => {
         })
       ).error?.reason,
     ).toBe("MEDIA_REMOTE_IDENTITY_UNPROVEN");
-    expect(upstream).not.toHaveBeenCalled();
     expect(remove).not.toHaveBeenCalled();
   });
 
