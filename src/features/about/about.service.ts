@@ -6,6 +6,7 @@ import * as AboutRepo from "@/features/about/data/about-article.data";
 import { ABOUT_RENDER_VERSION } from "@/features/about/render-version";
 import { highlightHtmlCodeBlocks } from "@/features/about/utils/highlight";
 import { renderMarkdownToHtml } from "@/features/about/utils/markdown";
+import { rewritePostMediaUrls } from "@/features/media/service/post-media-access.service";
 import { ok } from "@/lib/errors";
 import { purgeCDNCache } from "@/lib/invalidate";
 
@@ -31,7 +32,10 @@ export async function getAboutArticle(
     article.renderVersion === ABOUT_RENDER_VERSION &&
     article.renderedHtml !== null
   ) {
-    return article;
+    return {
+      ...article,
+      renderedHtml: await rewritePostMediaUrls(context, article.renderedHtml),
+    };
   }
 
   // 版本不匹配或无缓存，重新渲染并写回
@@ -49,7 +53,10 @@ export async function getAboutArticle(
       ),
     );
 
-    return { ...article, renderedHtml: highlighted };
+    return {
+      ...article,
+      renderedHtml: await rewritePostMediaUrls(context, highlighted),
+    };
   } catch (error) {
     console.error(
       JSON.stringify({

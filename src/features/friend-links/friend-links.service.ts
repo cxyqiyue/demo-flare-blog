@@ -1,5 +1,6 @@
 import * as CacheService from "@/features/cache/cache.service";
 import * as EdgeCacheService from "@/features/cache/edge-cache.service";
+import { rewritePostMediaUrls } from "@/features/media/service/post-media-access.service";
 import { publishNotificationEvent } from "@/features/notification/service/notification.publisher";
 import { serverEnv } from "@/lib/env/server.env";
 import { err, ok } from "@/lib/errors";
@@ -90,7 +91,18 @@ export async function getApprovedFriendLinks(
     { ttl: "7d" },
   );
   // Also sanitize cache hits rather than relying on their historical shape.
-  return ApprovedFriendLinksResponseSchema.parse(links);
+  const publicLinks = ApprovedFriendLinksResponseSchema.parse(links);
+  const avatars = await FriendLinkRepo.getApprovedFriendLinkAvatars(
+    context.db,
+    publicLinks.map((link) => link.id),
+  );
+  return rewritePostMediaUrls(
+    context,
+    publicLinks.map((link) => ({
+      ...link,
+      user: avatars.get(link.id) ?? null,
+    })),
+  );
 }
 
 // ============ Admin Methods ============

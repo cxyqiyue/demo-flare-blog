@@ -168,7 +168,10 @@ const FileRow = ({
   onDelete?: (asset: MediaDirectoryFile) => void;
 }) => {
   const isImage = asset.mimeType.startsWith("image/");
-  const thumbnailUrl = getOptimizedImageUrl(asset.key);
+  const thumbnailUrl =
+    asset.url && !asset.url.startsWith("/images/")
+      ? asset.url
+      : getOptimizedImageUrl(asset.key, 96);
 
   return (
     <div

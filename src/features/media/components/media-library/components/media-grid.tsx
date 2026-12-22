@@ -246,7 +246,10 @@ const MediaCard = memo(
     selectionModeActive: boolean;
   }) => {
     const [isLoaded, setIsLoaded] = useState(false);
-    const thumbnailUrl = getOptimizedImageUrl(asset.key);
+    const thumbnailUrl =
+      asset.url && !asset.url.startsWith("/images/")
+        ? asset.url
+        : getOptimizedImageUrl(asset.key, 400);
 
     const handleStandardClick = () => {
       if (selectionModeActive) {

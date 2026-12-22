@@ -14,6 +14,7 @@ import * as CommentRepo from "@/features/comments/data/comments.data";
 import { isCommentVisibleToViewer } from "@/features/comments/data/helper";
 import { sanitizeCommentContent } from "@/features/comments/utils/comment-content";
 import { sendReplyNotification } from "@/features/comments/workflows/helpers";
+import { rewritePostMediaUrls } from "@/features/media/service/post-media-access.service";
 import * as MomentRepo from "@/features/moments/data/moments.data";
 import { publishNotificationEvent } from "@/features/notification/service/notification.publisher";
 import * as PostRepo from "@/features/posts/data/posts.data";
@@ -306,7 +307,7 @@ export async function getRootCommentsByTarget(
     }),
   );
 
-  return { items: itemsWithReplyCount, total };
+  return rewritePostMediaUrls(context, { items: itemsWithReplyCount, total });
 }
 
 export async function getRepliesByRootId(
@@ -338,7 +339,7 @@ export async function getRepliesByRootId(
     items.map((item) => normalizePublicComment(item)),
   );
 
-  return { items: normalizedItems, total };
+  return rewritePostMediaUrls(context, { items: normalizedItems, total });
 }
 
 // ============ Authed User Service Methods ============

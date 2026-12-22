@@ -125,26 +125,23 @@ export function MediaLibrary() {
   // 逐级下钻：读取指定目录的子文件夹（移动/上传目标选择器使用）
   const loadSubFolders = useCallback(
     async (path: string): Promise<MediaFolder[]> => {
-      try {
-        if (isExternal && currentProviderId) {
-          const res = await listExternalDirectoryFn({
-            data: {
-              providerId: currentProviderId,
-              folder: path || undefined,
-            },
-          });
-          return res.folders ?? [];
-        }
-        if (!isExternal) {
-          const res = await getMediaDirectoryFn({
-            data: { folder: path || undefined },
-          });
-          return res.folders ?? [];
-        }
-        return [];
-      } catch {
-        return [];
+      if (isExternal && currentProviderId) {
+        const res = await listExternalDirectoryFn({
+          data: {
+            providerId: currentProviderId,
+            folder: path || undefined,
+          },
+        });
+        if ("error" in res && res.error) throw new Error("Folder unavailable");
+        return res.folders ?? [];
       }
+      if (!isExternal) {
+        const res = await getMediaDirectoryFn({
+          data: { folder: path || undefined },
+        });
+        return res.folders ?? [];
+      }
+      throw new Error("No provider selected");
     },
     [isExternal, currentProviderId],
   );

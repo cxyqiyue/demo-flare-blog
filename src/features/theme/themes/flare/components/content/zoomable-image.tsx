@@ -92,6 +92,7 @@ function SourceImage({
   const [isOpen, setIsOpen] = useState(false);
   const [isLoaded, setIsLoaded] = useState(false);
   const [hasError, setHasError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const imgRef = useRef<HTMLImageElement>(null);
   const imageWidth =
     width && Number.isFinite(width) && width > 0 ? width : undefined;
@@ -115,21 +116,32 @@ function SourceImage({
     if (!image?.complete) return;
     setIsLoaded(true);
     setHasError(image.naturalWidth === 0);
-  }, []);
+  }, [attempt]);
 
   if (hasError) {
     return (
       <div
-        role="img"
+        role="group"
         aria-label={
           alt
             ? `${alt}: ${m.flare_image_load_failed()}`
             : m.flare_image_load_failed()
         }
-        className="mx-auto flex min-h-32 w-full items-center justify-center rounded-sm bg-muted/30 p-6 text-center text-sm text-muted-foreground"
+        className="mx-auto flex min-h-32 w-full flex-col items-center justify-center gap-3 rounded-sm bg-muted/30 p-6 text-center text-sm text-muted-foreground"
         style={imageStyle}
       >
-        <span aria-hidden="true">{m.flare_image_load_failed()}</span>
+        <span role="status">{m.flare_image_load_failed()}</span>
+        <button
+          type="button"
+          className="min-h-11 rounded-md border border-border px-4 text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          onClick={() => {
+            setHasError(false);
+            setIsLoaded(false);
+            setAttempt((value) => value + 1);
+          }}
+        >
+          {m.error_retry()}
+        </button>
       </div>
     );
   }
@@ -157,6 +169,7 @@ function SourceImage({
       >
         <img
           {...props}
+          key={attempt}
           ref={imgRef}
           referrerPolicy={imageReferrerPolicy}
           src={src}

@@ -3,7 +3,9 @@ import { X } from "lucide-react";
 import type React from "react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { ImageLoadFailure } from "@/components/content/image-load-failure";
 import { useDialogLifecycle } from "@/hooks/use-dialog-lifecycle";
+import { useImageReferrerPolicy } from "@/lib/image-request-policy";
 import { cn } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
 
@@ -25,12 +27,14 @@ function Lightbox({
   isOpen,
   onClose,
   triggerRef,
+  referrerPolicy,
 }: {
   src: string;
   alt: string;
   isOpen: boolean;
   onClose: () => void;
   triggerRef: React.RefObject<HTMLElement | null>;
+  referrerPolicy: React.ImgHTMLAttributes<HTMLImageElement>["referrerPolicy"];
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
@@ -95,6 +99,7 @@ function Lightbox({
         }`}
       >
         <img
+          referrerPolicy={referrerPolicy}
           src={src}
           alt={alt}
           loading="eager"
@@ -108,17 +113,29 @@ function Lightbox({
   );
 }
 
-export default function ZoomableImage({
+export default function ZoomableImage(props: ZoomableImageProps) {
+  if (!props.src) return null;
+  return <SourceImage key={props.src} {...props} src={props.src} />;
+}
+
+function SourceImage({
   className = "",
   alt = "",
   src,
   showHint = false,
   width,
   height,
+  referrerPolicy,
+  onLoad,
+  onError,
   ...props
-}: ZoomableImageProps) {
+}: ZoomableImageProps & { src: string }) {
+  const defaultReferrerPolicy = useImageReferrerPolicy(src ?? "");
+  const imageReferrerPolicy = referrerPolicy ?? defaultReferrerPolicy;
   const [isOpen, setIsOpen] = useState(false);
   const [isLoaded, setIsLoaded] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const imgRef = useRef<HTMLImageElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
 
@@ -126,12 +143,22 @@ export default function ZoomableImage({
   useEffect(() => {
     if (imgRef.current?.complete) {
       setIsLoaded(true);
+      setFailed(imgRef.current.naturalWidth === 0);
     }
-  }, []);
+  }, [attempt]);
 
   const isPortrait = !!(width && height && height > width);
 
-  if (!src) return null;
+  if (failed)
+    return (
+      <ImageLoadFailure
+        onRetry={() => {
+          setFailed(false);
+          setIsLoaded(false);
+          setAttempt((value) => value + 1);
+        }}
+      />
+    );
 
   return (
     <>
@@ -159,13 +186,23 @@ export default function ZoomableImage({
         onClick={() => setIsOpen(true)}
       >
         <img
+          key={attempt}
           ref={imgRef}
+          referrerPolicy={imageReferrerPolicy}
           src={src}
           alt={alt}
           loading="lazy"
           decoding="async"
-          onLoad={() => setIsLoaded(true)}
-          onError={() => setIsLoaded(true)}
+          onLoad={(event) => {
+            setIsLoaded(true);
+            onLoad?.(event);
+          }}
+          onError={(event) => {
+            setIsLoaded(true);
+            setFailed(true);
+            setIsOpen(false);
+            onError?.(event);
+          }}
           className={cn(
             className,
             "transition-all duration-500",
@@ -190,6 +227,7 @@ export default function ZoomableImage({
       {/* Lightbox Portal - Client Only */}
       <ClientOnly>
         <Lightbox
+          referrerPolicy={imageReferrerPolicy}
           src={src}
           alt={alt}
           isOpen={isOpen}

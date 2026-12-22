@@ -3,6 +3,7 @@ import type { Context } from "hono";
 import { Hono } from "hono";
 import { proxy } from "hono/proxy";
 import { agentApiRoute } from "@/features/agent-api/route";
+import { rewriteSessionAvatarResponse } from "@/features/auth/service/auth.service";
 import {
   getChallengeServerConfig,
   isFullSiteChallengeEnabled,
@@ -64,7 +65,10 @@ app.get("*", cacheMiddleware);
 
 async function forwardAuthRequest(c: Context<{ Bindings: Env }>) {
   const auth = c.get("auth");
-  return auth.handler(c.req.raw);
+  const response = await auth.handler(c.req.raw);
+  return c.req.path === "/api/auth/get-session"
+    ? rewriteSessionAvatarResponse(resolveMediaRequestContext(c), response)
+    : response;
 }
 
 /* ================================ Public API ================================ */
@@ -277,13 +281,19 @@ app.on(
 function mediaProxyResponse(request: Request, upstream: Response): Response {
   const headers = new Headers();
   for (const name of [
-    "content-type", "content-length", "etag", "last-modified", "accept-ranges",
+    "content-type",
+    "content-length",
+    "etag",
+    "last-modified",
+    "accept-ranges",
   ]) {
     const value = upstream.headers.get(name);
     if (value) headers.set(name, value);
   }
-  const size = (value: string) => /^\d+$/.test(value) && Number.isSafeInteger(Number(value))
-    ? Number(value) : null;
+  const size = (value: string) =>
+    /^\d+$/.test(value) && Number.isSafeInteger(Number(value))
+      ? Number(value)
+      : null;
   const length = headers.get("content-length");
   if (length !== null && size(length) === null)
     throw new Error("Invalid media upstream Content-Length");
@@ -296,16 +306,27 @@ function mediaProxyResponse(request: Request, upstream: Response): Response {
   const contentRange = upstream.headers.get("content-range");
   if (upstream.status !== 200) {
     const parsed = parseByteRange(request.headers.get("range") ?? "");
-    if (request.method !== "GET" || !parsed || !matchesIfRange(
-      request.headers.get("if-range"), headers.get("etag") ?? undefined, lastModified,
-    )) throw new Error("Unsolicited media range response");
+    if (
+      request.method !== "GET" ||
+      !parsed ||
+      !matchesIfRange(
+        request.headers.get("if-range"),
+        headers.get("etag") ?? undefined,
+        lastModified,
+      )
+    )
+      throw new Error("Unsolicited media range response");
     if (upstream.status === 206) {
       const match = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(contentRange ?? "");
       const total = match ? size(match[3]) : null;
       const selected = total !== null ? resolveByteRange(parsed, total) : null;
-      if (!match || !selected || size(match[1]) !== selected.start ||
+      if (
+        !match ||
+        !selected ||
+        size(match[1]) !== selected.start ||
         size(match[2]) !== selected.end ||
-        (length !== null && size(length) !== selected.length))
+        (length !== null && size(length) !== selected.length)
+      )
         throw new Error("Invalid media upstream Content-Range");
       headers.set("content-length", String(selected.length));
     } else {
@@ -386,8 +407,7 @@ app.on(
         console.error(
           JSON.stringify({
             message: "media proxy resolve failed",
-            provider: target.provider,
-            error: result.error,
+            reason: result.error.reason,
           }),
         );
         return c.text("Upstream unavailable", 502);
@@ -395,14 +415,20 @@ app.on(
       try {
         return mediaProxyResponse(c.req.raw, result.data);
       } catch {
+        console.error(
+          JSON.stringify({
+            message: "media proxy response failed",
+            reason: "INVALID_UPSTREAM_RESPONSE",
+          }),
+        );
         await result.data.body?.cancel().catch(() => {});
         return c.text("Upstream unavailable", 502);
       }
-    } catch (error) {
+    } catch {
       console.error(
         JSON.stringify({
           message: "media proxy access failed",
-          error: error instanceof Error ? error.message : String(error),
+          reason: "MEDIA_ACCESS_FAILED",
         }),
       );
       return c.text("Internal server error", 500);

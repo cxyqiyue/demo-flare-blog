@@ -32,6 +32,7 @@ import type {
   ApiKeyProvider,
 } from "@/features/image-hosting/image-hosting.schema";
 import * as Storage from "@/features/media/data/media.storage";
+import { rewritePostMediaUrls } from "@/features/media/service/post-media-access.service";
 import { purgeSiteCDNCache } from "@/lib/invalidate";
 
 function configOwnOrigins(env: Env): string[] {
@@ -560,9 +561,9 @@ export async function getAdminSystemConfigSummary(
 
 export async function getSiteConfig(
   context: DbContext & { executionCtx: ExecutionContext },
-) {
+): Promise<SiteConfig> {
   const config = await getSystemConfig(context);
-  return resolveSiteConfig(config);
+  return rewritePostMediaUrls(context, resolveSiteConfig(config));
 }
 
 export async function updateSystemConfig(

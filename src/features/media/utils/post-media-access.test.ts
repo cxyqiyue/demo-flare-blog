@@ -25,6 +25,19 @@ const media = [
 ];
 
 describe("current Post media URL identities", () => {
+  it("preserves dates when rewriting read models without mutating the source", () => {
+    const createdAt = new Date("2026-01-02T03:04:05Z");
+    const input = {
+      createdAt,
+      images: [media[1].url],
+      user: { image: media[1].url },
+    };
+    const result = rewriteManagedMediaUrls(input, media, origins);
+    expect(result.createdAt).toBe(createdAt);
+    expect(result.images).toEqual(["/media/file/imgbb/remote-1"]);
+    expect(result.user.image).toBe("/media/file/imgbb/remote-1");
+    expect(input.images).toEqual([media[1].url]);
+  });
   it.each([
     "/images/post/secret%20image.webp",
     "images/post/secret%20image.webp?orig=1",

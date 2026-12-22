@@ -1,6 +1,8 @@
 import { useRouterState } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
+import { ImagePreload } from "@/components/content/image-preload";
 import type { DefaultThemeBackground } from "@/features/config/site-config.schema";
+import { useImageReferrerPolicy } from "@/lib/image-request-policy";
 
 const baseStyle: React.CSSProperties = {
   position: "fixed",
@@ -15,6 +17,12 @@ export function BackgroundLayer({
   background?: DefaultThemeBackground;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const homeReferrerPolicy = useImageReferrerPolicy(
+    background?.homeImage ?? "",
+  );
+  const globalReferrerPolicy = useImageReferrerPolicy(
+    background?.globalImage ?? "",
+  );
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
   });
@@ -53,9 +61,10 @@ export function BackgroundLayer({
   } = background;
   const imageStyle: React.CSSProperties = {
     ...baseStyle,
-    backgroundSize: "cover",
-    backgroundPosition: "center",
-    backgroundRepeat: "no-repeat",
+    width: "100%",
+    height: "100%",
+    objectFit: "cover",
+    objectPosition: "center",
     filter: backdropBlur ? `blur(${backdropBlur}px)` : undefined,
   };
 
@@ -72,8 +81,8 @@ export function BackgroundLayer({
   return (
     <>
       {/* Preload background images — React 19 hoists <link> to <head> */}
-      {homeImage && <link rel="preload" as="image" href={homeImage} />}
-      {globalImage && <link rel="preload" as="image" href={globalImage} />}
+      {homeImage && <ImagePreload src={homeImage} />}
+      {globalImage && <ImagePreload src={globalImage} />}
 
       <div
         ref={containerRef}
@@ -89,10 +98,12 @@ export function BackgroundLayer({
       >
         {/* Home background image */}
         {homeImage && (
-          <div
+          <img
+            src={homeImage}
+            alt=""
+            referrerPolicy={homeReferrerPolicy}
             style={{
               ...imageStyle,
-              backgroundImage: `url("${homeImage}")`,
               opacity: homeOpacityExpr,
               transition,
             }}
@@ -101,10 +112,12 @@ export function BackgroundLayer({
 
         {/* Global background image */}
         {globalImage && (
-          <div
+          <img
+            src={globalImage}
+            alt=""
+            referrerPolicy={globalReferrerPolicy}
             style={{
               ...imageStyle,
-              backgroundImage: `url("${globalImage}")`,
               opacity: globalOpacityExpr,
               transition,
             }}

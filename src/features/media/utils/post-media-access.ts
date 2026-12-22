@@ -143,6 +143,11 @@ function mapStrings<T>(content: T, transform: (value: string) => string): T {
   if (Array.isArray(content))
     return content.map((item) => mapStrings(item, transform)) as T;
   if (content !== null && typeof content === "object") {
+    if (
+      Object.getPrototypeOf(content) !== Object.prototype &&
+      Object.getPrototypeOf(content) !== null
+    )
+      return content;
     return Object.fromEntries(
       Object.entries(content).map(([key, value]) => [
         key,
