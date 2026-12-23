@@ -62,7 +62,7 @@ function ZoomableContentImageContent({
         >
           <ImageOff className="size-5 text-muted-foreground/60" aria-hidden />
           <p className="text-sm text-muted-foreground">
-            {m.common_image_load_failed()}
+            {m.flare_image_load_failed()}
           </p>
           <button
             type="button"
@@ -113,7 +113,7 @@ function ZoomableContentImageContent({
             alt={alt}
             isOpen={isOpen}
             onClose={() => setIsOpen(false)}
-            triggerRef={triggerRef}
+            returnFocusRef={triggerRef}
             referrerPolicy={imageReferrerPolicy}
           />
         </ClientOnly>
