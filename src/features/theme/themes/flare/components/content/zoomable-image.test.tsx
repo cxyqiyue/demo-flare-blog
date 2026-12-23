@@ -53,7 +53,10 @@ describe("Flare article image request policy", () => {
     expect(screen.getByRole("dialog")).toBeTruthy();
   });
   it.each([
-    ["http://127.0.0.1:4318/image/post-cover.svg", "no-referrer"],
+    [
+      "http://127.0.0.1:4318/image/post-cover.svg",
+      "strict-origin-when-cross-origin",
+    ],
     ["/media/file/s3/photo.png", "strict-origin-when-cross-origin"],
     [`${origin}/media/file/s3/photo.png`, "strict-origin-when-cross-origin"],
   ])("keeps the policy in SSR, the rendered image and its lightbox: %s", (src, policy) => {

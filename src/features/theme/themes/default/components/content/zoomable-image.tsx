@@ -139,11 +139,18 @@ function SourceImage({
   const imgRef = useRef<HTMLImageElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
 
-  // 处理 SSR hydration 时图片已加载的情况
+  // Handle cached/decoded images that finished before hydration, including failed loads.
   useEffect(() => {
-    if (imgRef.current?.complete) {
+    const image = imgRef.current;
+    if (!image) return;
+    if (image.naturalWidth > 0) {
       setIsLoaded(true);
-      setFailed(imgRef.current.naturalWidth === 0);
+      setFailed(false);
+      return;
+    }
+    if (image.complete) {
+      setIsLoaded(true);
+      setFailed(true);
     }
   }, [attempt]);
 

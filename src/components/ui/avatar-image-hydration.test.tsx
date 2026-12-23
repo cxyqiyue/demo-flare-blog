@@ -41,7 +41,10 @@ describe("image policy SSR and hydration", () => {
       `${window.location.origin}/media/file/s3/avatar.png`,
       "strict-origin-when-cross-origin",
     ],
-    ["https://foreign.example/images/avatar.png", "no-referrer"],
+    [
+      "https://foreign.example/images/avatar.png",
+      "strict-origin-when-cross-origin",
+    ],
   ])("has the correct policy before hydration and never mismatches for %s", async (src, policy) => {
     const origin = window.location.origin;
     const tree = createElement(

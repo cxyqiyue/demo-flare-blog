@@ -31,45 +31,48 @@ function AvatarImageContent({
   const imageRef = useRef<HTMLImageElement>(null);
   useEffect(() => {
     const image = imageRef.current;
+    if (!image) return;
+    if (image.naturalWidth > 0) {
+      if (failed) setFailed(false);
+      return;
+    }
     // SSR images may finish before React attaches error listeners. Replay only
     // an observed native failure, so caller fallback chains still receive it.
-    if (image?.complete && image.naturalWidth === 0) {
+    if (image.complete) {
       image.dispatchEvent(new Event("error"));
     }
-  }, []);
-  if (!source || failed) {
-    return (
+  }, [source, failed]);
+
+  const showImage = Boolean(source) && !failed;
+  const fallbackContent = fallback ?? name?.charAt(0).toUpperCase() ?? "?";
+  return (
+    <>
+      {showImage && (
+        <img
+          ref={imageRef}
+          src={source}
+          alt={alt}
+          className={cn(className, "aspect-square object-cover")}
+          onError={(event) => {
+            onError?.(event);
+            if (event.defaultPrevented) return;
+            setFailed(true);
+          }}
+          referrerPolicy={referrerPolicy ?? imageReferrerPolicy}
+          crossOrigin={crossOrigin}
+          {...props}
+        />
+      )}
       <span
-        role={alt ? "img" : undefined}
-        aria-label={alt || undefined}
-        aria-hidden={alt ? undefined : true}
+        aria-hidden={showImage}
         className={cn(
-          "inline-flex items-center justify-center bg-muted text-sm font-medium text-muted-foreground",
           className,
+          "bg-muted items-center justify-center",
+          showImage ? "hidden" : "flex",
         )}
       >
-        {fallback ??
-          ((name?.trim() || alt?.trim() || "")
-            .slice(0, 1)
-            .toLocaleUpperCase() ||
-            "?")}
+        {fallbackContent}
       </span>
-    );
-  }
-  return (
-    <img
-      {...props}
-      ref={imageRef}
-      src={source}
-      alt={alt}
-      className={className}
-      decoding="async"
-      crossOrigin={crossOrigin}
-      referrerPolicy={referrerPolicy ?? imageReferrerPolicy}
-      onError={(event) => {
-        setFailed(true);
-        onError?.(event);
-      }}
-    />
+    </>
   );
 }

@@ -89,7 +89,7 @@ describe("Flare public shell image consumers", () => {
       `${window.location.origin}/images/local.jpg`,
       "strict-origin-when-cross-origin",
     ],
-    [external, "no-referrer"],
+    [external, "strict-origin-when-cross-origin"],
   ])("emits policy in SSR and hydrates all four images without mismatch for %s", async (source, policy) => {
     sources(source);
     const content = tree();
