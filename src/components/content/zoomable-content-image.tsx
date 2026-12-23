@@ -114,7 +114,6 @@ function ZoomableContentImageContent({
             isOpen={isOpen}
             onClose={() => setIsOpen(false)}
             returnFocusRef={triggerRef}
-            referrerPolicy={imageReferrerPolicy}
           />
         </ClientOnly>
       )}
