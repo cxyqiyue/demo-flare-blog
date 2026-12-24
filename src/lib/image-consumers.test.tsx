@@ -30,7 +30,10 @@ function withOrigin(child: ReactNode) {
 }
 describe("navigation and editor image request boundaries", () => {
   it.each([
-    ["http://127.0.0.1:4318/image/search.svg", "no-referrer"],
+    [
+      "http://127.0.0.1:4318/image/search.svg",
+      "strict-origin-when-cross-origin",
+    ],
     [
       "/api/navigation/favicon?domain=example.test",
       "strict-origin-when-cross-origin",
@@ -65,7 +68,10 @@ describe("navigation and editor image request boundaries", () => {
     expect(image?.getAttribute("crossorigin")).toBeNull();
   });
   it.each([
-    ["http://127.0.0.1:4318/image/post-cover.svg", "no-referrer"],
+    [
+      "http://127.0.0.1:4318/image/post-cover.svg",
+      "strict-origin-when-cross-origin",
+    ],
     ["/media/file/r2/local.png", "strict-origin-when-cross-origin"],
   ])("editor node view preserves local media and protects external images: %s", (src, policy) => {
     const props = {

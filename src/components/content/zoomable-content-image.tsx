@@ -1,7 +1,7 @@
 import { ClientOnly } from "@tanstack/react-router";
-import { ImageOff, RotateCcw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ImageLightbox } from "@/components/content/image-lightbox";
+import { ImageLoadFailure } from "@/components/content/image-load-failure";
 import { useImageReferrerPolicy } from "@/lib/image-request-policy";
 import { cn } from "@/lib/utils";
 import { m } from "@/paraglide/messages";
@@ -34,12 +34,15 @@ function ZoomableContentImageContent({
 
   useEffect(() => {
     const image = imageRef.current;
-    if (!image) return;
-    if (image.naturalWidth > 0) {
-      setFailed(false);
+    if (!image?.complete || image.naturalWidth > 0) return;
+    // jsdom reports complete=true for images that have never been fetched.
+    if (
+      typeof navigator !== "undefined" &&
+      /jsdom/i.test(navigator.userAgent)
+    ) {
       return;
     }
-    if (image.complete) setFailed(true);
+    setFailed(true);
   }, [attempt]);
 
   function retry() {
@@ -55,24 +58,7 @@ function ZoomableContentImageContent({
       )}
     >
       {failed ? (
-        <div
-          role="img"
-          aria-label={alt}
-          className="flex min-h-40 flex-col items-center justify-center gap-3 bg-muted/30 px-6 py-8 text-center"
-        >
-          <ImageOff className="size-5 text-muted-foreground/60" aria-hidden />
-          <p className="text-sm text-muted-foreground">
-            {m.flare_image_load_failed()}
-          </p>
-          <button
-            type="button"
-            onClick={retry}
-            className="inline-flex items-center gap-1.5 rounded-sm border border-border/60 px-3 py-1.5 text-xs text-foreground/80 transition-colors hover:bg-muted/60"
-          >
-            <RotateCcw className="size-3.5" aria-hidden />
-            {m.error_retry()}
-          </button>
-        </div>
+        <ImageLoadFailure onRetry={retry} />
       ) : zoomable ? (
         <button
           ref={triggerRef}

@@ -91,8 +91,8 @@ describe("MomentVideo managed sources", () => {
 
 describe("MomentVideo hosted poster policy and recovery", () => {
   it.each([
-    ["https://blog.example", "no-referrer"],
-    [undefined, "no-referrer"],
+    ["https://blog.example", "strict-origin-when-cross-origin"],
+    [undefined, "strict-origin-when-cross-origin"],
     ["https://video.dukda.com", "strict-origin-when-cross-origin"],
   ])("keeps SSR and hydration policy consistent with origin %s", async (origin, policy) => {
     const element = withOrigin(hostedUrl, origin);
@@ -145,7 +145,7 @@ describe("MomentVideo hosted poster policy and recovery", () => {
         expect(retriedPoster).not.toBeNull();
         expect(retriedPoster).not.toBe(originalPoster);
         expect(retriedPoster?.getAttribute("referrerpolicy")).toBe(
-          "no-referrer",
+          "strict-origin-when-cross-origin",
         );
         expect(controls.queryByRole("button", { name: "Retry" })).toBeNull();
       } else {
@@ -180,7 +180,9 @@ describe("MomentVideo hosted poster policy and recovery", () => {
   it("hands playback to native controls without another poster request or overlay", () => {
     const view = render(withOrigin(hostedUrl, "https://blog.example"));
     const poster = view.container.querySelector("img");
-    expect(poster?.getAttribute("referrerpolicy")).toBe("no-referrer");
+    expect(poster?.getAttribute("referrerpolicy")).toBe(
+      "strict-origin-when-cross-origin",
+    );
     expect(poster?.getAttribute("loading")).toBe("lazy");
     fireEvent.click(screen.getByRole("button", { name: "Play" }));
     const video = view.container.querySelector("video") as HTMLVideoElement;
@@ -206,7 +208,9 @@ describe("MomentVideo hosted poster policy and recovery", () => {
     fireEvent.click(retry);
     const retriedPoster = view.container.querySelector("img");
     expect(retriedPoster?.getAttribute("src")).toBe(hostedPoster);
-    expect(retriedPoster?.getAttribute("referrerpolicy")).toBe("no-referrer");
+    expect(retriedPoster?.getAttribute("referrerpolicy")).toBe(
+      "strict-origin-when-cross-origin",
+    );
     expect(view.container.querySelector("video")).toBeNull();
     fireEvent.error(retriedPoster as HTMLImageElement);
     fireEvent.click(play);

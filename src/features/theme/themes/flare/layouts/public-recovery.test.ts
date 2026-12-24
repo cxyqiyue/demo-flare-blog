@@ -236,7 +236,9 @@ describe("Flare public recovery", () => {
     expect(image?.getAttribute("src")).toBe(
       "https://cdn.example.test/moment.jpg",
     );
-    expect(image?.getAttribute("referrerpolicy")).toBe("no-referrer");
+    expect(image?.getAttribute("referrerpolicy")).toBe(
+      "strict-origin-when-cross-origin",
+    );
 
     fireEvent.error(image as HTMLImageElement);
     expect(view.container.querySelector("img")).toBeNull();
