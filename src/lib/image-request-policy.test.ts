@@ -19,23 +19,35 @@ describe("image request policy (server, without window)", () => {
   it.each([
     "https://foreign.example/images/avatar.png",
     "//foreign.example/avatar.png",
+    "https://blog.example/images/avatar.png",
+    "http://blog.example:8443/images/avatar.png",
+  ])("sends origin-only referrer to cross-origin http(s) sources: %s", (source) => {
+    expect(getImageReferrerPolicy(source, origin)).toBe(
+      "strict-origin-when-cross-origin",
+    );
+  });
+
+  it.each([
     "/\\foreign.example/avatar.png",
     "\\\\foreign.example/avatar.png",
     "  //foreign.example/avatar.png",
     "\t//foreign.example/avatar.png",
-    "https://blog.example/images/avatar.png",
-    "http://blog.example:8443/images/avatar.png",
     "data:image/png;base64,abc",
     "javascript:alert(1)",
     "http://[invalid",
-  ])("never treats a foreign/ambiguous source as same-origin: %s", (source) => {
+  ])("fails closed for ambiguous or non-http(s) sources: %s", (source) => {
     expect(getImageReferrerPolicy(source, origin)).toBe("no-referrer");
   });
 
-  it("fails closed without a trusted HTTP origin and does not infer a site from a managed-looking path", () => {
+  it("without a trusted origin, uses safe default for http(s)/relative and no-referrer for ambiguous schemes", () => {
+    // Absolute http(s) URL: can't prove same-origin, but strict-origin-when-cross-origin
+    // only sends origin (no path) cross-origin and is browser default.
     expect(getImageReferrerPolicy(`${origin}/images/avatar.png`)).toBe(
-      "no-referrer",
+      "strict-origin-when-cross-origin",
     );
+    expect(
+      getImageReferrerPolicy("https://foreign.example/images/avatar.png"),
+    ).toBe("strict-origin-when-cross-origin");
     expect(
       getImageReferrerPolicy(" /\\foreign.example/images/avatar.png"),
     ).toBe("no-referrer");

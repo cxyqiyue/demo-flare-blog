@@ -38,7 +38,7 @@ describe("content image recovery", () => {
       "strict-origin-when-cross-origin",
     );
   });
-  it("loads foreign images without requiring CORS or sending a page Referer", () => {
+  it("loads foreign images without requiring CORS and sends only the origin Referer", () => {
     render(
       createElement(ZoomableContentImage, {
         src: "https://foreign.test/a.jpg",
@@ -47,7 +47,9 @@ describe("content image recovery", () => {
     );
     const image = screen.getByRole("img");
     expect(image.getAttribute("crossorigin")).toBeNull();
-    expect(image.getAttribute("referrerpolicy")).toBe("no-referrer");
+    expect(image.getAttribute("referrerpolicy")).toBe(
+      "strict-origin-when-cross-origin",
+    );
   });
 
   it("preserves same-origin Referer semantics for managed media", () => {

@@ -197,7 +197,9 @@ describe("Flare media presentation", () => {
     };
     const view = render(createElement(FlareMediaList, props));
     const image = view.container.querySelector("img");
-    expect(image?.getAttribute("referrerpolicy")).toBe("no-referrer");
+    expect(image?.getAttribute("referrerpolicy")).toBe(
+      "strict-origin-when-cross-origin",
+    );
     expect(image?.getAttribute("crossorigin")).toBeNull();
     fireEvent.error(image as HTMLImageElement);
     expect(view.container.querySelector("img")).toBeNull();

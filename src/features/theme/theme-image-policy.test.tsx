@@ -79,7 +79,7 @@ describe.each([
   });
 
   it.each([
-    ["https://external.test/photo.png", "no-referrer"],
+    ["https://external.test/photo.png", "strict-origin-when-cross-origin"],
     ["/media/file/s3/photo.png", "strict-origin-when-cross-origin"],
   ])("uses the same policy in SSR, thumbnail and lightbox for %s", (src, policy) => {
     const element = createElement(

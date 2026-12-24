@@ -110,12 +110,19 @@ function SourceImage({
         : undefined,
   };
 
-  // Handle cached images that finished before hydration, including failed loads.
+  // Handle cached/decoded images that finished before hydration, including failed loads.
   useEffect(() => {
     const image = imgRef.current;
-    if (!image?.complete) return;
-    setIsLoaded(true);
-    setHasError(image.naturalWidth === 0);
+    if (!image) return;
+    if (image.naturalWidth > 0) {
+      setIsLoaded(true);
+      setHasError(false);
+      return;
+    }
+    if (image.complete) {
+      setIsLoaded(true);
+      setHasError(true);
+    }
   }, [attempt]);
 
   if (hasError) {

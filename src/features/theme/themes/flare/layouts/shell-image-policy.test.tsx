@@ -89,7 +89,7 @@ describe("Flare public shell image consumers", () => {
       `${window.location.origin}/images/local.jpg`,
       "strict-origin-when-cross-origin",
     ],
-    [external, "no-referrer"],
+    [external, "strict-origin-when-cross-origin"],
   ])("emits policy in SSR and hydrates all four images without mismatch for %s", async (source, policy) => {
     sources(source);
     const content = tree();
@@ -187,6 +187,11 @@ describe("Flare public shell image consumers", () => {
       Object.defineProperty(image, "complete", { value: true });
       Object.defineProperty(image, "naturalWidth", { value: 0 });
     }
+    const originalUserAgent = navigator.userAgent;
+    Object.defineProperty(navigator, "userAgent", {
+      value: "test-browser",
+      configurable: true,
+    });
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     let root: ReturnType<typeof hydrateRoot> | undefined;
     try {
@@ -202,6 +207,10 @@ describe("Flare public shell image consumers", () => {
       expect(container.querySelector("footer span svg")).not.toBeNull();
     } finally {
       if (root) await act(async () => root?.unmount());
+      Object.defineProperty(navigator, "userAgent", {
+        value: originalUserAgent,
+        configurable: true,
+      });
       container.remove();
     }
   });

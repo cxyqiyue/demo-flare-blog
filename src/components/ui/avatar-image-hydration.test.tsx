@@ -20,6 +20,11 @@ describe("image policy SSR and hydration", () => {
     const image = container.querySelector("img")!;
     Object.defineProperty(image, "complete", { value: true });
     Object.defineProperty(image, "naturalWidth", { value: 0 });
+    const originalUserAgent = navigator.userAgent;
+    Object.defineProperty(navigator, "userAgent", {
+      value: "test-browser",
+      configurable: true,
+    });
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     let root: ReturnType<typeof hydrateRoot> | undefined;
     try {
@@ -31,6 +36,10 @@ describe("image policy SSR and hydration", () => {
       expect(container.querySelector("span")?.textContent).toBe("A");
     } finally {
       if (root) await act(async () => root?.unmount());
+      Object.defineProperty(navigator, "userAgent", {
+        value: originalUserAgent,
+        configurable: true,
+      });
       container.remove();
       vi.unstubAllGlobals();
     }
@@ -41,7 +50,10 @@ describe("image policy SSR and hydration", () => {
       `${window.location.origin}/media/file/s3/avatar.png`,
       "strict-origin-when-cross-origin",
     ],
-    ["https://foreign.example/images/avatar.png", "no-referrer"],
+    [
+      "https://foreign.example/images/avatar.png",
+      "strict-origin-when-cross-origin",
+    ],
   ])("has the correct policy before hydration and never mismatches for %s", async (src, policy) => {
     const origin = window.location.origin;
     const tree = createElement(

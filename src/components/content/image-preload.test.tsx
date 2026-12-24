@@ -43,7 +43,7 @@ describe("image preload policy", () => {
     expect(container.querySelectorAll("img")).toHaveLength(2);
   });
   it.each([
-    ["https://external.test/banner.png", "no-referrer"],
+    ["https://external.test/banner.png", "strict-origin-when-cross-origin"],
     ["https://blog.test/images/banner.png", "strict-origin-when-cross-origin"],
     ["/media/file/s3/banner.png", "strict-origin-when-cross-origin"],
   ])("uses the image policy in the server-rendered hint for %s", (src, policy) => {

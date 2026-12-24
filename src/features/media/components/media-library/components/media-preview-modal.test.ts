@@ -71,7 +71,9 @@ describe("Flare image preview recovery", () => {
       createElement(MediaPreviewModal, { asset: external, onClose }),
     );
     const image = screen.getByRole("img", { name: original.fileName });
-    expect(image.getAttribute("referrerpolicy")).toBe("no-referrer");
+    expect(image.getAttribute("referrerpolicy")).toBe(
+      "strict-origin-when-cross-origin",
+    );
     expect(image.getAttribute("crossorigin")).toBeNull();
     fireEvent.error(image);
     expect(screen.getByRole("status").textContent).toBe(

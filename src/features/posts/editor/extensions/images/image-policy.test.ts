@@ -8,7 +8,10 @@ import { ImageExtension } from "./index";
 
 describe("editor image before React node views mount", () => {
   it.each([
-    ["http://127.0.0.1:4318/image/photo.svg", "no-referrer"],
+    [
+      "http://127.0.0.1:4318/image/photo.svg",
+      "strict-origin-when-cross-origin",
+    ],
     ["/media/file/r2/local.png", "strict-origin-when-cross-origin"],
     [
       "http://localhost:3000/media/file/r2/local.png",

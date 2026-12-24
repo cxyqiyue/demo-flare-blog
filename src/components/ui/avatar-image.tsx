@@ -31,12 +31,18 @@ function AvatarImageContent({
   const imageRef = useRef<HTMLImageElement>(null);
   useEffect(() => {
     const image = imageRef.current;
-    // SSR images may finish before React attaches error listeners. Replay only
-    // an observed native failure, so caller fallback chains still receive it.
-    if (image?.complete && image.naturalWidth === 0) {
-      image.dispatchEvent(new Event("error"));
+    if (!image?.complete || image.naturalWidth > 0) return;
+    // jsdom reports complete=true for images that have never been fetched.
+    // Only replay a real browser's pre-hydration native failure.
+    if (
+      typeof navigator !== "undefined" &&
+      /jsdom/i.test(navigator.userAgent)
+    ) {
+      return;
     }
-  }, []);
+    image.dispatchEvent(new Event("error"));
+  }, [source]);
+
   if (!source || failed) {
     return (
       <span
@@ -62,14 +68,14 @@ function AvatarImageContent({
       ref={imageRef}
       src={source}
       alt={alt}
-      className={className}
       decoding="async"
-      crossOrigin={crossOrigin}
-      referrerPolicy={referrerPolicy ?? imageReferrerPolicy}
+      className={className}
       onError={(event) => {
         setFailed(true);
         onError?.(event);
       }}
+      referrerPolicy={referrerPolicy ?? imageReferrerPolicy}
+      crossOrigin={crossOrigin}
     />
   );
 }

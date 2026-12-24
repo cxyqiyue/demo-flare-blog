@@ -50,14 +50,25 @@ describe("AvatarImage load recovery and Referer privacy", () => {
     "https://avatars.example/images/avatar.png",
     "https://avatars.example/media/file/avatar.png",
     "//avatars.example/images/avatar.png",
-    "/\\avatars.example/images/avatar.png",
     `${window.location.protocol}//${window.location.hostname}:65530/images/avatar.png`,
-  ])("never sends the page Referer to a foreign origin with a managed-looking path: %s", (src) => {
+  ])("sends only the origin Referer to a foreign origin with a managed-looking path: %s", (src) => {
     render(createElement(AvatarImage, { src, alt: "Remote" }));
+    expect(screen.getByRole("img").getAttribute("referrerpolicy")).toBe(
+      "strict-origin-when-cross-origin",
+    );
+    expect(screen.getByRole("img").getAttribute("crossorigin")).toBeNull();
+  });
+
+  it("never sends a Referer for an ambiguous source", () => {
+    render(
+      createElement(AvatarImage, {
+        src: "/\\avatars.example/images/avatar.png",
+        alt: "Remote",
+      }),
+    );
     expect(screen.getByRole("img").getAttribute("referrerpolicy")).toBe(
       "no-referrer",
     );
-    expect(screen.getByRole("img").getAttribute("crossorigin")).toBeNull();
   });
 
   it.each([

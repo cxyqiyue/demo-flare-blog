@@ -216,7 +216,12 @@ function SourceImage({
 
   useEffect(() => {
     const image = imgRef.current;
-    if (image?.complete && image.naturalWidth === 0) setFailed(true);
+    if (!image) return;
+    if (image.naturalWidth > 0) {
+      setFailed(false);
+      return;
+    }
+    if (image.complete) setFailed(true);
   }, [attempt]);
 
   const isPortrait = !!(width && height && height > width);
