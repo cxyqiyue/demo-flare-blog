@@ -1,5 +1,5 @@
 import { useRouteContext } from "@tanstack/react-router";
-import { useMemo } from "react";
+import { useContext, useMemo } from "react";
 import type { SiteConfig } from "@/features/config/site-config.schema";
 import {
   resolveSocialHref,
@@ -9,6 +9,10 @@ import { useViewCounts } from "@/features/pageview/queries";
 import type { HomePageProps } from "@/features/theme/contract/pages";
 import { Pagination } from "@/features/theme/themes/default/components/pagination";
 import { PostItem } from "@/features/theme/themes/default/components/post-item";
+import {
+  getImageReferrerPolicy,
+  ImageRequestOriginContext,
+} from "@/lib/image-request-policy";
 import { m } from "@/paraglide/messages";
 
 export function HomePage({
@@ -21,6 +25,7 @@ export function HomePage({
   onPageChange,
 }: HomePageProps) {
   const { siteConfig } = useRouteContext({ from: "__root__" });
+  const requestOrigin = useContext(ImageRequestOriginContext);
 
   const allSlugs = useMemo(() => posts.map((p) => p.slug), [posts]);
   const { data: viewCounts, isPending: isPendingViewCounts } =
@@ -71,8 +76,23 @@ export function HomePage({
                 >
                   {Icon ? (
                     <Icon size={20} strokeWidth={1.5} />
+                  ) : link.icon ? (
+                    <img
+                      src={link.icon}
+                      alt={label}
+                      loading="lazy"
+                      decoding="async"
+                      referrerPolicy={getImageReferrerPolicy(
+                        link.icon,
+                        requestOrigin,
+                      )}
+                      className="w-5 h-5"
+                    />
                   ) : (
-                    <img src={link.icon} alt={label} className="w-5 h-5" />
+                    <span
+                      aria-hidden="true"
+                      className="inline-block w-5 h-5 rounded-sm bg-muted"
+                    />
                   )}
                 </a>
               );

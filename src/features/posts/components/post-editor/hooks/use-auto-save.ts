@@ -7,7 +7,7 @@ import type { PostEditorData, SaveStatus } from "../types";
 
 interface UseAutoSaveOptions {
   post: PostEditorData;
-  onSave: (data: PostEditorData) => Promise<{ saveToken?: string } | void>;
+  onSave: (data: PostEditorData) => Promise<{ saveToken?: string } | undefined>;
   setPost?: React.Dispatch<React.SetStateAction<PostEditorData>>;
   debounceMs?: number;
 }

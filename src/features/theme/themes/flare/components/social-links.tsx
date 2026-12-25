@@ -1,9 +1,14 @@
 import { Link2, MessageCircle, Send } from "lucide-react";
+import { useContext } from "react";
 import {
   resolveSocialHref,
   SOCIAL_PLATFORMS,
   type SocialLink,
 } from "@/features/config/utils/social-platforms";
+import {
+  getImageReferrerPolicy,
+  ImageRequestOriginContext,
+} from "@/lib/image-request-policy";
 
 export function SocialLinks({
   links,
@@ -12,6 +17,7 @@ export function SocialLinks({
   links: SocialLink[];
   className?: string;
 }) {
+  const requestOrigin = useContext(ImageRequestOriginContext);
   const visibleLinks = links.filter((link) => link.url.trim());
   if (!visibleLinks.length) return null;
 
@@ -44,6 +50,12 @@ export function SocialLinks({
                 <img
                   src={link.icon}
                   alt=""
+                  loading="lazy"
+                  decoding="async"
+                  referrerPolicy={getImageReferrerPolicy(
+                    link.icon,
+                    requestOrigin,
+                  )}
                   className="size-[18px] object-contain"
                 />
               ) : (

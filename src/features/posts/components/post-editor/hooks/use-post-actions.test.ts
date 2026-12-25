@@ -115,7 +115,7 @@ describe("publish current editor data", () => {
   it("waits for saving instead of racing the 1500ms debounce", async () => {
     const saved = deferred();
     const initial = { ...defaultPostData, isSynced: true };
-    const onSave = vi.fn(() => saved.promise);
+    const onSave = vi.fn((): Promise<{ saveToken?: string } | undefined> => saved.promise as Promise<{ saveToken?: string } | undefined>);
     const { result, rerender } = renderHook(
       ({ post }) => {
         const auto = useAutoSave({ post, onSave });
