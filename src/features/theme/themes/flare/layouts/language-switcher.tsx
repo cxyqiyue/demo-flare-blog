@@ -48,7 +48,8 @@ export function LanguageSwitcher({ className = "" }: { className?: string }) {
       ref={dropdownRef}
       className={`relative flex items-center justify-center ${className}`}
       onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) setIsOpen(false);
+        if (!event.currentTarget.contains(event.relatedTarget))
+          setIsOpen(false);
       }}
       onKeyDown={(event) => {
         if (!isOpen) return;
@@ -99,14 +100,15 @@ export function LanguageSwitcher({ className = "" }: { className?: string }) {
           role="menu"
           aria-label={m.common_switch_language()}
           onKeyDown={(event) => {
-            const activeIndex = optionRefs.current.findIndex(
-              (option) => option === document.activeElement,
+            const activeIndex = optionRefs.current.indexOf(
+              document.activeElement as HTMLButtonElement | null,
             );
             let nextIndex: number | undefined;
             if (event.key === "ArrowDown") {
               nextIndex = (activeIndex + 1) % languages.length;
             } else if (event.key === "ArrowUp") {
-              nextIndex = (activeIndex - 1 + languages.length) % languages.length;
+              nextIndex =
+                (activeIndex - 1 + languages.length) % languages.length;
             } else if (event.key === "Home") {
               nextIndex = 0;
             } else if (event.key === "End") {

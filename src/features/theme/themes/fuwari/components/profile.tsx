@@ -1,13 +1,19 @@
 import { Link, useRouteContext } from "@tanstack/react-router";
+import { useContext } from "react";
 import type { SiteConfig } from "@/features/config/site-config.schema";
 import {
   resolveSocialHref,
   SOCIAL_PLATFORMS,
 } from "@/features/config/utils/social-platforms";
+import {
+  getImageReferrerPolicy,
+  ImageRequestOriginContext,
+} from "@/lib/image-request-policy";
 import { m } from "@/paraglide/messages";
 
 export function Profile() {
   const { siteConfig } = useRouteContext({ from: "__root__" });
+  const requestOrigin = useContext(ImageRequestOriginContext);
 
   return (
     <div className="fuwari-card-base p-4">
@@ -20,6 +26,12 @@ export function Profile() {
         <img
           src={siteConfig.theme.fuwari.avatar}
           alt=""
+          loading="eager"
+          decoding="async"
+          referrerPolicy={getImageReferrerPolicy(
+            siteConfig.theme.fuwari.avatar,
+            requestOrigin,
+          )}
           className="w-full h-auto aspect-square object-cover"
         />
       </Link>
@@ -57,8 +69,23 @@ export function Profile() {
                 >
                   {Icon ? (
                     <Icon size={20} strokeWidth={1.5} />
+                  ) : link.icon ? (
+                    <img
+                      src={link.icon}
+                      alt={label}
+                      loading="lazy"
+                      decoding="async"
+                      referrerPolicy={getImageReferrerPolicy(
+                        link.icon,
+                        requestOrigin,
+                      )}
+                      className="w-5 h-5"
+                    />
                   ) : (
-                    <img src={link.icon} alt={label} className="w-5 h-5" />
+                    <span
+                      aria-hidden="true"
+                      className="inline-block w-5 h-5 rounded-sm bg-muted"
+                    />
                   )}
                 </a>
               );
